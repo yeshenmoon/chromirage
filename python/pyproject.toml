@@ -1,0 +1,16 @@
+[build-system]
+requires = ["flit_core>=3.11,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "local-chromium"
+version = "1.1.0"
+description = "Launch locally installed Playwright Chromium browsers with managed cleanup"
+requires-python = ">=3.10"
+readme = "README.md"
+authors = [{ name = "Local Chromium contributors" }]
+dependencies = ["playwright==1.65.2"]
+
+[tool.flit.sdist]
+include = ["tests/*.py", "examples/import_shim/cloakbrowser.py"]
+exclude = [".build/", "dist/"]

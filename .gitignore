@@ -1,0 +1,19 @@
+.DS_Store
+node_modules/
+dist/
+build/
+.module-cache/
+*.app/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.runtime/
+.env
+.env.*
+state.json
+storage-state.json
+profiles/
+task-profile/
+Local Chromium Profile/

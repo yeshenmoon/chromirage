@@ -1,0 +1,25 @@
+# Local Chromium 1.1
+
+Local Chromium 让桌面应用和任务脚本启动独立的标准 Chromium 浏览器。临时窗口各自隔离，持久化窗口可以在关闭并重新打开后继续使用同一份工作资料。项目采用微软 Playwright 的公开接口，使用它配套的 Chrome for Testing 159.0.8154.6，无需 CloakBrowser 授权密钥。
+
+## 为 Muse 云端电脑打包
+
+在源码仓库根目录执行以下命令。构建机需要 Python 3.9 或更高版本，以及 Node.js 22.12 或更高版本和 npm。
+
+```sh
+python3 scripts/package-linux.py
+```
+
+将生成的 `dist/Muse-Local-Chromium-1.1-Linux.zip` 交给 Muse。让它在自己的 Linux 电脑解压，在解压目录执行 `bash install.sh`。安装程序按 CPU 架构选择运行时，并用本地页面验证两个浏览器进程能同时工作、存储互相隔离、一个进程退出后另一个仍能点击，以及工作资料能跨重启恢复。之后可用 `bash doctor.sh` 复测。[Linux 安装说明](linux/LINUX-INSTALL.md) · [Muse 任务示例](linux/README-MUSE.md)
+
+## macOS、JavaScript 和 Python
+
+| 目录 | 用途 |
+|---|---|
+| [macos](macos/README.md) | 在 Apple Silicon Mac 上编译 Swift 启动器，装入浏览器并生成可本机使用的应用。 |
+| [packages/standard-chromium-local](packages/standard-chromium-local/README.md) | JavaScript SDK，提供 `launch`、`launchContext` 和 `launchPersistentContext`。 |
+| [packages/cloakbrowser-compat](packages/cloakbrowser-compat/README.md) | 让使用上述三个入口的 JavaScript 脚本沿用 `cloakbrowser` 导入名称。 |
+| [python](python/README.md) | Python 3.10+ SDK，包含同步和异步启动、临时上下文、持久化上下文以及生命周期测试。 |
+| [examples](examples/README.md) | 浏览器进程隔离和工作资料恢复示例。 |
+
+JavaScript 锁定 Playwright 1.65.1，Python 锁定 Playwright 1.65.2，两者对应同一 Chromium 修订号 1255。兼容入口覆盖各 SDK 文档列出的常规浏览器功能。可同时运行的实例数量取决于机器资源及运行环境的权限。[Playwright](https://github.com/microsoft/playwright/tree/v1.65.1) · [Playwright Python](https://github.com/microsoft/playwright-python)
