@@ -2,6 +2,7 @@
 from local_chromium import (
     AsyncBrowserPool,
     BrowserPool,
+    ClearanceBindingWarning,
     ProfileLockedError,
     ProfileManager,
     ProxyRouter,
@@ -13,6 +14,7 @@ from local_chromium import (
     diagnose_page,
     diagnose_page_async,
     get_process_tree_rss_mb,
+    headful_preset,
     kill_process_tree,
     launch,
     launch_async,
@@ -23,12 +25,14 @@ from local_chromium import (
     load_ca_certificates,
     lookup_exit_geo,
     resolve_region_settings,
+    resolve_webrtc_policy,
     validate_profile_name,
 )
 
 __all__ = [
     "AsyncBrowserPool",
     "BrowserPool",
+    "ClearanceBindingWarning",
     "ProfileLockedError",
     "ProfileManager",
     "ProxyRouter",
@@ -40,6 +44,7 @@ __all__ = [
     "diagnose_page",
     "diagnose_page_async",
     "get_process_tree_rss_mb",
+    "headful_preset",
     "kill_process_tree",
     "launch",
     "launch_async",
@@ -50,5 +55,6 @@ __all__ = [
     "load_ca_certificates",
     "lookup_exit_geo",
     "resolve_region_settings",
+    "resolve_webrtc_policy",
     "validate_profile_name",
 ]

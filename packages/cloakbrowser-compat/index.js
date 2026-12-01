@@ -10,6 +10,7 @@ export {
   createProxyRouter,
   diagnosePage,
   getProcessTreeRssMB,
+  headfulPreset,
   killProcessTree,
   launch,
   launchContext,
@@ -17,5 +18,6 @@ export {
   loadCaCertificates,
   lookupExitGeo,
   resolveRegionSettings,
+  resolveWebrtcPolicy,
   validateProfileName,
 } from "standard-chromium-local";

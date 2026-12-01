@@ -77,7 +77,7 @@ install_node() (
 )
 
 check_payload() {
-    [[ -f $CLI && -f $BUNDLE/smoke.mjs && -f $BUNDLE/check-profiles.mjs && -f $BUNDLE/network-doctor.mjs && -f $BUNDLE/node_modules/standard-chromium-local/proxy.js && -f $BUNDLE/node_modules/standard-chromium-local/runtime.js && -f $BUNDLE/node_modules/standard-chromium-local/diagnostics.js && -f $BUNDLE/node_modules/standard-chromium-local/tls-trust.js && -f $BUNDLE/node_modules/standard-chromium-local/pool.js && -f $BUNDLE/node_modules/standard-chromium-local/geoip.js && -f $BUNDLE/node_modules/standard-chromium-local/proxy-router.js && -f $BUNDLE/node_modules/standard-chromium-local/profiles.js ]] || fail "解压内容不完整，请重新解压整个安装包。"
+    [[ -f $CLI && -f $BUNDLE/smoke.mjs && -f $BUNDLE/check-profiles.mjs && -f $BUNDLE/network-doctor.mjs && -f $BUNDLE/fingerprint-check.mjs && -f $BUNDLE/node_modules/standard-chromium-local/proxy.js && -f $BUNDLE/node_modules/standard-chromium-local/runtime.js && -f $BUNDLE/node_modules/standard-chromium-local/diagnostics.js && -f $BUNDLE/node_modules/standard-chromium-local/tls-trust.js && -f $BUNDLE/node_modules/standard-chromium-local/pool.js && -f $BUNDLE/node_modules/standard-chromium-local/geoip.js && -f $BUNDLE/node_modules/standard-chromium-local/proxy-router.js && -f $BUNDLE/node_modules/standard-chromium-local/profiles.js && -f $BUNDLE/node_modules/standard-chromium-local/webrtc.js ]] || fail "解压内容不完整，请重新解压整个安装包。"
     "$NODE" -e '
         const [base, expected] = process.argv.slice(1);
         for (const name of ["playwright", "playwright-core"]) {

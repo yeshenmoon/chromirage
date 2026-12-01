@@ -156,6 +156,22 @@ export interface XvfbOptions {
 
 export type XvfbOption = boolean | "auto" | XvfbOptions;
 
+/**
+ * Chromium WebRTC IP handling policy applied through Chromium's own `--webrtc-ip-handling-policy` switch.
+ * `false` (default) leaves WebRTC untouched; `true` is `"disable_non_proxied_udp"`.
+ * Not a JavaScript shim: no page API is patched, and raw Chromium `args` remain unsupported.
+ */
+export type WebrtcLeakPrevention = false | true | "disable_non_proxied_udp" | "default_public_interface_only";
+
+/**
+ * Opt-in "headful under a virtual display" preset: `{ headless: false, xvfb: "auto" }`. Spread it into launch options.
+ * It is never applied implicitly and nothing here reacts to challenge pages.
+ */
+export function headfulPreset(): { headless: false; xvfb: "auto" };
+
+/** Validates a `webrtcLeakPrevention` value and returns the Chromium policy name, or `null` when it is off. */
+export function resolveWebrtcPolicy(value?: WebrtcLeakPrevention): "disable_non_proxied_udp" | "default_public_interface_only" | null;
+
 export interface RegionSettings {
   region: string;
   locale: string;
@@ -223,8 +239,15 @@ export interface LaunchOptions {
    * server does not send its root.
    */
   caCertPath?: string;
-  /** Linux-only Xvfb virtual display launcher for headful mode without an existing X server. */
+  /** Linux-only Xvfb virtual display launcher for headful mode without an existing X server. See `headfulPreset()`. */
   xvfb?: XvfbOption;
+  /**
+   * Opt-in WebRTC leak prevention for proxy privacy (default `false`: no change). Accepts `true` /
+   * `"disable_non_proxied_udp"` or `"default_public_interface_only"`; anything else throws `TypeError`.
+   * Implemented by injecting Chromium's native `--webrtc-ip-handling-policy=<value>` switch internally. It limits which
+   * ICE/UDP candidates are exposed; it does not remove WebRTC from the page and does not spoof any fingerprint.
+   */
+  webrtcLeakPrevention?: WebrtcLeakPrevention;
 }
 
 type ContextSettings = Pick<
@@ -454,6 +477,46 @@ export interface ProfileInfo {
   lock: { pid: number; hostname?: string; acquiredAt?: string } | null;
 }
 
+/** The exit IP and User-Agent a Cloudflare `cf_clearance` cookie was obtained with. It is bound to both. */
+export interface ClearanceBinding {
+  exitIp: string;
+  userAgent: string;
+  /** ISO timestamp of the explicit `recordClearanceBinding` call. */
+  capturedAt: string;
+}
+
+export interface ClearanceCheck {
+  /** Whether a binding has been recorded for the profile. */
+  bound: boolean;
+  /** True only when every supplied field (`exitIp` and/or `userAgent`) equals the recorded binding. */
+  matches: boolean;
+  reason: string;
+  stored: ClearanceBinding | null;
+}
+
+export interface PurgeClearanceResult {
+  profile: string;
+  /** False when the profile does not exist (the call was a no-op). */
+  exists: boolean;
+  /** Number of `cf_clearance` / `__cf_bm` cookie rows deleted. */
+  purged: number;
+  stores: Array<{ path: string; deleted: number }>;
+  /** True when a recorded binding was removed because the clearance it described was purged. */
+  bindingCleared: boolean;
+}
+
+/** Explicit, opt-in clearance handling for `ProfileManager.launch`. Both fields default to "do nothing". */
+export interface ProfileClearanceLaunchOptions {
+  /**
+   * Default `"ignore"` (nothing is compared or changed). `"warn"` emits a `ClearanceBindingWarning` process warning when
+   * the supplied exit differs from the recorded binding; `"purge"` removes `cf_clearance` / `__cf_bm` before launch.
+   * `"warn"` and `"purge"` require `exitIp` and/or `userAgent` so there is something to compare.
+   */
+  onExitChange?: "warn" | "purge" | "ignore";
+  /** Current exit IP, used only for the `onExitChange` comparison; it is not passed to the browser. */
+  exitIp?: string;
+}
+
 export interface ProfileManagerOptions {
   rootDir?: string;
   defaultLaunchOptions?: Omit<LaunchPersistentContextOptions, "userDataDir">;
@@ -470,7 +533,24 @@ export interface ProfileManager {
   delete(name: string, options?: { force?: boolean }): boolean;
   remove(name: string, options?: { force?: boolean }): boolean;
   cleanupStaleLocks(): string[];
-  launch(name: string, overrides?: Omit<LaunchPersistentContextOptions, "userDataDir">): Promise<ManagedBrowserContext>;
+  launch(
+    name: string,
+    overrides?: Omit<LaunchPersistentContextOptions, "userDataDir"> & ProfileClearanceLaunchOptions
+  ): Promise<ManagedBrowserContext & { clearanceCheck?: ClearanceCheck & { purge?: PurgeClearanceResult } }>;
+  /**
+   * Explicitly record the exit IP and User-Agent a profile's `cf_clearance` was obtained with (metadata only).
+   * `cf_clearance` is bound to both and must not be reused from a different exit. Never called automatically.
+   */
+  recordClearanceBinding(name: string, binding: { exitIp: string; userAgent: string }): ClearanceBinding;
+  getClearanceBinding(name: string): ClearanceBinding | null;
+  /** Advisory and read-only: compares only the supplied fields with the recorded binding. */
+  checkClearanceBinding(name: string, current?: { exitIp?: string; userAgent?: string }): ClearanceCheck;
+  /**
+   * Opt-in, offline: deletes `cf_clearance` and `__cf_bm` rows from the profile's Chromium Cookies SQLite store
+   * (`Default/Network/Cookies`, or `Default/Cookies` on older layouts) via `node:sqlite` and clears the recorded
+   * binding. Throws `ProfileLockedError` while the profile is in use; a no-op if the profile or store is missing.
+   */
+  purgeClearance(name: string): PurgeClearanceResult;
   acquireLock(name: string): { pid: number; hostname: string; acquiredAt: string };
   releaseLock(name: string): boolean;
 }
