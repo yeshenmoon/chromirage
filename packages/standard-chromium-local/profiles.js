@@ -10,6 +10,13 @@ const CHROMIUM_TRANSIENT_ENTRIES = new Set([
   "lockfile",
 ]);
 
+const CLEARANCE_COOKIE_NAMES = Object.freeze(["cf_clearance", "__cf_bm"]);
+const COOKIE_STORE_PATHS = Object.freeze([
+  ["Default", "Network", "Cookies"],
+  ["Default", "Cookies"],
+]);
+const EXIT_CHANGE_MODES = Object.freeze(["warn", "purge", "ignore"]);
+
 export class ProfileLockedError extends Error {
   constructor(profileName, lockInfo) {
     const pidText = lockInfo && Number.isInteger(lockInfo.pid) ? ` (held by PID ${lockInfo.pid})` : "";
@@ -57,6 +64,48 @@ function writeJsonAtomic(filePath, data) {
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf8");
   fs.renameSync(tmpPath, filePath);
+}
+
+function carryClearance(meta) {
+  return meta && meta.clearanceBinding && typeof meta.clearanceBinding === "object"
+    ? { clearanceBinding: { ...meta.clearanceBinding } }
+    : {};
+}
+
+function normalizeIdentity(label, value) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new TypeError(`${label} must be a non-empty string`);
+  }
+  return value.trim();
+}
+
+function sameExitIp(a, b) {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function loadSqlite() {
+  const sqlite = typeof process.getBuiltinModule === "function" ? process.getBuiltinModule("node:sqlite") : undefined;
+  if (!sqlite?.DatabaseSync) {
+    throw new Error(
+      "purgeClearance needs the built-in node:sqlite module (Node >= 22.13, or Node 22.5+ with --experimental-sqlite)"
+    );
+  }
+  return sqlite;
+}
+
+/** Delete cf_clearance / __cf_bm rows from one Chromium Cookies SQLite file. Returns the number of rows removed. */
+function purgeCookieStore(file) {
+  const { DatabaseSync } = loadSqlite();
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA busy_timeout = 2000");
+    const table = db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'cookies'").get();
+    if (!table) return 0;
+    const marks = CLEARANCE_COOKIE_NAMES.map(() => "?").join(", ");
+    return Number(db.prepare(`DELETE FROM cookies WHERE name IN (${marks})`).run(...CLEARANCE_COOKIE_NAMES).changes);
+  } finally {
+    db.close();
+  }
 }
 
 function copyDirClean(src, dst) {
@@ -192,6 +241,7 @@ export function createProfileManager(options = {}) {
       region: meta.region !== undefined ? meta.region : existing.region ?? null,
       notes: meta.notes !== undefined ? meta.notes : existing.notes ?? null,
       tags: Array.isArray(meta.tags) ? [...meta.tags] : Array.isArray(existing.tags) ? existing.tags : [],
+      ...carryClearance(existing),
     };
     writeJsonAtomic(paths.metadataPath, next);
     return {
@@ -276,6 +326,7 @@ export function createProfileManager(options = {}) {
       region: srcMeta.region ?? null,
       notes: srcMeta.notes ?? null,
       tags: Array.isArray(srcMeta.tags) ? [...srcMeta.tags] : [],
+      ...carryClearance(srcMeta),
     };
     writeJsonAtomic(dst.metadataPath, meta);
     return get(targetName);
@@ -292,11 +343,133 @@ export function createProfileManager(options = {}) {
     return true;
   }
 
+  function readClearanceBinding(paths) {
+    const binding = (readJsonSafe(paths.metadataPath) || {}).clearanceBinding;
+    if (!binding || typeof binding !== "object") return null;
+    return {
+      exitIp: binding.exitIp ?? null,
+      userAgent: binding.userAgent ?? null,
+      capturedAt: binding.capturedAt ?? null,
+    };
+  }
+
+  /**
+   * Explicitly record the exit IP and User-Agent a profile's Cloudflare clearance was obtained with.
+   * Never called automatically.
+   */
+  function recordClearanceBinding(name, { exitIp, userAgent } = {}) {
+    const paths = profilePaths(name);
+    if (!fs.existsSync(paths.baseDir)) {
+      throw new Error(`Profile "${name}" does not exist`);
+    }
+    const binding = {
+      exitIp: normalizeIdentity("exitIp", exitIp),
+      userAgent: normalizeIdentity("userAgent", userAgent),
+      capturedAt: new Date().toISOString(),
+    };
+    const existing = readJsonSafe(paths.metadataPath) || { name, createdAt: null, lastUsedAt: null, region: null, notes: null, tags: [] };
+    writeJsonAtomic(paths.metadataPath, { ...existing, clearanceBinding: binding });
+    return { ...binding };
+  }
+
+  function getClearanceBinding(name) {
+    const paths = profilePaths(name);
+    if (!fs.existsSync(paths.baseDir)) return null;
+    return readClearanceBinding(paths);
+  }
+
+  /**
+   * Advisory, read-only comparison of the current exit IP / User-Agent against the recorded binding.
+   * Only the fields supplied in `current` are compared.
+   */
+  function checkClearanceBinding(name, current = {}) {
+    const paths = profilePaths(name);
+    if (!fs.existsSync(paths.baseDir)) {
+      return { bound: false, matches: false, reason: "profile does not exist", stored: null };
+    }
+    return compareClearance(readClearanceBinding(paths), current);
+  }
+
+  function compareClearance(stored, current) {
+    if (!current || typeof current !== "object") {
+      throw new TypeError("checkClearanceBinding expects { exitIp?, userAgent? }");
+    }
+    if (!stored) {
+      return { bound: false, matches: false, reason: "no clearance binding recorded", stored: null };
+    }
+    const hasIp = current.exitIp !== undefined && current.exitIp !== null;
+    const hasUa = current.userAgent !== undefined && current.userAgent !== null;
+    if (!hasIp && !hasUa) {
+      return { bound: true, matches: false, reason: "no current exitIp/userAgent provided; cannot compare", stored };
+    }
+    const problems = [];
+    if (hasIp && !(typeof stored.exitIp === "string" && sameExitIp(stored.exitIp, normalizeIdentity("exitIp", current.exitIp)))) {
+      problems.push(`exit IP changed (recorded ${stored.exitIp}, current ${String(current.exitIp).trim()})`);
+    }
+    if (hasUa && stored.userAgent !== normalizeIdentity("userAgent", current.userAgent)) {
+      problems.push("User-Agent changed");
+    }
+    if (problems.length) {
+      return {
+        bound: true,
+        matches: false,
+        reason: `${problems.join("; ")}; cf_clearance is bound to the exit IP and User-Agent it was issued for and will not be valid here`,
+        stored,
+      };
+    }
+    const compared = [hasIp ? "exit IP" : null, hasUa ? "User-Agent" : null].filter(Boolean).join(" and ");
+    return { bound: true, matches: true, reason: `${compared} match the recorded binding`, stored };
+  }
+
+  function purgeUnlocked(paths) {
+    const stores = [];
+    let purged = 0;
+    for (const segments of COOKIE_STORE_PATHS) {
+      const file = path.join(paths.userDataDir, ...segments);
+      if (!fs.existsSync(file)) continue;
+      const deleted = purgeCookieStore(file);
+      purged += deleted;
+      stores.push({ path: file, deleted });
+    }
+    const existing = readJsonSafe(paths.metadataPath);
+    const bindingCleared = Boolean(existing && existing.clearanceBinding);
+    if (bindingCleared) {
+      const { clearanceBinding: _dropped, ...rest } = existing;
+      writeJsonAtomic(paths.metadataPath, rest);
+    }
+    return { profile: paths.name, exists: true, purged, stores, bindingCleared };
+  }
+
+  /**
+   * Opt-in: delete cf_clearance and __cf_bm cookie rows from the profile's persisted Cookies SQLite store
+   * (user-data/Default/Network/Cookies, and user-data/Default/Cookies on older layouts) and drop the recorded
+   * binding. Offline; refuses a locked profile; a no-op when the profile or cookie store does not exist.
+   */
+  function purgeClearance(name) {
+    const paths = profilePaths(name);
+    if (!fs.existsSync(paths.baseDir)) {
+      return { profile: name, exists: false, purged: 0, stores: [], bindingCleared: false };
+    }
+    const status = inspectLock(paths);
+    if (status.locked) throw new ProfileLockedError(name, status.lock);
+    acquireLock(paths);
+    try {
+      return purgeUnlocked(paths);
+    } finally {
+      releaseLock(paths, process.pid);
+    }
+  }
+
   async function launch(name, overrides = {}) {
     if (typeof launcher !== "function") {
       throw new Error("ProfileManager requires a launcher function (pass launchPersistentContext)");
     }
     const paths = profilePaths(name);
+    const requested = { ...defaultLaunchOptions, ...overrides };
+    if (requested.onExitChange !== undefined && !EXIT_CHANGE_MODES.includes(requested.onExitChange)) {
+      throw new TypeError(`onExitChange must be one of ${EXIT_CHANGE_MODES.map(m => `"${m}"`).join(", ")}`);
+    }
+    if (requested.exitIp !== undefined) normalizeIdentity("exitIp", requested.exitIp);
     acquireLock(paths);
 
     try {
@@ -306,6 +479,30 @@ export function createProfileManager(options = {}) {
         ...defaultLaunchOptions,
         ...overrides,
       };
+      const { onExitChange = "ignore", exitIp: currentExitIp } = mergedOptions;
+      delete mergedOptions.onExitChange;
+      delete mergedOptions.exitIp;
+      let clearanceCheck = null;
+      if (onExitChange !== "ignore") {
+        if (currentExitIp === undefined && mergedOptions.userAgent === undefined) {
+          throw new TypeError(`onExitChange "${onExitChange}" needs exitIp and/or userAgent to compare against the recorded binding`);
+        }
+        clearanceCheck = compareClearance(readClearanceBinding(paths), {
+          exitIp: currentExitIp,
+          userAgent: mergedOptions.userAgent,
+        });
+        if (clearanceCheck.bound && !clearanceCheck.matches) {
+          if (onExitChange === "purge") {
+            clearanceCheck = { ...clearanceCheck, purge: purgeUnlocked(paths) };
+          } else {
+            process.emitWarning(`Profile "${name}": ${clearanceCheck.reason}`, {
+              type: "ClearanceBindingWarning",
+              code: "LOCAL_CHROMIUM_CLEARANCE_BINDING",
+            });
+          }
+        }
+      }
+      const existingForWrite = clearanceCheck?.purge?.bindingCleared ? { ...existing, clearanceBinding: undefined } : existing;
       if (mergedOptions.region === undefined && existing.region) {
         mergedOptions.region = existing.region;
       }
@@ -316,6 +513,7 @@ export function createProfileManager(options = {}) {
         region: mergedOptions.region ?? existing.region ?? null,
         notes: existing.notes ?? null,
         tags: Array.isArray(existing.tags) ? existing.tags : [],
+        ...carryClearance(existingForWrite),
       });
 
       const context = await launcher(paths.userDataDir, mergedOptions);
@@ -341,6 +539,7 @@ export function createProfileManager(options = {}) {
       }
       context.profileName = name;
       context.profileDir = paths.userDataDir;
+      if (clearanceCheck) context.clearanceCheck = clearanceCheck;
       return context;
     } catch (err) {
       releaseLock(paths, process.pid);
@@ -358,6 +557,10 @@ export function createProfileManager(options = {}) {
     delete: remove,
     remove,
     cleanupStaleLocks,
+    recordClearanceBinding,
+    getClearanceBinding,
+    checkClearanceBinding,
+    purgeClearance,
     launch,
     acquireLock: name => acquireLock(profilePaths(name)),
     releaseLock: name => releaseLock(profilePaths(name)),
