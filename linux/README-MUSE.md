@@ -46,12 +46,17 @@ const context = await launchContext({
 
 ## 安装容错与一键网络诊断
 
-- **断点续传兜底安装**：当 `bash install.sh` 调用 Playwright 内置下载器因网络中断失败时，脚本会自动切换为 `curl -C -` 断点续传 + 多镜像源（含 Chrome for Testing 官方 GCS 镜像）+ SHA-256 与 ZIP 完整性校验 + 自动放置，避免大文件在 90% 断线后从头再来。也支持提前下载后离线安装：`bash install.sh --chromium-archive /path/to/chrome-linux64.zip`（可选设置 `LOCAL_CHROMIUM_ARCHIVE_SHA256` 强制校验）。
-- **一键结构化诊断（`doctor.sh --network`）**：一条命令完成代理健康检查 + 可选出口 GeoIP 对齐（`--geoip`）+ 目标站点观测 + 控制台/失败请求收集 + 失败页面自动截图（`--screenshot-dir`），直接输出完整 JSON（`ok` / `interstitial` / `blocked` / `proxy_error` / `network_error` / `timeout`）：
+- **断点续传兜底安装**：当 `bash install.sh` 调用 Playwright 内置下载器因网络中断失败时，脚本会自动切换为兜底流程：解析 `playwright install --dry-run` 给出的下载地址与目标目录，依次尝试 Playwright CDN / 镜像（支持 `PLAYWRIGHT_DOWNLOAD_HOST`）和 Chrome for Testing 官方 GCS 镜像；每个源用 `curl -C -` 断点续传并显式重试（默认 5 次，`LOCAL_CHROMIUM_DOWNLOAD_RETRIES` / `LOCAL_CHROMIUM_DOWNLOAD_RETRY_DELAY` 可调，兼容无 `--retry-all-errors` 的旧 curl），服务端不支持 Range 时自动从头下载，404/403 的源立即换下一个。下载完成后打印 SHA-256（设置 `LOCAL_CHROMIUM_ARCHIVE_SHA256` 强制校验）、做 ZIP 完整性校验，解压到暂存目录并确认浏览器可执行文件存在后，才原子替换 `$PLAYWRIGHT_BROWSERS_PATH/chromium-<rev>` 并写入 `INSTALLATION_COMPLETE`；失败时保留分片以便下次续传，且不会破坏已有安装。也支持提前下载后离线安装：`bash install.sh --chromium-archive /path/to/chrome-linux64.zip`。
+- **一键结构化诊断（`doctor.sh --network`）**：一条命令完成代理健康检查 + 可选出口 GeoIP 对齐（`--geoip`）+ 目标站点观测 + 控制台/失败请求收集 + 失败页面自动截图（`--screenshot-dir`），直接输出完整 JSON（`ok` / `interstitial` / `interstitial_timeout` / `blocked` / `proxy_error` / `tls_error` / `network_error` / `timeout`，含 `hint`、`attempts`、`retried`）：
 
 ```sh
-bash doctor.sh --network --proxy http://proxy-host:8080 --geoip --screenshot-dir ./diag-shots https://example.com
+bash doctor.sh --network --proxy socks5://proxy-host:1080 --geoip --screenshot-dir ./diag-shots https://example.com
+# 沙箱出口代理会重签 HTTPS 证书时，传入其 CA（PEM）：
+bash doctor.sh --network --proxy http://proxy-host:8080 --ca-cert /etc/ssl/egress-ca.pem https://example.com
 ```
+
+默认等待窗口 `--settle 30000`（被动观察，必要时自适应延长至 `--max-settle`，绝不点击或绕过挑战），`--retries 1`（仅对 `network_error` / `timeout` 重试一次，`--retry-delay <ms>`）。**退出码**：`0` 全部成功；`1` 有 URL 不是 `ok`；`2` 诊断自身出错（`report.error` 非空、代理不可达、参数错误或结果数量与 URL 数不符）。因此可直接用 `bash doctor.sh --network ... && echo OK` 做门禁。
+- **TLS 拦截（`caCertPath`）**：脚本中使用 `launchContext({ proxy, caCertPath: "/path/egress-ca.pem" })`；PEM 会被校验并转换为 SPKI 指纹交给 Chromium，同时让本地桥与 GeoIP 信任它。限制：Chromium 只会匹配服务器下发证书链中的证书，若服务器不下发根 CA，请把下发的叶子/中间证书一并放入 PEM。
 
 > 能力边界说明：本包始终使用标准 Playwright Chromium，仅提供合规的环境配置对齐、虚拟显示、代理容错、观测诊断与资源看门狗，不包含反检测伪装、不隐藏 `webdriver`、不绕过站点挑战或风控。
 

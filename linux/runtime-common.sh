@@ -77,7 +77,7 @@ install_node() (
 )
 
 check_payload() {
-    [[ -f $CLI && -f $BUNDLE/smoke.mjs && -f $BUNDLE/check-profiles.mjs && -f $BUNDLE/network-doctor.mjs && -f $BUNDLE/node_modules/standard-chromium-local/proxy.js && -f $BUNDLE/node_modules/standard-chromium-local/runtime.js && -f $BUNDLE/node_modules/standard-chromium-local/diagnostics.js && -f $BUNDLE/node_modules/standard-chromium-local/pool.js && -f $BUNDLE/node_modules/standard-chromium-local/geoip.js && -f $BUNDLE/node_modules/standard-chromium-local/proxy-router.js && -f $BUNDLE/node_modules/standard-chromium-local/profiles.js ]] || fail "解压内容不完整，请重新解压整个安装包。"
+    [[ -f $CLI && -f $BUNDLE/smoke.mjs && -f $BUNDLE/check-profiles.mjs && -f $BUNDLE/network-doctor.mjs && -f $BUNDLE/node_modules/standard-chromium-local/proxy.js && -f $BUNDLE/node_modules/standard-chromium-local/runtime.js && -f $BUNDLE/node_modules/standard-chromium-local/diagnostics.js && -f $BUNDLE/node_modules/standard-chromium-local/tls-trust.js && -f $BUNDLE/node_modules/standard-chromium-local/pool.js && -f $BUNDLE/node_modules/standard-chromium-local/geoip.js && -f $BUNDLE/node_modules/standard-chromium-local/proxy-router.js && -f $BUNDLE/node_modules/standard-chromium-local/profiles.js ]] || fail "解压内容不完整，请重新解压整个安装包。"
     "$NODE" -e '
         const [base, expected] = process.argv.slice(1);
         for (const name of ["playwright", "playwright-core"]) {
@@ -146,14 +146,24 @@ resolve_chromium_download_plan() {
     #   DIR=<install_location>
     #   URL=<url1>
     #   URL=<url2> ...
+    # Parsed from the real output of: playwright install --dry-run --no-shell chromium, e.g.
+    #   Chrome for Testing 159.0.8154.6 (playwright chromium v1255)
+    #     Install location:    <PLAYWRIGHT_BROWSERS_PATH>/chromium-1255
+    #     Download url:        https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-linux64.zip
+    #     Download fallback 1: ...
+    # Chrome for Testing URLs gain a Google Cloud Storage mirror as the last fallback.
     local dry_output
     dry_output=$("$NODE" "$CLI" install --dry-run --no-shell chromium 2>&1) || return 1
     "$NODE" -e '
         const text = process.argv[1];
-        const blocks = text.split(/\n\s*\n/);
-        const block = blocks.find(b => /playwright chromium\b/i.test(b)) || blocks[0] || "";
+        const blocks = text.split(/\r?\n[ \t]*\r?\n/);
+        const block =
+            blocks.find(b => /\(playwright chromium v\d+\)/i.test(b)) ||
+            blocks.find(b => /\bplaywright chromium\b(?![-\w])/i.test(b)) ||
+            "";
         let dir = "";
         const urls = [];
+        const gcs = [];
         for (const rawLine of block.split(/\r?\n/)) {
             const line = rawLine.trim();
             const locMatch = /^Install location:\s*(.+)$/i.exec(line);
@@ -162,47 +172,123 @@ resolve_chromium_download_plan() {
             if (urlMatch) {
                 const u = urlMatch[1].trim();
                 if (!urls.includes(u)) urls.push(u);
-                const cft = /^https:\/\/cdn\.playwright\.dev\/builds\/cft\/(.+)$/.exec(u);
+                const cft = /\/builds\/cft\/(\d[^\/?#]*\/linux64\/chrome-linux64\.zip)$/.exec(u.split(/[?#]/)[0]);
                 if (cft) {
-                    const gcs = "https://storage.googleapis.com/chrome-for-testing-public/" + cft[1];
-                    if (!urls.includes(gcs)) urls.push(gcs);
+                    const mirror = "https://storage.googleapis.com/chrome-for-testing-public/" + cft[1];
+                    if (!gcs.includes(mirror)) gcs.push(mirror);
                 }
             }
         }
-        if (!dir) process.exit(1);
+        for (const u of gcs) if (!urls.includes(u)) urls.push(u);
+        if (!dir || urls.length === 0) process.exit(1);
         console.log("DIR=" + dir);
         for (const u of urls) console.log("URL=" + u);
     ' "$dry_output"
 }
 
-place_chromium_archive() {
-    local archive="$1" target_dir="$2" stage backup
+place_chromium_archive() (
+    # Verifies, extracts into a staging directory, validates the browser executable, and only then swaps the
+    # staged tree into place, so an incomplete or wrong archive never replaces a working install.
+    local archive="$1" target_dir="$2" stage backup chrome rel mode
     verify_zip_archive "$archive"
-    mkdir -p -- "$PLAYWRIGHT_BROWSERS_PATH"
-    stage=$(mktemp -d "$PLAYWRIGHT_BROWSERS_PATH/.chromium-stage.XXXXXXXX")
-    trap 'rm -rf -- "$stage"' RETURN
+    mkdir -p -- "$PLAYWRIGHT_BROWSERS_PATH" || fail "无法创建 $PLAYWRIGHT_BROWSERS_PATH。"
+    rm -rf -- "$PLAYWRIGHT_BROWSERS_PATH"/.chromium-stage.* 2>/dev/null || true
+    stage=$(mktemp -d "$PLAYWRIGHT_BROWSERS_PATH/.chromium-stage.XXXXXXXX") || fail "无法在 $PLAYWRIGHT_BROWSERS_PATH 创建临时解压目录。"
+    trap 'rm -rf -- "$stage"' EXIT
+    mode=$(printf '%03o' $(( 0777 & ~$(umask) )))
+    chmod "$mode" -- "$stage" || true
     printf '正在解压 Chromium 到 %s…\n' "$target_dir"
     extract_zip_archive "$archive" "$stage" || fail "解压 Chromium 压缩包失败。"
+    chrome=$(browser_path)
+    case "$chrome" in
+        "$target_dir"/*) rel=${chrome#"$target_dir"/} ;;
+        *) fail "Playwright 报告的 Chromium 路径 $chrome 不在安装目录 $target_dir 内。" ;;
+    esac
+    [[ -f $stage/$rel ]] || fail "压缩包中缺少 $rel。请确认它是与 Playwright $PW_VERSION 匹配的 Chromium ZIP（Chrome for Testing linux64）。"
+    chmod 755 -- "$stage/$rel" 2>/dev/null || true
+    [[ -x $stage/$rel ]] || fail "解压后的 Chromium 不可执行：$stage/$rel。请检查目录是否以 noexec 方式挂载。"
     : > "$stage/INSTALLATION_COMPLETE"
     backup=""
     if [[ -e $target_dir ]]; then
         backup="${target_dir}.old.$$"
-        mv -- "$target_dir" "$backup"
+        mv -- "$target_dir" "$backup" || fail "无法备份现有的 $target_dir。"
     fi
     if ! mv -- "$stage" "$target_dir"; then
-        [[ -n $backup && -e $backup ]] && mv -- "$backup" "$target_dir" || true
+        if [[ -n $backup && -e $backup ]]; then mv -- "$backup" "$target_dir" || true; fi
         fail "无法将解压后的 Chromium 移动到 $target_dir。"
     fi
-    [[ -n $backup && -e $backup ]] && rm -rf -- "$backup"
-    trap - RETURN
-    local chrome
-    chrome=$(browser_path)
-    [[ -x $chrome ]] || fail "解压完成但未找到可执行的 Chromium：$chrome。请确认压缩包与当前 Playwright 版本（$PW_VERSION）匹配。"
+    if [[ -n $backup && -e $backup ]]; then rm -rf -- "$backup"; fi
+    printf 'Chromium 已就位：%s\n' "$target_dir/$rel"
+)
+
+file_size() {
+    if [[ -f $1 ]]; then wc -c < "$1" | tr -d '[:space:]'; else printf '0'; fi
+}
+
+positive_int() {
+    # positive_int <value> <default>
+    if [[ $1 =~ ^[0-9]+$ ]] && (( $1 > 0 )); then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+
+download_resumable() {
+    # download_resumable <url> <archive>: resumes with curl -C -, retries transient failures, restarts when the
+    # server cannot resume. Works on old curl (retries are explicit). Returns 0 when curl finished the transfer.
+    local url="$1" archive="$2" attempts delay connect_timeout attempt rc code size
+    local -a proto=(--proto '=https' --proto-redir '=https')
+    case "${LOCAL_CHROMIUM_ALLOW_HTTP:-}" in
+        1|true|yes) proto=(--proto '=http,https' --proto-redir '=http,https') ;;
+    esac
+    attempts=$(positive_int "${LOCAL_CHROMIUM_DOWNLOAD_RETRIES:-5}" 5)
+    delay=${LOCAL_CHROMIUM_DOWNLOAD_RETRY_DELAY:-3}
+    [[ $delay =~ ^[0-9]+$ ]] || delay=3
+    connect_timeout=20
+    if [[ ${PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT:-} =~ ^[0-9]+$ ]] && (( PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT > 0 )); then
+        connect_timeout=$(( (PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT + 999) / 1000 ))
+    fi
+    for (( attempt = 1; attempt <= attempts; attempt++ )); do
+        size=$(file_size "$archive")
+        printf '下载尝试 %d/%d（已有 %s 字节，%s）：%s\n' "$attempt" "$attempts" "$size" \
+            "$([[ $size == 0 ]] && echo 从头开始 || echo 断点续传)" "$url"
+        rc=0
+        code=$(curl "${proto[@]}" -fL -C - --connect-timeout "$connect_timeout" \
+            --speed-time 30 --speed-limit 1024 --max-time 3600 \
+            -w '%{http_code}' "$url" -o "$archive") || rc=$?
+        case $rc in
+            0) return 0 ;;
+            33)
+                printf '服务端不支持续传（curl 33），清理分片后从头下载…\n' >&2
+                rm -f -- "$archive"
+                ;;
+            22)
+                case "${code:-000}" in
+                    416)
+                        printf '服务端返回 416：本地文件已完整，进入校验。\n' >&2
+                        return 0
+                        ;;
+                    400|401|403|404|405|410)
+                        printf '服务端返回 HTTP %s，此下载地址不可用。\n' "$code" >&2
+                        return 1
+                        ;;
+                    *) printf '服务端返回 HTTP %s，稍后重试…\n' "${code:-000}" >&2 ;;
+                esac
+                ;;
+            1|2|3|4|5|6|7|8|9|10|11) # unsupported protocol, init failure, bad URL, DNS and connect errors
+                if (( rc <= 3 )); then
+                    printf 'curl 无法使用该地址（退出码 %d）。\n' "$rc" >&2
+                    return 1
+                fi
+                printf '连接失败（curl 退出码 %d），稍后重试…\n' "$rc" >&2
+                ;;
+            *) printf '下载中断（curl 退出码 %d），已有 %s 字节将用于续传…\n' "$rc" "$(file_size "$archive")" >&2 ;;
+        esac
+        (( attempt < attempts )) && sleep "$delay"
+    done
+    return 1
 }
 
 install_chromium_fallback() {
-    command -v curl >/dev/null || fail "断点续传兜底下载需要 curl。"
-    local plan target_dir="" line url filename archive downloaded=0
+    command -v curl >/dev/null || fail "断点续传兜底下载需要 curl。也可手动下载后执行 bash install.sh --chromium-archive <zip路径>。"
+    local plan target_dir="" line url archive downloaded=0 round had_partial verify_out
     local -a urls=()
     plan=$(resolve_chromium_download_plan) || fail "无法从 Playwright 获取 Chromium 下载地址和目标目录。"
     while IFS= read -r line; do
@@ -214,40 +300,33 @@ install_chromium_fallback() {
     [[ -n $target_dir && ${#urls[@]} -gt 0 ]] || fail "Playwright 未返回有效的 Chromium 下载信息。"
 
     mkdir -p -- "$RUNTIME/.downloads"
-    filename=$(basename -- "${urls[0]%%\?*}")
-    archive="$RUNTIME/.downloads/$filename"
+    archive="$RUNTIME/.downloads/$(basename -- "$target_dir")-$(basename -- "${urls[0]%%\?*}")"
+    printf 'Chromium 目标目录：%s\n分片文件：%s\n候选下载源（按顺序）：\n' "$target_dir" "$archive"
+    printf '  %s\n' "${urls[@]}"
 
     for url in "${urls[@]}"; do
-        printf '尝试使用 curl 断点续传下载 Chromium：%s\n' "$url"
-        local rc=0
-        curl --proto '=https' --proto-redir '=https' -fL -C - \
-            --retry 5 --retry-delay 3 --retry-all-errors \
-            --connect-timeout 20 --max-time 1800 \
-            "$url" -o "$archive" || rc=$?
-        if (( rc == 33 )); then
-            printf '服务端不支持续传或本地分片损坏，清理分片后重新下载…\n' >&2
-            rm -f -- "$archive"
-            rc=0
-            curl --proto '=https' --proto-redir '=https' -fL \
-                --retry 5 --retry-delay 3 --retry-all-errors \
-                --connect-timeout 20 --max-time 1800 \
-                "$url" -o "$archive" || rc=$?
-        fi
-        if (( rc == 0 )); then
-            if (verify_zip_archive "$archive") >/dev/null 2>&1; then
-                downloaded=1
+        for round in 1 2; do
+            had_partial=0
+            [[ -s $archive ]] && had_partial=1
+            if ! download_resumable "$url" "$archive"; then
+                printf '从 %s 下载未完成，保留已下载的 %s 字节以便续传或切换镜像。\n' "$url" "$(file_size "$archive")" >&2
                 break
-            else
-                printf '下载的压缩包校验失败，清理分片并尝试下一个镜像源…\n' >&2
-                rm -f -- "$archive"
             fi
-        else
-            printf '从 %s 下载中断（curl 退出码 %d），保留已下载分片以便续传或切换镜像。\n' "$url" "$rc" >&2
-        fi
+            if verify_out=$( (verify_zip_archive "$archive") 2>&1 ); then
+                printf '%s\n' "$verify_out"
+                downloaded=1
+                break 2
+            fi
+            printf '%s\n' "$verify_out" >&2
+            printf '下载的压缩包校验失败，已删除。\n' >&2
+            rm -f -- "$archive"
+            (( had_partial == 1 )) || break
+            printf '该文件由续传拼接而成，改为从头完整下载一次…\n' >&2
+        done
     done
 
-    (( downloaded == 1 )) || fail "所有镜像源均下载失败。已保留 $archive 以便重新运行 bash install.sh 续传，或手动下载后执行 bash install.sh --chromium-archive <zip路径>。"
-    place_chromium_archive "$archive" "$target_dir"
+    (( downloaded == 1 )) || fail "所有镜像源均下载失败。已保留 $archive 以便重新运行 bash install.sh 续传，或手动下载后执行 bash install.sh --chromium-archive <zip路径>（可用 LOCAL_CHROMIUM_ARCHIVE_SHA256 校验）。"
+    place_chromium_archive "$archive" "$target_dir" || return 1
     rm -f -- "$archive"
 }
 
