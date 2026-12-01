@@ -69,3 +69,23 @@ class RegionAndXvfbTests(unittest.TestCase):
                 kwargs = driver.chromium.launch.call_args.kwargs
                 self.assertIs(kwargs["headless"], False)
                 self.assertRegex(kwargs["env"]["DISPLAY"], r"^:\d+$")
+
+
+class HeadfulPresetTests(unittest.TestCase):
+    def test_preset_is_headful_with_auto_xvfb_and_off_by_default(self):
+        self.assertEqual(client.headful_preset(), {"headless": False, "xvfb": "auto"})
+        self.assertEqual(
+            validate_xvfb_option("auto", headless=False, platform="linux", env={}),
+            {"width": 1280, "height": 720, "depth": 24},
+        )
+        self.assertIsNone(validate_xvfb_option("auto", headless=False, platform="linux", env={"DISPLAY": ":0"}))
+        self.assertIsNone(validate_xvfb_option("auto", headless=True, platform="linux", env={}))
+        with patch.object(client, "sync_playwright") as factory, patch.object(client, "XvfbSession") as session:
+            session.return_value.display = ":123"
+            driver = factory.return_value.start.return_value
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("DISPLAY", None)
+                with client.launch(proxy=None, **client.headful_preset()):
+                    kwargs = driver.chromium.launch.call_args.kwargs
+                    self.assertIs(kwargs["headless"], False)
+                    self.assertEqual(kwargs["env"]["DISPLAY"], ":123")

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -10,6 +10,7 @@ const modulePath = existsSync(bundleEntry) ? bundleEntry : repoEntry;
 const {
   checkProxyHealth,
   diagnosePage,
+  headfulPreset,
   launchContext,
 } = await import(pathToFileURL(modulePath).href);
 
@@ -17,7 +18,7 @@ const EXIT_OK = 0;
 const EXIT_NOT_OK = 1;
 const EXIT_ERROR = 2;
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = {
     proxies: [],
     urls: [],
@@ -32,6 +33,8 @@ function parseArgs(argv) {
     retryDelayMs: 1000,
     caCert: undefined,
     xvfb: false,
+    headless: undefined,
+    webrtc: false,
     healthCheck: true,
     help: false,
   };
@@ -85,6 +88,16 @@ function parseArgs(argv) {
       opts.caCert = resolve(value);
     } else if (arg === "--xvfb") {
       opts.xvfb = true;
+    } else if (arg === "--headful") {
+      Object.assign(opts, headfulPreset());
+    } else if (arg === "--webrtc") {
+      const next = argv[i + 1];
+      if (next === "disable_non_proxied_udp" || next === "default_public_interface_only") {
+        opts.webrtc = next;
+        i++;
+      } else {
+        opts.webrtc = true;
+      }
     } else if (arg === "--no-health-check") {
       opts.healthCheck = false;
     } else if (arg.startsWith("-")) {
@@ -102,7 +115,7 @@ function parseArgs(argv) {
 
 function printUsage() {
   console.error(
-    "Usage: bash doctor.sh --network [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--screenshot-dir <dir>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--retry-delay <ms>] [--ca-cert <pem>] [--xvfb] [--no-health-check] [url ...]\n" +
+    "Usage: bash doctor.sh --network [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--screenshot-dir <dir>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--retry-delay <ms>] [--ca-cert <pem>] [--xvfb] [--headful] [--webrtc [disable_non_proxied_udp|default_public_interface_only]] [--no-health-check] [url ...]\n" +
       "Exit codes: 0 = every URL ok; 1 = at least one URL not ok; 2 = usage error, unreachable proxy, or the run could not complete.\n" +
       "Defaults: --settle 30000 (passive interstitial wait, adaptively extended up to --max-settle 45000 unless --settle is given), --retries 1 (one retry for network_error/timeout)."
   );
@@ -170,6 +183,8 @@ async function main() {
       region: opts.region || null,
       geoip: opts.geoip,
       xvfb: opts.xvfb,
+      ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
+      ...(opts.webrtc ? { webrtcLeakPrevention: opts.webrtc } : {}),
       timeoutMs: opts.timeoutMs,
       settleMs: opts.settleMs,
       maxSettleMs: opts.maxSettleMs ?? null,
@@ -224,6 +239,8 @@ async function main() {
       region: opts.region,
       geoip: geoipOption,
       xvfb: opts.xvfb,
+      ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
+      ...(opts.webrtc ? { webrtcLeakPrevention: opts.webrtc } : {}),
       caCertPath: opts.caCert,
       proxyHealthCheck: false,
       timeout: opts.timeoutMs,
@@ -264,7 +281,17 @@ async function main() {
   finish(report, opts.urls.length);
 }
 
-main().catch(err => {
-  console.error(`network-doctor failed: ${err?.stack || err}`);
-  process.exit(EXIT_ERROR);
-});
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
+  main().catch(err => {
+    console.error(`network-doctor failed: ${err?.stack || err}`);
+    process.exit(EXIT_ERROR);
+  });
+}

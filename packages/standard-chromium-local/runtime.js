@@ -121,6 +121,14 @@ export function validateXvfbOption(xvfb, { headless = true, platform = process.p
   return cfg;
 }
 
+/**
+ * Opt-in "headful under a virtual display" preset: spread into launch options to run a real (non-headless)
+ * browser, using Xvfb on Linux when no DISPLAY is available. Never applied implicitly.
+ */
+export function headfulPreset() {
+  return { headless: false, xvfb: "auto" };
+}
+
 function findFreeDisplayNumber() {
   const start = 99 + Math.floor(Math.random() * 400);
   for (let offset = 0; offset < 500; offset++) {
