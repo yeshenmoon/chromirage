@@ -47,14 +47,14 @@ from ._pool import (
     get_process_tree_rss_mb,
     kill_process_tree,
 )
-from ._profiles import ProfileLockedError, ProfileManager, validate_profile_name
+from ._profiles import ClearanceBindingWarning, ProfileLockedError, ProfileManager, validate_profile_name
 from ._proxy_router import ProxyRouter
 from ._tls_trust import chromium_trust_args, describe_ca_trust, load_ca_certificates
 from ._webrtc import chromium_webrtc_args, resolve_webrtc_policy
 
 __all__ = [
     "Browser", "AsyncBrowser", "BrowserContext", "AsyncBrowserContext",
-    "BrowserPool", "AsyncBrowserPool", "ProfileLockedError", "ProfileManager", "ProxyRouter",
+    "BrowserPool", "AsyncBrowserPool", "ClearanceBindingWarning", "ProfileLockedError", "ProfileManager", "ProxyRouter",
     "ProxyUnreachableError", "SUPPORTED_REGIONS",
     "check_proxy_health", "classify_page_observation", "clear_geoip_cache",
     "diagnose_page", "diagnose_page_async",

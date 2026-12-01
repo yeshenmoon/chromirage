@@ -8,6 +8,8 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -21,6 +23,15 @@ _CHROMIUM_TRANSIENT_ENTRIES = frozenset(
         "lockfile",
     }
 )
+
+
+_CLEARANCE_COOKIE_NAMES = ("cf_clearance", "__cf_bm")
+_COOKIE_STORE_PATHS = (("Default", "Network", "Cookies"), ("Default", "Cookies"))
+_EXIT_CHANGE_MODES = ("warn", "purge", "ignore")
+
+
+class ClearanceBindingWarning(UserWarning):
+    """Emitted by ``ProfileManager.launch(on_exit_change="warn")`` when the exit IP / User-Agent changed."""
 
 
 class ProfileLockedError(RuntimeError):
@@ -68,6 +79,64 @@ def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _carry_clearance(meta: dict[str, Any] | None) -> dict[str, Any]:
+    binding = (meta or {}).get("clearance_binding")
+    return {"clearance_binding": dict(binding)} if isinstance(binding, dict) else {}
+
+
+def _normalize_identity(label: str, value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise TypeError(f"{label} must be a non-empty string")
+    return value.strip()
+
+
+def _purge_cookie_store(path: Path) -> int:
+    """Delete cf_clearance / __cf_bm rows from one Chromium Cookies SQLite file; return rows removed."""
+    conn = sqlite3.connect(str(path), timeout=2.0)
+    try:
+        present = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cookies'").fetchone()
+        if not present:
+            return 0
+        marks = ", ".join("?" for _ in _CLEARANCE_COOKIE_NAMES)
+        cursor = conn.execute(f"DELETE FROM cookies WHERE name IN ({marks})", _CLEARANCE_COOKIE_NAMES)
+        conn.commit()
+        return cursor.rowcount
+    finally:
+        conn.close()
+
+
+def _compare_clearance(stored: dict[str, Any] | None, exit_ip: Any, user_agent: Any) -> dict[str, Any]:
+    if not stored:
+        return {"bound": False, "matches": False, "reason": "no clearance binding recorded", "stored": None}
+    has_ip = exit_ip is not None
+    has_ua = user_agent is not None
+    if not has_ip and not has_ua:
+        return {
+            "bound": True,
+            "matches": False,
+            "reason": "no current exit_ip/user_agent provided; cannot compare",
+            "stored": stored,
+        }
+    problems: list[str] = []
+    if has_ip:
+        current_ip = _normalize_identity("exit_ip", exit_ip)
+        stored_ip = stored.get("exit_ip")
+        if not (isinstance(stored_ip, str) and stored_ip.strip().lower() == current_ip.lower()):
+            problems.append(f"exit IP changed (recorded {stored_ip}, current {current_ip})")
+    if has_ua and stored.get("user_agent") != _normalize_identity("user_agent", user_agent):
+        problems.append("User-Agent changed")
+    if problems:
+        return {
+            "bound": True,
+            "matches": False,
+            "reason": "; ".join(problems)
+            + "; cf_clearance is bound to the exit IP and User-Agent it was issued for and will not be valid here",
+            "stored": stored,
+        }
+    compared = " and ".join(label for label, flag in (("exit IP", has_ip), ("User-Agent", has_ua)) if flag)
+    return {"bound": True, "matches": True, "reason": f"{compared} match the recorded binding", "stored": stored}
 
 
 def _remove_chromium_transient_locks(user_data_dir: Path) -> None:
@@ -185,6 +254,7 @@ class ProfileManager:
             "region": region if region is not None else existing.get("region"),
             "notes": notes if notes is not None else existing.get("notes"),
             "tags": list(tags) if tags is not None else list(existing.get("tags") or []),
+            **_carry_clearance(existing),
         }
         _write_json_atomic(paths["metadata_path"], meta)
         return {
@@ -271,6 +341,7 @@ class ProfileManager:
             "region": src_meta.get("region"),
             "notes": src_meta.get("notes"),
             "tags": list(src_meta.get("tags") or []),
+            **_carry_clearance(src_meta),
         }
         _write_json_atomic(dst["metadata_path"], meta)
         result = self.get(target_name)
@@ -287,12 +358,130 @@ class ProfileManager:
         shutil.rmtree(paths["base_dir"])
         return True
 
-    def _prepare_launch(self, name: str, overrides: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    def _read_clearance_binding(self, paths: dict[str, Any]) -> dict[str, Any] | None:
+        binding = (_read_json_safe(paths["metadata_path"]) or {}).get("clearance_binding")
+        if not isinstance(binding, dict):
+            return None
+        return {
+            "exit_ip": binding.get("exit_ip"),
+            "user_agent": binding.get("user_agent"),
+            "captured_at": binding.get("captured_at"),
+        }
+
+    def record_clearance_binding(self, name: str, *, exit_ip: str, user_agent: str) -> dict[str, Any]:
+        """Explicitly record the exit IP and User-Agent a profile's Cloudflare clearance was obtained with.
+
+        Never called automatically.
+        """
         paths = self._paths(name)
+        if not paths["base_dir"].exists():
+            raise FileNotFoundError(f'Profile "{name}" does not exist')
+        binding = {
+            "exit_ip": _normalize_identity("exit_ip", exit_ip),
+            "user_agent": _normalize_identity("user_agent", user_agent),
+            "captured_at": _now_iso(),
+        }
+        existing = _read_json_safe(paths["metadata_path"]) or {
+            "name": name,
+            "created_at": None,
+            "last_used_at": None,
+            "region": None,
+            "notes": None,
+            "tags": [],
+        }
+        _write_json_atomic(paths["metadata_path"], {**existing, "clearance_binding": binding})
+        return dict(binding)
+
+    def get_clearance_binding(self, name: str) -> dict[str, Any] | None:
+        paths = self._paths(name)
+        if not paths["base_dir"].exists():
+            return None
+        return self._read_clearance_binding(paths)
+
+    def check_clearance_binding(
+        self, name: str, *, exit_ip: str | None = None, user_agent: str | None = None
+    ) -> dict[str, Any]:
+        """Advisory, read-only comparison of the current exit IP / User-Agent with the recorded binding.
+
+        Only the fields supplied are compared. Returns ``{"bound", "matches", "reason", "stored"}``.
+        """
+        paths = self._paths(name)
+        if not paths["base_dir"].exists():
+            return {"bound": False, "matches": False, "reason": "profile does not exist", "stored": None}
+        return _compare_clearance(self._read_clearance_binding(paths), exit_ip, user_agent)
+
+    def _purge_unlocked(self, paths: dict[str, Any]) -> dict[str, Any]:
+        stores: list[dict[str, Any]] = []
+        purged = 0
+        for segments in _COOKIE_STORE_PATHS:
+            store = paths["user_data_dir"].joinpath(*segments)
+            if not store.exists():
+                continue
+            deleted = _purge_cookie_store(store)
+            purged += deleted
+            stores.append({"path": str(store), "deleted": deleted})
+        existing = _read_json_safe(paths["metadata_path"])
+        binding_cleared = bool(existing and existing.get("clearance_binding"))
+        if binding_cleared:
+            existing.pop("clearance_binding", None)
+            _write_json_atomic(paths["metadata_path"], existing)
+        return {"profile": paths["name"], "exists": True, "purged": purged, "stores": stores, "binding_cleared": binding_cleared}
+
+    def purge_clearance(self, name: str) -> dict[str, Any]:
+        """Opt-in: delete cf_clearance and __cf_bm rows from the profile's persisted Cookies SQLite store.
+
+        Edits ``user-data/Default/Network/Cookies`` (and ``user-data/Default/Cookies``) offline with the standard
+        library ``sqlite3`` module, then drops the recorded binding. Refuses a locked profile; a no-op when the
+        profile or cookie store does not exist.
+        """
+        paths = self._paths(name)
+        if not paths["base_dir"].exists():
+            return {"profile": name, "exists": False, "purged": 0, "stores": [], "binding_cleared": False}
+        status = self._inspect_lock(paths)
+        if status["locked"]:
+            raise ProfileLockedError(name, status["lock"])
         self.acquire_lock(name)
+        try:
+            return self._purge_unlocked(paths)
+        finally:
+            self.release_lock(name)
+
+    def _prepare_launch(self, name: str, overrides: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
+        paths = self._paths(name)
+        requested = {**self._default_launch_options, **overrides}
+        mode = requested.get("on_exit_change")
+        if mode is not None and mode not in _EXIT_CHANGE_MODES:
+            raise TypeError('on_exit_change must be one of "warn", "purge", "ignore"')
+        if requested.get("exit_ip") is not None:
+            _normalize_identity("exit_ip", requested["exit_ip"])
+        self.acquire_lock(name)
+        try:
+            return self._prepare_locked_launch(name, paths, overrides)
+        except BaseException:
+            self.release_lock(name)
+            raise
+
+    def _prepare_locked_launch(
+        self, name: str, paths: dict[str, Any], overrides: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
         existing = _read_json_safe(paths["metadata_path"]) or {}
         now = _now_iso()
         merged = {**self._default_launch_options, **overrides}
+        mode = merged.pop("on_exit_change", None) or "ignore"
+        current_ip = merged.pop("exit_ip", None)
+        check = None
+        if mode != "ignore":
+            if current_ip is None and merged.get("user_agent") is None:
+                raise TypeError(f'on_exit_change "{mode}" needs exit_ip and/or user_agent to compare against the recorded binding')
+            check = _compare_clearance(self._read_clearance_binding(paths), current_ip, merged.get("user_agent"))
+            if check["bound"] and not check["matches"]:
+                if mode == "purge":
+                    check = {**check, "purge": self._purge_unlocked(paths)}
+                else:
+                    warnings.warn(f'Profile "{name}": {check["reason"]}', ClearanceBindingWarning, stacklevel=4)
+        write_base = existing
+        if check and check.get("purge", {}).get("binding_cleared"):
+            write_base = {k: v for k, v in existing.items() if k != "clearance_binding"}
         if merged.get("region") is None and existing.get("region") is not None:
             merged["region"] = existing["region"]
         _write_json_atomic(
@@ -304,9 +493,10 @@ class ProfileManager:
                 "region": merged.get("region", existing.get("region")),
                 "notes": existing.get("notes"),
                 "tags": list(existing.get("tags") or []),
+                **_carry_clearance(write_base),
             },
         )
-        return paths, merged
+        return paths, merged, check
 
     def launch(self, name: str, **overrides: Any) -> Any:
         launcher = self._sync_launcher
@@ -315,7 +505,7 @@ class ProfileManager:
 
             launcher = launch_persistent_context
 
-        paths, merged = self._prepare_launch(name, overrides)
+        paths, merged, clearance_check = self._prepare_launch(name, overrides)
         try:
             context = launcher(str(paths["user_data_dir"]), **merged)
         except BaseException:
@@ -340,6 +530,8 @@ class ProfileManager:
             context.close = _wrapped_close
             context.profile_name = name
             context.profile_dir = str(paths["user_data_dir"])
+            if clearance_check is not None:
+                context.clearance_check = clearance_check
         except Exception:
             pass
         return context
@@ -351,7 +543,7 @@ class ProfileManager:
 
             launcher = launch_persistent_context_async
 
-        paths, merged = self._prepare_launch(name, overrides)
+        paths, merged, clearance_check = self._prepare_launch(name, overrides)
         try:
             context = await launcher(str(paths["user_data_dir"]), **merged)
         except BaseException:
@@ -376,6 +568,8 @@ class ProfileManager:
             context.close = _wrapped_close
             context.profile_name = name
             context.profile_dir = str(paths["user_data_dir"])
+            if clearance_check is not None:
+                context.clearance_check = clearance_check
         except Exception:
             pass
         return context
