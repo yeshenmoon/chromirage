@@ -21,6 +21,7 @@
     "tls-trust.js",
     "proxy-router.js",
     "profiles.js",
+    "webrtc.js",
     "npm-shrinkwrap.json"
   ],
   "scripts": {
