@@ -104,7 +104,7 @@ class DiagnosticsTests(unittest.TestCase):
         stuck = asyncio.run(
             client.diagnose_page_async(AsyncStuckPage(), "https://stuck.test/", settle_ms=120, poll_interval_ms=40)
         )
-        self.assertEqual(stuck["status"], "interstitial")
+        self.assertEqual(stuck["status"], "interstitial_timeout")
         self.assertFalse(stuck["cleared_interstitial"])
 
     def test_diagnose_page_captures_console_failed_requests_and_screenshot(self):
