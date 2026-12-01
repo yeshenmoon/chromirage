@@ -48,6 +48,14 @@ class SyncContexts(unittest.TestCase):
             client.launch_context(args=[])
         with self.assertRaisesRegex(TypeError, "user_data_dir"):
             client.launch_persistent_context("example", storage_state={})
+        with self.assertRaisesRegex(TypeError, "headless"):
+            client.launch(headless="yes")
+        with self.assertRaisesRegex(TypeError, "timeout"):
+            client.launch(timeout=-1)
+        with self.assertRaisesRegex(TypeError, "timeout"):
+            client.launch(timeout=True)
+        with self.assertRaisesRegex(TypeError, "nonempty"):
+            client.launch_persistent_context("   ")
         self.factory.assert_not_called()
 
 
@@ -77,10 +85,24 @@ class AsyncContexts(unittest.IsolatedAsyncioTestCase):
         browser.close.assert_awaited_once()
         self.driver.stop.assert_awaited_once()
 
-    async def test_context_creation_error_releases_driver(self):
-        self.driver.chromium.launch.return_value.new_context.side_effect = ValueError("bad state")
+    async def test_context_creation_error_closes_browser_and_releases_driver(self):
+        browser = self.driver.chromium.launch.return_value
+        browser.new_context.side_effect = ValueError("bad state")
         with self.assertRaisesRegex(ValueError, "bad state"):
             await client.launch_context_async(storage_state="missing.json")
+        browser.close.assert_awaited_once()
+        self.driver.stop.assert_awaited_once()
+
+    async def test_context_creation_failure_does_not_close_sibling(self):
+        existing, failing = AsyncMock(), AsyncMock()
+        self.driver.chromium.launch.side_effect = [existing, failing]
+        failing.new_context.side_effect = ValueError("bad state")
+        async with await client.launch_async():
+            with self.assertRaisesRegex(ValueError, "bad state"):
+                await client.launch_context_async(storage_state="missing.json")
+            failing.close.assert_awaited_once()
+            existing.close.assert_not_awaited()
+            self.driver.stop.assert_not_awaited()
         self.driver.stop.assert_awaited_once()
 
     async def test_persistent_launch_error_releases_driver(self):
@@ -88,3 +110,12 @@ class AsyncContexts(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "locked"):
             await client.launch_persistent_context_async("example")
         self.driver.stop.assert_awaited_once()
+
+    async def test_invalid_async_options_fail_before_start(self):
+        with self.assertRaisesRegex(TypeError, "headless"):
+            await client.launch_async(headless=1)
+        with self.assertRaisesRegex(TypeError, "timeout"):
+            await client.launch_context_async(timeout=float("nan"))
+        with self.assertRaisesRegex(TypeError, "nonempty"):
+            await client.launch_persistent_context_async("")
+        self.factory.assert_not_called()

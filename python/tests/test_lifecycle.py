@@ -90,9 +90,10 @@ class SyncLifecycle(unittest.TestCase):
 
 class AsyncLifecycle(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        factory = patch.object(client, "async_playwright")
-        self.addCleanup(factory.stop)
-        self.manager = factory.start().return_value
+        patcher = patch.object(client, "async_playwright")
+        self.addCleanup(patcher.stop)
+        self.factory = patcher.start()
+        self.manager = self.factory.return_value
         self.driver = AsyncMock()
         self.manager.start = AsyncMock(return_value=self.driver)
         self.driver.chromium.launch.return_value = AsyncMock()
@@ -104,28 +105,52 @@ class AsyncLifecycle(unittest.IsolatedAsyncioTestCase):
         self.driver.chromium.launch.return_value.close.assert_awaited_once()
         self.driver.stop.assert_awaited_once()
 
-    async def test_siblings_own_separate_drivers(self):
-        other = AsyncMock()
-        self.manager.start.side_effect = [self.driver, other]
+    async def test_shared_driver_and_unlimited_concurrent_launches(self):
+        count = 64
+        mocks = [AsyncMock() for _ in range(count)]
+        self.driver.chromium.launch.side_effect = mocks
+        browsers = await asyncio.gather(*(client.launch_async() for _ in range(count)))
+        self.factory.assert_called_once()
+        self.manager.start.assert_awaited_once()
+        self.assertEqual(self.driver.chromium.launch.await_count, count)
+        await browsers[0].close(reason="first")
+        await browsers[0].close()
+        self.driver.stop.assert_not_awaited()
+        await asyncio.gather(*(b.close() for b in reversed(browsers[1:])))
+        self.driver.stop.assert_awaited_once()
+        mocks[0].close.assert_awaited_once_with(reason="first")
+
+    async def test_failed_close_with_sibling_can_be_retried(self):
+        first, second = AsyncMock(), AsyncMock()
+        self.driver.chromium.launch.side_effect = [first, second]
+        first.close.side_effect = [RuntimeError("still open"), None]
+        first.is_connected = Mock(return_value=True)
         a, b = await asyncio.gather(client.launch_async(), client.launch_async())
+        with self.assertRaisesRegex(RuntimeError, "still open"):
+            await a.close()
+        await b.close()
+        self.driver.stop.assert_not_awaited()
         await a.close()
         self.driver.stop.assert_awaited_once()
-        other.stop.assert_not_awaited()
-        async with b:
-            await b.new_page()
-        other.stop.assert_awaited_once()
 
-    async def test_launch_failure_releases_driver(self):
-        self.driver.chromium.launch.side_effect = RuntimeError("launch failed")
+    async def test_launch_failure_releases_driver_only_when_no_sibling(self):
+        first = AsyncMock()
+        self.driver.chromium.launch.side_effect = [RuntimeError("launch failed"), first, RuntimeError("second failed")]
         with self.assertRaisesRegex(RuntimeError, "launch failed"):
             await client.launch_async()
         self.driver.stop.assert_awaited_once()
+        async with await client.launch_async():
+            with self.assertRaisesRegex(RuntimeError, "second failed"):
+                await client.launch_async()
+            self.assertEqual(self.driver.stop.await_count, 1)
+        self.assertEqual(self.driver.stop.await_count, 2)
 
     async def test_close_failure_releases_driver(self):
         self.driver.chromium.launch.return_value.close.side_effect = RuntimeError("close failed")
         browser = await client.launch_async()
         with self.assertRaisesRegex(RuntimeError, "close failed"):
             await browser.close()
+        await browser.close()
         self.driver.stop.assert_awaited_once()
 
     async def test_cancellation_during_driver_start_releases_driver(self):
@@ -144,6 +169,31 @@ class AsyncLifecycle(unittest.IsolatedAsyncioTestCase):
             await task
         self.driver.stop.assert_awaited_once()
 
+    async def test_partial_cancellation_during_shared_driver_start_preserves_survivor(self):
+        entered = asyncio.Event()
+        finish = asyncio.Event()
+        survivor_mock = AsyncMock()
+        self.driver.chromium.launch.return_value = survivor_mock
+        async def start():
+            entered.set()
+            await finish.wait()
+            return self.driver
+        self.manager.start.side_effect = start
+        cancelled_task = asyncio.create_task(client.launch_async())
+        survivor_task = asyncio.create_task(client.launch_async())
+        await entered.wait()
+        await asyncio.sleep(0)
+        cancelled_task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await cancelled_task
+        self.driver.stop.assert_not_awaited()
+        finish.set()
+        survivor = await survivor_task
+        self.manager.start.assert_awaited_once()
+        self.driver.stop.assert_not_awaited()
+        await survivor.close()
+        self.driver.stop.assert_awaited_once()
+
     async def test_cancellation_during_browser_launch_releases_driver(self):
         entered = asyncio.Event()
         async def wait_forever(**kwargs):
@@ -155,4 +205,20 @@ class AsyncLifecycle(unittest.IsolatedAsyncioTestCase):
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
+        self.driver.stop.assert_awaited_once()
+
+    async def test_other_event_loop_cannot_close(self):
+        browser = await client.launch_async()
+        errors = []
+        def close_in_other_loop():
+            try:
+                asyncio.run(browser.close())
+            except RuntimeError as exc:
+                errors.append(str(exc))
+        thread = threading.Thread(target=close_in_other_loop)
+        thread.start()
+        thread.join()
+        self.assertEqual(len(errors), 1)
+        self.driver.stop.assert_not_awaited()
+        await browser.close()
         self.driver.stop.assert_awaited_once()
