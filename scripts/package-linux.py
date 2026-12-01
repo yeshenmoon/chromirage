@@ -17,7 +17,7 @@ COMPAT = ROOT / "packages" / "cloakbrowser-compat"
 BUNDLE = "Muse-Local-Chromium"
 LINUX_FILES = (
     "LINUX-INSTALL.md", "README-MUSE.md", "check-profiles.mjs", "doctor.sh",
-    "install.sh", "network-doctor.mjs", "run.sh", "runtime-common.sh", "smoke.mjs",
+    "fingerprint-check.mjs", "install.sh", "network-doctor.mjs", "run.sh", "runtime-common.sh", "smoke.mjs",
 )
 
 
@@ -56,6 +56,7 @@ def main():
     if npm is None:
         parser.exit(1, "npm is required to install the locked Playwright packages.\n")
     files = {name: ROOT / "linux" / name for name in LINUX_FILES}
+    files["CHANGELOG.md"] = ROOT / "CHANGELOG.md"
     add_sdk(files, SDK)
     add_sdk(files, COMPAT)
     with tempfile.TemporaryDirectory(prefix="local-chromium-npm-") as temporary:

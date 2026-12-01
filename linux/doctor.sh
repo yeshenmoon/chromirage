@@ -13,8 +13,15 @@ if [[ "${1:-}" == "--network" ]]; then
     exec "$NODE" "$BUNDLE/network-doctor.mjs" "$@"
 fi
 
+if [[ "${1:-}" == "--fingerprint" ]]; then
+    shift
+    [[ -f "$BUNDLE/fingerprint-check.mjs" ]] || fail "缺少 fingerprint-check.mjs，请重新解压整个安装包。"
+    check_browser >&2
+    exec "$NODE" "$BUNDLE/fingerprint-check.mjs" "$@"
+fi
+
 if (( $# > 0 )); then
-    fail '用法：bash doctor.sh [--network [--proxy <url>]... [--region <CC>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--ca-cert <pem>] [--xvfb] [url ...]]'
+    fail '用法：bash doctor.sh [--network [--proxy <url>]... [--region <CC>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--ca-cert <pem>] [--xvfb] [--headful] [--webrtc] [url ...]] | [--fingerprint [--proxy <url>]... [--region <CC>] [--geoip] [--ca-cert <pem>] [--headful|--xvfb] [--webrtc]]'
 fi
 
 printf '系统 %s，Node %s，Playwright %s\n' "$(uname -sm)" "$("$NODE" --version)" "$PW_VERSION"

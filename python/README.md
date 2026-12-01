@@ -76,6 +76,44 @@ asyncio.run(main())
 - **TLS 拦截与 `ca_cert_path`**：所有 `ERR_CERT_*` 归类为 `tls_error`（`ERR_CERT_AUTHORITY_INVALID` 含 `tls-cert-authority-invalid` 与修复建议）。`launch*(ca_cert_path="/path/egress-ca.pem")` 会校验 PEM 为 X.509，按 RFC 7469 计算 SPKI SHA-256 指纹并在内部传给 Chromium 的 `--ignore-certificate-errors-spki-list`（仍不接受原始 `args`），同时让本地桥的 https 上游与 GeoIP 客户端信任该 PEM。只信任你提供的公钥，不等同于 `ignore_https_errors`。**限制**：Chromium 仅将指纹与服务器实际下发的证书链比对，服务器通常不下发根 CA，此时请把下发的叶子/中间证书一起放入 PEM。`load_ca_certificates(path)` 可单独校验并查看指纹。`check_proxy_health(proxy, *, timeout, target, ca_cert_path)` 的第一个参数是代理本身。
 - **等待窗口与重试**：`settle_ms` 默认 30000，页面仍在变化或有活动挑战脚本时自适应延长至 `max_settle_ms`（省略 `settle_ms` 时默认 45000）。仍是过渡页则为 `interstitial_timeout`（`interstitial_state="still_challenging_at_deadline"`），`settle_ms=0` 时为 `interstitial`（`unsettled_no_wait`）。`retries`（默认 0）仅在 `network_error` / `timeout` 时重试，结果含 `attempts`（≥1）、`retried`、`attempt_history`，`retry_delay_ms` 控制间隔。全程纯被动观察，不做点击、求解或绕过。
 
+## 反检测能力与边界（Anti-detection capability & boundaries）
+
+**本包不隐藏自动化、不伪造指纹、不绕过挑战。** 它始终启动标准、未修改的官方 Playwright Chromium：
+
+- 不隐藏或改写 `navigator.webdriver`：标准自动化下它保持为 `true`；不伪造 `window.chrome`，不改写 `Function.prototype.toString`，不向页面注入任何脚本。
+- 不对 Canvas / WebGL / Audio 加噪声，不伪装渲染器或硬件信息，不做按资料随机化的指纹。
+- 不生成合成的人类鼠标 / 滚动输入；不点击、求解或绕过 Cloudflare Turnstile、验证码或 WAF 挑战，不使用第三方求解服务。
+- 因此它**与打过补丁的 Chromium 类反检测工具不对等，也不宣称对等**：被站点识别为自动化流量、遇到挑战页都是可能且正常的结果。包内只做被动观测与诚实报告。
+
+下表逐项说明各指纹 / 自动化表面如何处理。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
+
+| 表面 | 本包的处理方式 | 说明 |
+| --- | --- | --- |
+| `navigator.webdriver` | `reported-only` | 标准 Playwright 自动化下恒为 `true`。自检如实报告，既不隐藏也不当作失败项。 |
+| `window.chrome` / `chrome.runtime` | `reported-only` | 报告浏览器实际暴露的形状（Chromium 159 无头实测：`window.chrome` 只有 `app`/`csi`/`loadTimes`，`chrome.runtime` 不存在）。不伪造。 |
+| `navigator.plugins` / `mimeTypes` | `reported-only` | 只报告数量，不伪造。 |
+| `Notification.permission` 与 `permissions.query` | `reported-only` | 自检并排列出两者，给出信息性一致性提示；不修补。 |
+| WebRTC 本地/公网 IP | `opt-in, Chromium-native` | 仅在传入 ``webrtc_leak_prevention`` 时，由内部向 Chromium 追加其原生的 `--webrtc-ip-handling-policy=<策略>` 开关（不是 JS 垫片，不触碰页面 API，原始 `args` 仍被拒绝）。限制：它只约束 ICE/UDP 候选的暴露；不会让 WebRTC 消失，页面仍可探测到 `RTCPeerConnection` 的存在。Chromium 159 上 `--force-webrtc-ip-handling-policy` 实测无效，故未采用。 |
+| Canvas / Audio 指纹 | `not handled / intentionally not spoofed` | 不加噪声、不随机化、不读取也不改写。 |
+| WebGL 厂商 / 渲染器 | `reported-only` | 报告 `UNMASKED_VENDOR_WEBGL` / `UNMASKED_RENDERER_WEBGL`；无 GPU 的 Linux 上如实显示 SwiftShader 软件渲染，不伪装成真实显卡。 |
+| 字体 | `not handled` | 完全取决于宿主系统已安装字体；本包既不枚举也不修改。 |
+| `hardwareConcurrency` / `deviceMemory` | `reported-only` | 反映宿主机真实值，不伪造；`speechSynthesis` 语音数同理只读报告。 |
+| `Intl` 时区 / 语言、`Accept-Language` | `aligned` | `region` / `geoip` 把 `locale`、`timezoneId`、`Accept-Language` 与出口保持一致；自检断言 `Intl` 时区与 context `timezoneId` 相同、`Intl` 与 `navigator.languages` 的主语言子标签与 context `locale` 相同、请求头 `Accept-Language` 的主语言与 `locale` 相同（实测线上取值即 context `locale` 本身，Chromium 的 locale 仿真优先于预设里带 `q` 值的列表）。 |
+| 屏幕尺寸 / `devicePixelRatio` / `colorDepth` | `reported-only` | 由宿主和标准 `viewport` / `deviceScaleFactor` 选项决定（无头默认 `screen` 为 800x600），自检只报告，不做“拟真化”。 |
+| User-Agent | `reported-only` | 报告浏览器真实 UA（无头模式含 `HeadlessChrome`）。可用标准 ``user_agent`` 选项自行设置；本包不改写、不拼接。 |
+| 鼠标 / 滚动 / 键盘行为 | `not handled` | 不生成任何合成“拟人”输入。 |
+| Cloudflare Turnstile / 验证码 / WAF 挑战 | `not handled` | 绝不点击、求解或绕过，不接第三方求解服务；`diagnosePage` 与 `doctor.sh --network` 只被动观察并归类状态。 |
+
+上表的“实测”均来自 Chromium 159.0.8154.6（Playwright chromium-1255）；不同构建、无头/有头模式可能不同，请以 `doctor.sh --fingerprint` 在你自己的环境中的输出为准。
+
+### 可选隐私与诊断开关（全部默认关闭，关闭时行为与此前完全一致）
+
+- **WebRTC 泄漏防护**：`launch*` 系列接受 `webrtc_leak_prevention=False | True | "disable_non_proxied_udp" | "default_public_interface_only"`（`True` 即 `disable_non_proxied_udp`，其他值抛出 `TypeError`）。内部映射为 Chromium 原生 `--webrtc-ip-handling-policy=<值>`，与 CA 信任参数同一方式注入，原始 `args` 仍被拒绝。它是 Chromium 自带策略，不是 JS 垫片。
+- **有头 + Xvfb 预设**：`headful_preset()` 返回 `{"headless": False, "xvfb": "auto"}`，用 `launch(**headful_preset())` 即可；不会自动开启。
+- **`cf_clearance` 与出口 IP / UA 绑定（建议性）**：Cloudflare 的 `cf_clearance` 与签发时的客户端 IP 和 User-Agent 绑定，**不得跨出口复用**。`ProfileManager` 提供 `record_clearance_binding(name, exit_ip=…, user_agent=…)`（显式记录到元数据 `clearance_binding = {exit_ip, user_agent, captured_at}`，从不自动记录）、`get_clearance_binding(name)`、`check_clearance_binding(name, exit_ip=…, user_agent=…)`（返回 `{"bound", "matches", "reason", "stored"}`，只读，只比较传入的字段）与显式的 `purge_clearance(name)`。`purge_clearance` 的机制：用标准库 `sqlite3` 离线打开 `user-data/Default/Network/Cookies`（以及旧布局的 `user-data/Default/Cookies`）这个 Chromium Cookies SQLite 文件，仅执行 `DELETE FROM cookies WHERE name IN ('cf_clearance','__cf_bm')`，并清除已记录的绑定。约束：档案被锁定（浏览器运行中）时抛出 `ProfileLockedError`；档案或 Cookies 文件不存在时为无操作；只处理 `Default` 档案。`ProfileManager.launch(name, on_exit_change="warn" | "purge" | "ignore", exit_ip=…)`：默认 `"ignore"`（与此前完全一致）；`"warn"` 在出口 IP / UA 与记录不符时发出 `ClearanceBindingWarning`，`"purge"` 则在启动前清除；两者都要求给出 `exit_ip` 和 / 或 `user_agent`，结果附在 `context.clearance_check`。
+- **只读指纹自检**：随 Linux 包提供 `bash doctor.sh --fingerprint`（Node 脚本，同样适用于 Python 使用者检查同一个标准 Chromium），详见 Linux 包的 `README-MUSE.md`。
+
+
 ## 能力边界声明
 
 本包始终启动**标准、未修改的官方 Playwright Chromium**，不提供反检测伪装、不隐藏 `navigator.webdriver`、不篡改浏览器指纹，也不绕过网站挑战或访问控制。
