@@ -99,9 +99,19 @@ describe("structured page diagnostics", () => {
       settleMs: 120,
       pollIntervalMs: 40,
     });
-    assert.equal(stuck.status, "interstitial");
+    assert.equal(stuck.status, "interstitial_timeout");
+    assert.equal(stuck.interstitialState, "still_challenging_at_deadline");
     assert.equal(stuck.clearedInterstitial, false);
     assert.ok(stuck.settledAfterMs >= 100);
+    assert.ok(stuck.settleBudgetMs >= 120);
+    assert.equal(stuck.attempts, 1);
+    assert.equal(stuck.retried, false);
+
+    const noWait = await diagnosePage(stuckPage, "https://stuck.test/", { settleMs: 0 });
+    assert.equal(noWait.status, "interstitial");
+    assert.equal(noWait.interstitialState, "unsettled_no_wait");
+    assert.equal(noWait.settleBudgetMs, 0);
+    assert.equal(noWait.settledAfterMs, 0);
   });
 
   it("captures console errors, failed subresource requests, and failure screenshots cleanly", async () => {

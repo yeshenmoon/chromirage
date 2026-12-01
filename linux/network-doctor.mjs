@@ -8,11 +8,14 @@ const repoEntry = resolve(here, "../packages/standard-chromium-local/index.js");
 const modulePath = existsSync(bundleEntry) ? bundleEntry : repoEntry;
 
 const {
-  ProxyUnreachableError,
   checkProxyHealth,
   diagnosePage,
   launchContext,
 } = await import(pathToFileURL(modulePath).href);
+
+const EXIT_OK = 0;
+const EXIT_NOT_OK = 1;
+const EXIT_ERROR = 2;
 
 function parseArgs(argv) {
   const opts = {
@@ -23,7 +26,11 @@ function parseArgs(argv) {
     geoipEndpoint: undefined,
     screenshotDir: undefined,
     timeoutMs: 30000,
-    settleMs: 8000,
+    settleMs: 30000,
+    maxSettleMs: undefined,
+    retries: 1,
+    retryDelayMs: 1000,
+    caCert: undefined,
     xvfb: false,
     healthCheck: true,
     help: false,
@@ -60,6 +67,22 @@ function parseArgs(argv) {
       const value = Number(argv[++i]);
       if (!Number.isFinite(value) || value < 0) throw new Error("--settle requires a non-negative millisecond number");
       opts.settleMs = value;
+    } else if (arg === "--max-settle") {
+      const value = Number(argv[++i]);
+      if (!Number.isFinite(value) || value < 0) throw new Error("--max-settle requires a non-negative millisecond number");
+      opts.maxSettleMs = value;
+    } else if (arg === "--retries") {
+      const value = Number(argv[++i]);
+      if (!Number.isInteger(value) || value < 0) throw new Error("--retries requires a non-negative integer");
+      opts.retries = value;
+    } else if (arg === "--retry-delay") {
+      const value = Number(argv[++i]);
+      if (!Number.isFinite(value) || value < 0) throw new Error("--retry-delay requires a non-negative millisecond number");
+      opts.retryDelayMs = value;
+    } else if (arg === "--ca-cert") {
+      const value = argv[++i];
+      if (!value) throw new Error("--ca-cert requires a PEM file path");
+      opts.caCert = resolve(value);
     } else if (arg === "--xvfb") {
       opts.xvfb = true;
     } else if (arg === "--no-health-check") {
@@ -79,7 +102,9 @@ function parseArgs(argv) {
 
 function printUsage() {
   console.error(
-    "Usage: bash doctor.sh --network [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--screenshot-dir <dir>] [--timeout <ms>] [--settle <ms>] [--xvfb] [--no-health-check] [url ...]"
+    "Usage: bash doctor.sh --network [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--screenshot-dir <dir>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--retry-delay <ms>] [--ca-cert <pem>] [--xvfb] [--no-health-check] [url ...]\n" +
+      "Exit codes: 0 = every URL ok; 1 = at least one URL not ok; 2 = usage error, unreachable proxy, or the run could not complete.\n" +
+      "Defaults: --settle 30000 (passive interstitial wait, adaptively extended up to --max-settle 45000 unless --settle is given), --retries 1 (one retry for network_error/timeout)."
   );
 }
 
@@ -93,6 +118,26 @@ function safeSlug(url, index) {
   }
 }
 
+function computeExitCode(report, expectedUrlCount) {
+  if (report.error) return EXIT_ERROR;
+  if (!Array.isArray(report.results) || report.results.length !== expectedUrlCount) return EXIT_ERROR;
+  if (!report.results.every(item => item && item.status === "ok")) return EXIT_NOT_OK;
+  return EXIT_OK;
+}
+
+function finish(report, expectedUrlCount) {
+  const counts = {};
+  for (const r of report.results) {
+    counts[r.status] = (counts[r.status] || 0) + 1;
+  }
+  if (Object.keys(counts).length > 0) report.summary.countsByStatus = counts;
+  const code = computeExitCode(report, expectedUrlCount);
+  report.summary.allOk = code === EXIT_OK;
+  report.summary.exitCode = code;
+  process.exitCode = code;
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`, () => process.exit(code));
+}
+
 async function main() {
   let opts;
   try {
@@ -100,12 +145,12 @@ async function main() {
   } catch (err) {
     console.error(`Error: ${err.message}`);
     printUsage();
-    process.exit(2);
+    process.exit(EXIT_ERROR);
   }
 
   if (opts.help) {
     printUsage();
-    process.exit(0);
+    process.exit(EXIT_OK);
   }
 
   if (opts.screenshotDir) {
@@ -127,16 +172,21 @@ async function main() {
       xvfb: opts.xvfb,
       timeoutMs: opts.timeoutMs,
       settleMs: opts.settleMs,
+      maxSettleMs: opts.maxSettleMs ?? null,
+      retries: opts.retries,
+      caCert: opts.caCert || null,
       screenshotDir: opts.screenshotDir || null,
     },
     exitGeo: null,
     proxyHealth: null,
     proxyEvents: [],
     proxyDiagnostics: null,
+    caTrust: null,
     summary: {
       total: opts.urls.length,
       countsByStatus: {},
       allOk: false,
+      exitCode: EXIT_ERROR,
     },
     results: [],
     error: null,
@@ -144,23 +194,23 @@ async function main() {
 
   if (opts.healthCheck) {
     try {
-      const checks = await checkProxyHealth({
-        proxy: proxyInput,
+      const health = await checkProxyHealth(proxyInput, {
         timeoutMs: Math.min(opts.timeoutMs, 10000),
-        failOnUnreachable: true,
+        caCertPath: opts.caCert,
       });
-      report.proxyHealth = checks;
-    } catch (err) {
-      if (err instanceof ProxyUnreachableError) {
-        report.proxyHealth = err.results;
-        report.error = err.message;
+      report.proxyHealth = health;
+      if (health.mode === "bridge" && !health.ok) {
+        const summary = health.results
+          .filter(item => !item.ok)
+          .map(item => `${item.server} (${item.error})`)
+          .join("; ");
+        report.error = `Proxy unreachable: ${summary}`;
         report.summary.countsByStatus = { proxy_error: opts.urls.length };
-        console.log(JSON.stringify(report, null, 2));
-        process.exit(2);
+        return finish(report, opts.urls.length);
       }
+    } catch (err) {
       report.error = err?.message || String(err);
-      console.log(JSON.stringify(report, null, 2));
-      process.exit(2);
+      return finish(report, opts.urls.length);
     }
   }
 
@@ -174,6 +224,7 @@ async function main() {
       region: opts.region,
       geoip: geoipOption,
       xvfb: opts.xvfb,
+      caCertPath: opts.caCert,
       proxyHealthCheck: false,
       timeout: opts.timeoutMs,
       onProxyError: event => {
@@ -183,6 +234,7 @@ async function main() {
       },
     });
     report.exitGeo = typeof ctx.exitGeo === "function" ? ctx.exitGeo() : null;
+    report.caTrust = typeof ctx.caTrust === "function" ? ctx.caTrust() : null;
 
     const page = await ctx.newPage();
     for (let i = 0; i < opts.urls.length; i++) {
@@ -191,10 +243,12 @@ async function main() {
       const result = await diagnosePage(page, url, {
         timeoutMs: opts.timeoutMs,
         settleMs: opts.settleMs,
+        ...(opts.maxSettleMs !== undefined ? { maxSettleMs: opts.maxSettleMs } : {}),
+        retries: opts.retries,
+        retryDelayMs: opts.retryDelayMs,
         captureConsole: true,
         captureFailedRequests: true,
         screenshotOnFailurePath: screenshotPath,
-        proxyDiagnostics: () => (typeof ctx.proxyDiagnostics === "function" ? ctx.proxyDiagnostics() : null),
       });
       report.results.push(result);
     }
@@ -207,18 +261,10 @@ async function main() {
     }
   }
 
-  const counts = {};
-  for (const r of report.results) {
-    counts[r.status] = (counts[r.status] || 0) + 1;
-  }
-  report.summary.countsByStatus = counts;
-  report.summary.allOk =
-    !report.error &&
-    report.results.length === opts.urls.length &&
-    report.results.every(r => r.status === "ok");
-
-  console.log(JSON.stringify(report, null, 2));
-  process.exit(report.summary.allOk ? 0 : 1);
+  finish(report, opts.urls.length);
 }
 
-main();
+main().catch(err => {
+  console.error(`network-doctor failed: ${err?.stack || err}`);
+  process.exit(EXIT_ERROR);
+});

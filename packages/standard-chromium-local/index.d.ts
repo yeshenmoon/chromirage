@@ -30,33 +30,81 @@ export interface ProxyHealthCheckOptions {
 }
 
 export interface ProxyProbeResult {
-  proxy: string;
-  protocol: string;
-  reachable: boolean;
+  /** Proxy URL without credentials. */
+  server: string;
+  ok: boolean;
   latencyMs: number;
-  error: string | null;
+  error?: string;
+  statusCode?: number;
 }
 
 export interface ProxyErrorEvent {
   timestamp: string;
-  kind: "connect" | "http" | "upgrade";
+  /** CONNECT/HTTP/UPGRADE: failed to open an upstream. TUNNEL: an established tunnel was reset or closed by the upstream. */
+  kind: "CONNECT" | "HTTP" | "UPGRADE" | "TUNNEL" | (string & {});
   target: string;
-  proxy: string;
-  code: string | null;
+  upstream: string;
   statusCode: number | null;
   message: string;
+  /** Next upstream the bridge failed over to, or null when there is none. Mirrors `failoverTo`. */
+  failedOverTo: string | null;
+  /** Next upstream the bridge failed over to, or null (always null for a single configured proxy). */
   failoverTo: string | null;
+  failoverConfigured: boolean;
+  /** True when only one upstream proxy is configured, so no failover is possible. */
+  singleUpstream: boolean;
+  /** Human-readable note, e.g. "single upstream proxy ... configured; no backup proxy, so no failover is possible". */
+  note: string;
+}
+
+export interface ProxyUpstreamProbe {
+  checkedAt: string;
+  timeoutMs: number;
+  upstreamCount: number;
+  results: ProxyProbeResult[];
+  reachable: string[];
+  anyReachable: boolean;
+  allUnreachable: boolean;
 }
 
 export interface ProxyDiagnosticsSnapshot {
+  url: string;
+  port: number;
   httpUpstreams: string[];
   httpsUpstreams: string[];
   activeHttpUpstream: string | null;
   activeHttpsUpstream: string | null;
-  failoverCount: number;
+  failovers: number;
+  upstreamCount: number;
+  failoverConfigured: boolean;
+  /** Every recorded failure: connect errors, upstream resets, premature EOF and dead-proxy tunnel closes. */
   errorCount: number;
+  upstreamErrorCount: number;
+  successCount: number;
+  /** Upstream failures since the last successful tunnel. */
+  consecutiveUpstreamErrors: number;
+  /** null until the first success/failure/probe; false after a failure or failed probe. */
+  upstreamReachable: boolean | null;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastProbe: ProxyUpstreamProbe | null;
   lastError: ProxyErrorEvent | null;
   recentErrors: ProxyErrorEvent[];
+}
+
+export interface CaTrustInfo {
+  path: string;
+  certificateCount: number;
+  /** RFC 7469 base64(SHA-256(SubjectPublicKeyInfo)) pins handed to Chromium. */
+  spkiPins: string[];
+  certificates: Array<{
+    subject: string;
+    issuer: string;
+    isCA: boolean;
+    validTo: string;
+    fingerprint256: string;
+    spkiPin: string;
+  }>;
 }
 
 export class ProxyUnreachableError extends Error {
@@ -167,6 +215,14 @@ export interface LaunchOptions {
   proxyHealthCheck?: boolean | ProxyHealthCheckOptions;
   /** Callback invoked on upstream proxy transport/handshake errors or failover transitions. */
   onProxyError?: (event: ProxyErrorEvent) => void;
+  /**
+   * PEM file with the CA (or leaf/intermediate) certificate(s) of a TLS-inspecting egress proxy. The PEM is validated
+   * as X.509, its SPKI SHA-256 pins are passed to Chromium via --ignore-certificate-errors-spki-list (no raw `args`
+   * are exposed), and it is also trusted for the bridge's https upstream and the GeoIP client. Chromium only matches
+   * pins against certificates actually served in the TLS chain, so include the presented leaf or intermediate if the
+   * server does not send its root.
+   */
+  caCertPath?: string;
   /** Linux-only Xvfb virtual display launcher for headful mode without an existing X server. */
   xvfb?: XvfbOption;
 }
@@ -206,11 +262,16 @@ export interface LaunchPersistentContextOptions extends Omit<LaunchContextOption
 
 export type ManagedBrowser = Browser & {
   proxyDiagnostics(): ProxyDiagnosticsSnapshot | null;
+  /** Live-probes every upstream proxy (default 2000ms); resolves null without a proxy bridge. */
+  proxyProbe(options?: { timeoutMs?: number }): Promise<ProxyUpstreamProbe | null>;
+  caTrust(): CaTrustInfo | null;
   exitGeo(): ExitGeo | null;
 };
 
 export type ManagedBrowserContext = BrowserContext & {
   proxyDiagnostics(): ProxyDiagnosticsSnapshot | null;
+  proxyProbe(options?: { timeoutMs?: number }): Promise<ProxyUpstreamProbe | null>;
+  caTrust(): CaTrustInfo | null;
   exitGeo(): ExitGeo | null;
   profileName?: string;
   profileDir?: string;
@@ -218,18 +279,48 @@ export type ManagedBrowserContext = BrowserContext & {
 
 export type DiagnosticStatus =
   | "ok"
+  /** An interstitial was observed and no passive wait ran (settleMs: 0). */
   | "interstitial"
+  /** The page was still an interstitial when the passive settle budget ended. Observation only. */
+  | "interstitial_timeout"
   | "blocked"
+  /** Proxy failure, including a proxy that died mid-session. */
   | "proxy_error"
+  /** Certificate failure (ERR_CERT_*); see `hint` and the `caCertPath` option. */
+  | "tls_error"
   | "network_error"
   | "timeout";
 
+export type InterstitialState = "settled" | "still_challenging_at_deadline" | "unsettled_no_wait" | null;
+
 export interface DiagnosePageOptions {
   timeoutMs?: number;
+  /**
+   * Passive wait for an interstitial to resolve on its own. Defaults to 30000. Use 0 for no wait.
+   * When omitted, the wait may be adaptively extended up to `maxSettleMs` while the page is still changing or an
+   * active challenge script is present. Nothing is ever clicked, solved or bypassed.
+   */
   settleMs?: number;
+  /** Upper bound for adaptive extension. Defaults to 45000 when `settleMs` is omitted, otherwise `settleMs`. */
+  maxSettleMs?: number;
   pollIntervalMs?: number;
   waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit";
-  proxyDiagnostics?: ProxyDiagnosticsSnapshot | (() => ProxyDiagnosticsSnapshot | null) | null;
+  /**
+   * Bridge diagnostics. Auto-read from `page.context().proxyDiagnostics` (launchContext/launch) when omitted;
+   * pass `false` to disable.
+   */
+  proxyDiagnostics?: ProxyDiagnosticsSnapshot | (() => ProxyDiagnosticsSnapshot | null) | false | null;
+  /** Live proxy probe used on transport disconnects. Auto-read from `page.context().proxyProbe` when omitted. */
+  proxyProbe?: ((options?: { timeoutMs?: number }) => Promise<ProxyUpstreamProbe | null>) | false | null;
+  caTrust?: CaTrustInfo | (() => CaTrustInfo | null) | false | null;
+  /** Probe the proxy on a transport disconnect. Defaults to true. */
+  probeProxyOnDisconnect?: boolean;
+  /** Probe timeout. Defaults to 2000. */
+  proxyProbeTimeoutMs?: number;
+  /** Extra attempts after a `network_error` or `timeout`. Defaults to 0; never retries ok/blocked/tls_error/proxy_error. */
+  retries?: number;
+  /** Delay between attempts in milliseconds. Defaults to 1000. */
+  retryDelayMs?: number;
   captureConsole?: boolean;
   captureFailedRequests?: boolean;
   screenshotOnFailurePath?: string | null;
@@ -244,7 +335,14 @@ export interface PageDiagnosticResult {
   elapsedMs: number;
   settledAfterMs: number;
   clearedInterstitial: boolean;
+  interstitialState: InterstitialState;
+  settleBudgetMs: number;
+  settleExtended: boolean;
   indicators: string[];
+  /** Human-readable explanation for non-ok statuses. */
+  hint: string | null;
+  /** Likely origin of a failure: "proxy", "tls", "target" or "target-or-network". */
+  attribution: string | null;
   cookiesPresent: string[];
   headers: {
     server?: string;
@@ -257,6 +355,11 @@ export interface PageDiagnosticResult {
   screenshotPath: string | null;
   error: string | null;
   proxyDiagnostics: ProxyDiagnosticsSnapshot | null;
+  proxyProbe: ProxyUpstreamProbe | null;
+  /** Navigation attempts made, always >= 1. */
+  attempts: number;
+  retried: boolean;
+  attemptHistory: Array<{ attempt: number; status: DiagnosticStatus; error: string | null }>;
 }
 
 export interface BrowserPoolOptions {
@@ -376,15 +479,41 @@ export const SUPPORTED_REGIONS: readonly string[];
 
 export function resolveRegionSettings(region: string): RegionSettings;
 
+export interface LoadedCaCertificates {
+  path: string;
+  /** PEM text of the validated certificates. */
+  pem: string;
+  certificates: CaTrustInfo["certificates"];
+  spkiPins: string[];
+}
+
+/** Validates a PEM bundle (X.509) and computes its SPKI pins without launching a browser. */
+export function loadCaCertificates(path: string, label?: string): LoadedCaCertificates;
+
 export function lookupExitGeo(options?: GeoipOption): Promise<ExitGeo | null>;
 export function clearGeoipCache(): void;
 
-export function checkProxyHealth(options?: {
-  proxy?: ProxyOption;
-  proxyBypass?: string;
-  timeoutMs?: number;
-  failOnUnreachable?: boolean;
-}): Promise<ProxyProbeResult[]>;
+export interface CheckProxyHealthResult {
+  mode: "bridge" | "direct" | "disabled" | (string & {});
+  /** True when at least one upstream is reachable (always true for direct/disabled). */
+  ok: boolean;
+  healthy: string[];
+  results: ProxyProbeResult[];
+}
+
+/** The proxy is the first argument; passing an options object containing `proxy` throws a TypeError. */
+export function checkProxyHealth(
+  proxy?: ProxyOption,
+  options?: {
+    proxyBypass?: string;
+    timeoutMs?: number;
+    /** host:port tunnel target to open through each proxy instead of only handshaking. */
+    target?: string;
+    env?: Record<string, string | undefined>;
+    /** CA PEM trusted for https proxies. */
+    caCertPath?: string;
+  }
+): Promise<CheckProxyHealthResult>;
 
 export function createProxyRouter(options: ProxyRouterOptions): ProxyRouter;
 
@@ -399,7 +528,10 @@ export function classifyPageObservation(input?: {
   finalUrl?: string;
   errorMessage?: string | null;
   proxyDiagnostics?: ProxyDiagnosticsSnapshot | null;
-}): { status: DiagnosticStatus; indicators: string[] };
+  proxyProbe?: ProxyUpstreamProbe | null;
+  proxyErrorDuringNavigation?: boolean | null;
+  caTrust?: CaTrustInfo | null;
+}): { status: DiagnosticStatus; indicators: string[]; hint: string | null; attribution: string | null };
 
 export function diagnosePage(page: Page, url: string, options?: DiagnosePageOptions): Promise<PageDiagnosticResult>;
 
