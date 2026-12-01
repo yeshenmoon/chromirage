@@ -49,7 +49,7 @@ async def main():
 asyncio.run(main())
 ```
 
-同步接口为 `launch_persistent_context(user_data_dir, ...)`。关闭上下文后，再用同一目录启动，即可恢复 Chromium 在该目录保存的站点数据。并行打开独立的持久化会话时，每个会话使用不同的配置目录。异步接口 `launch_async()`、`launch_context_async()`、`launch_persistent_context_async()` 分别对应三个同步入口；使用 `async with await …` 或在原事件循环中执行 `await handle.close()`。
+同步接口为 `launch_persistent_context(user_data_dir, ...)`。关闭上下文后，再用同一目录启动，即可恢复 Chromium 在该目录保存的站点数据。并行打开独立的持久化会话时，每个会话使用不同的配置目录。异步接口 `launch_async()`、`launch_context_async()`、`launch_persistent_context_async()` 分别对应三个同步入口；同一事件循环中的多个实例共享驱动进程并可按任意顺序关闭，使用 `async with await …` 或在原事件循环中执行 `await handle.close()`。
 
 ## 支持的参数
 

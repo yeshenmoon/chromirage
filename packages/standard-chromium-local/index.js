@@ -47,6 +47,14 @@ function contextOptions(options, supportedSettings) {
   return settings;
 }
 
+function withDefaults(defaults, overrides) {
+  if (overrides === undefined) return { ...defaults };
+  if (overrides && typeof overrides === "object" && !Array.isArray(overrides)) {
+    return { ...defaults, ...overrides };
+  }
+  return overrides;
+}
+
 export async function launch(options = {}) {
   checkKeys(options, launchKeys, "launch");
   const defaults = contextOptions(options, []);
@@ -54,8 +62,8 @@ export async function launch(options = {}) {
   if (Object.keys(defaults).length) {
     const newContext = browser.newContext.bind(browser);
     const newPage = browser.newPage.bind(browser);
-    browser.newContext = (overrides = {}) => newContext({ ...defaults, ...overrides });
-    browser.newPage = (overrides = {}) => newPage({ ...defaults, ...overrides });
+    browser.newContext = (overrides, ...rest) => newContext(withDefaults(defaults, overrides), ...rest);
+    browser.newPage = (overrides, ...rest) => newPage(withDefaults(defaults, overrides), ...rest);
   }
   return browser;
 }
@@ -69,7 +77,25 @@ export async function launchContext(options = {}) {
     const closeContext = context.close.bind(context);
     let closing;
     context.close = closeOptions => {
-      closing ??= closeContext(closeOptions).finally(() => browser.close(closeOptions));
+      closing ??= (async () => {
+        let contextError;
+        let hasContextError = false;
+        try {
+          await closeContext(closeOptions);
+        } catch (error) {
+          hasContextError = true;
+          contextError = error;
+        }
+        try {
+          await browser.close(closeOptions);
+        } catch (browserError) {
+          if (hasContextError) {
+            throw new AggregateError([contextError, browserError], "Context close and browser cleanup both failed");
+          }
+          throw browserError;
+        }
+        if (hasContextError) throw contextError;
+      })();
       return closing;
     };
     return context;
