@@ -2,11 +2,26 @@
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/runtime-common.sh"
 
-case "$#:${1:-}" in
-    0:) system_deps=0 ;;
-    1:--with-system-deps) system_deps=1 ;;
-    *) fail '用法：bash install.sh [--with-system-deps]' ;;
-esac
+system_deps=0
+chromium_archive=""
+
+while (( $# > 0 )); do
+    case "$1" in
+        --with-system-deps)
+            system_deps=1
+            shift
+            ;;
+        --chromium-archive)
+            (( $# >= 2 )) || fail '用法：bash install.sh [--with-system-deps] [--chromium-archive <zip路径>]'
+            chromium_archive="$2"
+            shift 2
+            ;;
+        *)
+            fail '用法：bash install.sh [--with-system-deps] [--chromium-archive <zip路径>]'
+            ;;
+    esac
+done
+
 check_platform
 mkdir -p -- "$RUNTIME" || fail "请将完整 ZIP 解压到当前用户可写的目录。"
 if ! select_node; then
@@ -21,10 +36,25 @@ if (( system_deps )); then
     "$NODE" "$CLI" install-deps chromium || fail "无法安装系统依赖。请让此云环境的管理员处理上方错误。"
 fi
 mkdir -p -- "$PLAYWRIGHT_BROWSERS_PATH"
-if ! "$NODE" "$CLI" install --no-shell chromium; then
-    printf '%s\n' 'Playwright 安装失败。上方包括下载地址或系统错误。请检查网络、磁盘空间和解压目录写入权限后重试。' >&2
-    if [[ -x $(browser_path) ]]; then check_browser; fi
-    exit 1
+
+if [[ -n $chromium_archive ]]; then
+    plan=$(resolve_chromium_download_plan) || fail "无法获取 Playwright Chromium 安装路径。"
+    target_dir=""
+    while IFS= read -r line; do
+        case "$line" in
+            DIR=*) target_dir=${line#DIR=} ;;
+        esac
+    done <<< "$plan"
+    [[ -n $target_dir ]] || fail "未解析到 Chromium 目标目录。"
+    printf '使用本地压缩包离线安装 Chromium：%s\n' "$chromium_archive"
+    place_chromium_archive "$chromium_archive" "$target_dir"
+elif ! "$NODE" "$CLI" install --no-shell chromium; then
+    printf '%s\n' 'Playwright 内置下载失败，自动切换至 curl 断点续传 + 校验 + 离线放置兜底流程…' >&2
+    if ! install_chromium_fallback; then
+        if [[ -x $(browser_path) ]]; then check_browser; fi
+        exit 1
+    fi
 fi
+
 run_smoke
-printf '%s\n' '安装和本地浏览器测试通过。可用 bash doctor.sh 再次核验。'
+printf '%s\n' '安装和本地浏览器测试通过。可用 bash doctor.sh 或 bash doctor.sh --network 再次核验。'

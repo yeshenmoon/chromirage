@@ -1,1 +1,20 @@
-export { launch, launchContext, launchPersistentContext } from "standard-chromium-local";
+export {
+  ProfileLockedError,
+  ProxyUnreachableError,
+  SUPPORTED_REGIONS,
+  checkProxyHealth,
+  classifyPageObservation,
+  clearGeoipCache,
+  createBrowserPool,
+  createProfileManager,
+  createProxyRouter,
+  diagnosePage,
+  getProcessTreeRssMB,
+  killProcessTree,
+  launch,
+  launchContext,
+  launchPersistentContext,
+  lookupExitGeo,
+  resolveRegionSettings,
+  validateProfileName,
+} from "standard-chromium-local";

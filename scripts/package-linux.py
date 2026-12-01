@@ -17,7 +17,7 @@ COMPAT = ROOT / "packages" / "cloakbrowser-compat"
 BUNDLE = "Muse-Local-Chromium"
 LINUX_FILES = (
     "LINUX-INSTALL.md", "README-MUSE.md", "check-profiles.mjs", "doctor.sh",
-    "install.sh", "run.sh", "runtime-common.sh", "smoke.mjs",
+    "install.sh", "network-doctor.mjs", "run.sh", "runtime-common.sh", "smoke.mjs",
 )
 
 

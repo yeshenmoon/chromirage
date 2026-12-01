@@ -13,6 +13,13 @@
   "files": [
     "index.js",
     "index.d.ts",
+    "proxy.js",
+    "runtime.js",
+    "diagnostics.js",
+    "pool.js",
+    "geoip.js",
+    "proxy-router.js",
+    "profiles.js",
     "npm-shrinkwrap.json"
   ],
   "scripts": {
