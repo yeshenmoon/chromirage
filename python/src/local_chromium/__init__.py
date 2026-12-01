@@ -12,17 +12,77 @@ from weakref import WeakKeyDictionary
 from playwright.async_api import async_playwright
 from playwright.sync_api import sync_playwright
 
+from ._proxy import (
+    LocalProxyBridge,
+    ProxyUnreachableError,
+    UNSET,
+    activate_proxy_plan,
+    check_proxy_health,
+    resolve_proxy_plan,
+    validate_health_check_option,
+)
+from ._runtime import (
+    SUPPORTED_REGIONS,
+    XvfbSession,
+    merge_headers,
+    resolve_region_settings,
+    validate_extra_http_headers,
+    validate_xvfb_option,
+)
+
+from ._diagnostics import (
+    classify_page_observation,
+    diagnose_page,
+    diagnose_page_async,
+)
+from ._geoip import (
+    clear_geoip_cache,
+    lookup_exit_geo,
+    validate_geoip_option,
+)
+from ._pool import (
+    AsyncBrowserPool as _AsyncBrowserPool,
+    BrowserPool as _BrowserPool,
+    get_process_tree_rss_mb,
+    kill_process_tree,
+)
+from ._profiles import ProfileLockedError, ProfileManager, validate_profile_name
+from ._proxy_router import ProxyRouter
+
 __all__ = [
-    "Browser", "AsyncBrowser", "BrowserContext", "AsyncBrowserContext", "launch",
-    "launch_async", "launch_context", "launch_context_async",
+    "Browser", "AsyncBrowser", "BrowserContext", "AsyncBrowserContext",
+    "BrowserPool", "AsyncBrowserPool", "ProfileLockedError", "ProfileManager", "ProxyRouter",
+    "ProxyUnreachableError", "SUPPORTED_REGIONS",
+    "check_proxy_health", "classify_page_observation", "clear_geoip_cache",
+    "diagnose_page", "diagnose_page_async",
+    "get_process_tree_rss_mb", "kill_process_tree",
+    "lookup_exit_geo", "resolve_region_settings", "validate_profile_name",
+    "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]
 
 _thread = threading.local()
 _CONTEXT_OPTIONS = frozenset({
-    "accept_downloads", "base_url", "color_scheme", "locale", "no_viewport",
-    "reduced_motion", "storage_state", "timezone", "timezone_id", "viewport",
+    "accept_downloads", "base_url", "color_scheme", "device_scale_factor",
+    "extra_http_headers", "geolocation", "has_touch", "ignore_https_errors",
+    "is_mobile", "locale", "no_viewport", "permissions", "record_har_path",
+    "reduced_motion", "region", "storage_state", "timezone", "timezone_id",
+    "user_agent", "viewport",
 })
+
+
+def _validate_geolocation(geo: Any) -> None:
+    if not isinstance(geo, dict):
+        raise TypeError("geolocation must be a dict with latitude and longitude")
+    lat = geo.get("latitude")
+    lon = geo.get("longitude")
+    if isinstance(lat, bool) or not isinstance(lat, (int, float)) or not math.isfinite(lat) or not (-90 <= lat <= 90):
+        raise TypeError("geolocation.latitude must be a finite number between -90 and 90")
+    if isinstance(lon, bool) or not isinstance(lon, (int, float)) or not math.isfinite(lon) or not (-180 <= lon <= 180):
+        raise TypeError("geolocation.longitude must be a finite number between -180 and 180")
+    acc = geo.get("accuracy")
+    if acc is not None and (isinstance(acc, bool) or not isinstance(acc, (int, float)) or not math.isfinite(acc) or acc < 0):
+        raise TypeError("geolocation.accuracy must be a non-negative finite number")
 
 
 def _context_options(options, *, persistent=False):
@@ -32,6 +92,44 @@ def _context_options(options, *, persistent=False):
         raise TypeError(f"Unsupported context option: {', '.join(sorted(unknown))}")
     if persistent and "storage_state" in options:
         raise TypeError("Persistent contexts store state in user_data_dir")
+    if "ignore_https_errors" in options and not isinstance(options["ignore_https_errors"], bool):
+        raise TypeError("ignore_https_errors must be a boolean")
+    if "user_agent" in options and (not isinstance(options["user_agent"], str) or not options["user_agent"].strip()):
+        raise TypeError("user_agent must be a non-empty string")
+    if "device_scale_factor" in options:
+        dsf = options["device_scale_factor"]
+        if isinstance(dsf, bool) or not isinstance(dsf, (int, float)) or not math.isfinite(dsf) or dsf <= 0:
+            raise TypeError("device_scale_factor must be a positive finite number")
+    for bool_key in ("is_mobile", "has_touch"):
+        if bool_key in options and not isinstance(options[bool_key], bool):
+            raise TypeError(f"{bool_key} must be a boolean")
+    if "permissions" in options:
+        perms = options["permissions"]
+        if not isinstance(perms, (list, tuple)) or not all(isinstance(p, str) and p for p in perms):
+            raise TypeError("permissions must be a list of non-empty strings")
+    if "geolocation" in options and options["geolocation"] is not None:
+        _validate_geolocation(options["geolocation"])
+    if "record_har_path" in options and options["record_har_path"] is not None:
+        har = options["record_har_path"]
+        if isinstance(har, os.PathLike):
+            har = os.fspath(har)
+        if not isinstance(har, str) or not har.strip():
+            raise TypeError("record_har_path must be a non-empty path string")
+        options["record_har_path"] = har
+    region = options.pop("region", None)
+    region_defaults = resolve_region_settings(region)
+    explicit_headers = None
+    if "extra_http_headers" in options:
+        explicit_headers = validate_extra_http_headers(options["extra_http_headers"])
+    if region_defaults is not None:
+        options.setdefault("locale", region_defaults["locale"])
+        if "timezone" not in options and "timezone_id" not in options:
+            options["timezone_id"] = region_defaults["timezone_id"]
+        merged_headers = merge_headers(region_defaults["extra_http_headers"], explicit_headers)
+        if merged_headers is not None:
+            options["extra_http_headers"] = merged_headers
+    elif explicit_headers is not None:
+        options["extra_http_headers"] = explicit_headers
     timezone = options.pop("timezone", None)
     if timezone is not None:
         options["timezone_id"] = timezone
@@ -41,16 +139,71 @@ def _context_options(options, *, persistent=False):
     return options
 
 
-def _launch_options(headless, timeout):
-    if not isinstance(headless, bool):
-        raise TypeError("headless must be a boolean")
+def _launch_options(headless, timeout, xvfb=False, *, slow_mo=None, downloads_path=None):
+    explicit_xvfb = xvfb is True or isinstance(xvfb, dict)
+    if headless is UNSET:
+        effective_headless = False if explicit_xvfb else True
+    else:
+        if not isinstance(headless, bool):
+            raise TypeError("headless must be a boolean")
+        effective_headless = headless
     if timeout is not None:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout < 0:
             raise TypeError("timeout must be a finite, nonnegative number in milliseconds")
-    options = {"headless": headless, "channel": "chromium"}
+    if slow_mo is not None:
+        if isinstance(slow_mo, bool) or not isinstance(slow_mo, (int, float)) or not math.isfinite(slow_mo) or slow_mo < 0:
+            raise TypeError("slow_mo must be a finite, nonnegative number in milliseconds")
+    if downloads_path is not None:
+        if isinstance(downloads_path, os.PathLike):
+            downloads_path = os.fspath(downloads_path)
+        if not isinstance(downloads_path, str) or not downloads_path.strip():
+            raise TypeError("downloads_path must be a non-empty path string")
+    xvfb_cfg = validate_xvfb_option(xvfb, headless=effective_headless)
+    options: dict[str, Any] = {"headless": effective_headless, "channel": "chromium"}
     if timeout is not None:
         options["timeout"] = timeout
-    return options
+    if slow_mo is not None:
+        options["slow_mo"] = slow_mo
+    if downloads_path is not None:
+        options["downloads_path"] = downloads_path
+    return options, xvfb_cfg
+
+
+def _merge_launch_kwargs(launch_opts: dict[str, Any], launch_patch: dict[str, Any]) -> dict[str, Any]:
+    merged = {**launch_opts, **launch_patch}
+    if "args" in launch_opts or "args" in launch_patch:
+        merged["args"] = [*launch_opts.get("args", ()), *launch_patch.get("args", ())]
+    return merged
+
+
+def _proxy_cache_key(bridge: LocalProxyBridge | None, proxy_plan: Any) -> str:
+    if bridge is not None:
+        diag = bridge.get_diagnostics()
+        active = diag.get("active_https_upstream") or diag.get("active_http_upstream")
+        if active:
+            return str(active)
+    return str(getattr(proxy_plan, "mode", "direct"))
+
+
+def _apply_geoip_defaults(settings: dict[str, Any], geo: dict[str, Any] | None, geoip_cfg: dict[str, Any] | None) -> None:
+    if not geo:
+        return
+    if "locale" not in settings and geo.get("locale"):
+        settings["locale"] = geo["locale"]
+    if "timezone_id" not in settings and geo.get("timezone_id"):
+        settings["timezone_id"] = geo["timezone_id"]
+    if geo.get("extra_http_headers"):
+        merged = merge_headers(geo["extra_http_headers"], settings.get("extra_http_headers"))
+        if merged:
+            settings["extra_http_headers"] = merged
+    if (
+        geoip_cfg
+        and geoip_cfg.get("set_geolocation")
+        and "geolocation" not in settings
+        and isinstance(geo.get("latitude"), (int, float))
+        and isinstance(geo.get("longitude"), (int, float))
+    ):
+        settings["geolocation"] = {"latitude": geo["latitude"], "longitude": geo["longitude"]}
 
 
 def _check_user_data_dir(user_data_dir: str | os.PathLike) -> None:
@@ -71,6 +224,31 @@ def _with_defaults(defaults, options):
     if options.get("no_viewport") and "viewport" not in options:
         merged.pop("viewport", None)
     return merged
+
+
+def _close_bridges(
+    bridge: LocalProxyBridge | None,
+    child_bridges: set[LocalProxyBridge] | None,
+    xvfb_session: XvfbSession | None = None,
+) -> None:
+    if child_bridges:
+        for child in list(child_bridges):
+            child.close()
+        child_bridges.clear()
+    if bridge is not None:
+        bridge.close()
+    if xvfb_session is not None:
+        xvfb_session.close()
+
+
+def _attach_child_bridge_close(resource: Any, bridge: LocalProxyBridge, child_bridges: set[LocalProxyBridge]) -> None:
+    def _release(*_args: Any) -> None:
+        child_bridges.discard(bridge)
+        bridge.close()
+
+    on_method = getattr(resource, "on", None)
+    if callable(on_method):
+        on_method("close", _release)
 
 
 def _is_connected(browser: Any) -> bool:
@@ -128,12 +306,41 @@ class _SyncDriver:
             self.driver.stop()
 
 
+def _validate_proxy_callbacks(proxy_health_check: Any, on_proxy_error: Any) -> None:
+    validate_health_check_option(proxy_health_check)
+    if on_proxy_error is not None and not callable(on_proxy_error):
+        raise TypeError("on_proxy_error must be callable")
+
+
 class _SyncHandle:
-    def __init__(self, resource, owner, *, parent=None):
+    def __init__(
+        self,
+        resource,
+        owner,
+        *,
+        parent=None,
+        bridge: LocalProxyBridge | None = None,
+        xvfb_session: XvfbSession | None = None,
+        exit_geo: dict[str, Any] | None = None,
+    ):
         self._resource = resource
         self._owner = owner
         self._parent = parent
+        self._bridge = bridge
+        self._xvfb_session = xvfb_session
+        self._exit_geo = exit_geo
+        self._child_bridges: set[LocalProxyBridge] = set()
         self._closed = False
+
+    def proxy_diagnostics(self) -> dict[str, Any] | None:
+        return self._bridge.get_diagnostics() if self._bridge is not None else None
+
+    def exit_geo(self) -> dict[str, Any] | None:
+        if self._exit_geo is None:
+            return None
+        out = dict(self._exit_geo)
+        out["extra_http_headers"] = dict(out.get("extra_http_headers") or {})
+        return out
 
     def __getattr__(self, name):
         return getattr(self._resource, name)
@@ -162,25 +369,79 @@ class _SyncHandle:
             if owner.users > 1 and self._may_be_connected():
                 self._closed = False
             else:
+                _close_bridges(self._bridge, self._child_bridges, self._xvfb_session)
                 owner.release()
             raise
+        _close_bridges(self._bridge, self._child_bridges, self._xvfb_session)
         owner.release()
 
 
 class Browser(_SyncHandle):
     """A browser owned by the calling thread."""
-    def __init__(self, resource, owner, defaults):
-        super().__init__(resource, owner)
+    def __init__(
+        self,
+        resource,
+        owner,
+        defaults,
+        *,
+        bridge: LocalProxyBridge | None = None,
+        xvfb_session: XvfbSession | None = None,
+        exit_geo: dict[str, Any] | None = None,
+        proxy_health_check: Any = False,
+        on_proxy_error: Any = None,
+    ):
+        super().__init__(resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
         self._defaults = defaults
+        self._proxy_health_check = proxy_health_check
+        self._on_proxy_error = on_proxy_error
 
     def _may_be_connected(self):
         return _is_connected(self._resource)
 
+    def _prepare_context_call(self, options: dict[str, Any]) -> tuple[dict[str, Any], LocalProxyBridge | None]:
+        merged = _with_defaults(self._defaults, options)
+        if "proxy" not in options:
+            return merged, None
+        ctx_plan = resolve_proxy_plan(options["proxy"], None, allow_env=False)
+        _, ctx_proxy, ctx_bridge = activate_proxy_plan(
+            ctx_plan,
+            for_context=True,
+            health_check=self._proxy_health_check,
+            on_proxy_error=self._on_proxy_error,
+        )
+        if ctx_proxy is not None:
+            merged["proxy"] = ctx_proxy
+        else:
+            merged.pop("proxy", None)
+        if ctx_bridge is not None:
+            self._child_bridges.add(ctx_bridge)
+        return merged, ctx_bridge
+
     def new_context(self, **options):
-        return self._resource.new_context(**_with_defaults(self._defaults, options))
+        merged, ctx_bridge = self._prepare_context_call(options)
+        try:
+            created = self._resource.new_context(**merged)
+        except BaseException:
+            if ctx_bridge is not None:
+                self._child_bridges.discard(ctx_bridge)
+                ctx_bridge.close()
+            raise
+        if ctx_bridge is not None:
+            _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        return created
 
     def new_page(self, **options):
-        return self._resource.new_page(**_with_defaults(self._defaults, options))
+        merged, ctx_bridge = self._prepare_context_call(options)
+        try:
+            created = self._resource.new_page(**merged)
+        except BaseException:
+            if ctx_bridge is not None:
+                self._child_bridges.discard(ctx_bridge)
+                ctx_bridge.close()
+            raise
+        if ctx_bridge is not None:
+            _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        return created
 
 
 class BrowserContext(_SyncHandle):
@@ -255,13 +516,36 @@ class _AsyncDriver:
 
 
 class _AsyncHandle:
-    def __init__(self, resource, owner: _AsyncDriver, *, parent=None):
+    def __init__(
+        self,
+        resource,
+        owner: _AsyncDriver,
+        *,
+        parent=None,
+        bridge: LocalProxyBridge | None = None,
+        xvfb_session: XvfbSession | None = None,
+        exit_geo: dict[str, Any] | None = None,
+    ):
         self._resource = resource
         self._owner = owner
         self._parent = parent
+        self._bridge = bridge
+        self._xvfb_session = xvfb_session
+        self._exit_geo = exit_geo
+        self._child_bridges: set[LocalProxyBridge] = set()
         self._loop = owner.loop
         self._closed = False
         self._close_task: asyncio.Task[None] | None = None
+
+    def proxy_diagnostics(self) -> dict[str, Any] | None:
+        return self._bridge.get_diagnostics() if self._bridge is not None else None
+
+    def exit_geo(self) -> dict[str, Any] | None:
+        if self._exit_geo is None:
+            return None
+        out = dict(self._exit_geo)
+        out["extra_http_headers"] = dict(out.get("extra_http_headers") or {})
+        return out
 
     def __getattr__(self, name):
         return getattr(self._resource, name)
@@ -286,9 +570,11 @@ class _AsyncHandle:
                 self._close_task = None
             else:
                 self._closed = True
+                _close_bridges(self._bridge, self._child_bridges, self._xvfb_session)
                 await owner.release()
             raise
         self._closed = True
+        _close_bridges(self._bridge, self._child_bridges, self._xvfb_session)
         await owner.release()
 
     async def close(self, *, reason: str | None = None) -> None:
@@ -308,18 +594,93 @@ class _AsyncHandle:
 
 class AsyncBrowser(_AsyncHandle):
     """A browser owned by its creating event loop."""
-    def __init__(self, resource, owner: _AsyncDriver, defaults):
-        super().__init__(resource, owner)
+    def __init__(
+        self,
+        resource,
+        owner: _AsyncDriver,
+        defaults,
+        *,
+        bridge: LocalProxyBridge | None = None,
+        xvfb_session: XvfbSession | None = None,
+        exit_geo: dict[str, Any] | None = None,
+        proxy_health_check: Any = False,
+        on_proxy_error: Any = None,
+    ):
+        super().__init__(resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
         self._defaults = defaults
+        self._proxy_health_check = proxy_health_check
+        self._on_proxy_error = on_proxy_error
 
     def _may_be_connected(self):
         return _is_connected(self._resource)
 
+    async def _prepare_context_call(self, options: dict[str, Any]) -> tuple[dict[str, Any], LocalProxyBridge | None]:
+        merged = _with_defaults(self._defaults, options)
+        if "proxy" not in options:
+            return merged, None
+        ctx_plan = resolve_proxy_plan(options["proxy"], None, allow_env=False)
+        _, ctx_proxy, ctx_bridge = await _activate_proxy_plan_async(
+            ctx_plan,
+            for_context=True,
+            health_check=self._proxy_health_check,
+            on_proxy_error=self._on_proxy_error,
+        )
+        if ctx_proxy is not None:
+            merged["proxy"] = ctx_proxy
+        else:
+            merged.pop("proxy", None)
+        if ctx_bridge is not None:
+            self._child_bridges.add(ctx_bridge)
+        return merged, ctx_bridge
+
     async def new_context(self, **options):
-        return await self._resource.new_context(**_with_defaults(self._defaults, options))
+        merged, ctx_bridge = await self._prepare_context_call(options)
+        try:
+            created = await self._resource.new_context(**merged)
+        except BaseException:
+            if ctx_bridge is not None:
+                self._child_bridges.discard(ctx_bridge)
+                ctx_bridge.close()
+            raise
+        if ctx_bridge is not None:
+            _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        return created
 
     async def new_page(self, **options):
-        return await self._resource.new_page(**_with_defaults(self._defaults, options))
+        merged, ctx_bridge = await self._prepare_context_call(options)
+        try:
+            created = await self._resource.new_page(**merged)
+        except BaseException:
+            if ctx_bridge is not None:
+                self._child_bridges.discard(ctx_bridge)
+                ctx_bridge.close()
+            raise
+        if ctx_bridge is not None:
+            _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        return created
+
+
+async def _activate_proxy_plan_async(
+    proxy_plan: Any,
+    *,
+    for_context: bool = False,
+    health_check: Any = False,
+    on_proxy_error: Any = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None, LocalProxyBridge | None]:
+    if proxy_plan.mode != "bridge":
+        return activate_proxy_plan(
+            proxy_plan,
+            for_context=for_context,
+            health_check=health_check,
+            on_proxy_error=on_proxy_error,
+        )
+    return await asyncio.to_thread(
+        activate_proxy_plan,
+        proxy_plan,
+        for_context=for_context,
+        health_check=health_check,
+        on_proxy_error=on_proxy_error,
+    )
 
 
 class AsyncBrowserContext(_AsyncHandle):
@@ -329,97 +690,340 @@ class AsyncBrowserContext(_AsyncHandle):
         return browser is None or _is_connected(browser)
 
 
-def launch(headless: bool = True, *, timeout: float | None = None, **options: Any) -> Browser:
+def launch(
+    headless: Any = UNSET,
+    *,
+    timeout: float | None = None,
+    slow_mo: float | None = None,
+    downloads_path: str | os.PathLike | None = None,
+    geoip: Any = False,
+    proxy: Any = UNSET,
+    proxy_bypass: str | None = None,
+    proxy_health_check: Any = False,
+    on_proxy_error: Any = None,
+    xvfb: Any = False,
+    **options: Any,
+) -> Browser:
     """Start an independent browser. Context options become defaults for new pages/contexts."""
-    launch_opts = _launch_options(headless, timeout)
+    launch_opts, xvfb_cfg = _launch_options(
+        headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
+    )
     defaults = _context_options(options)
-    owner = _SyncDriver.acquire()
+    geoip_cfg = validate_geoip_option(geoip)
+    _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
+    launch_patch, _, bridge = activate_proxy_plan(
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+    )
+    xvfb_session: XvfbSession | None = None
+    exit_geo: dict[str, Any] | None = None
     try:
-        browser = owner.driver.chromium.launch(**launch_opts)
+        if geoip_cfg is not None:
+            exit_geo = lookup_exit_geo(geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan))
+            _apply_geoip_defaults(defaults, exit_geo, geoip_cfg)
+        if xvfb_cfg is not None:
+            xvfb_session = XvfbSession(xvfb_cfg)
+            launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
+        owner = _SyncDriver.acquire()
     except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
+        raise
+    try:
+        browser = owner.driver.chromium.launch(**_merge_launch_kwargs(launch_opts, launch_patch))
+    except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return Browser(browser, owner, defaults)
+    return Browser(
+        browser,
+        owner,
+        defaults,
+        bridge=bridge,
+        xvfb_session=xvfb_session,
+        exit_geo=exit_geo,
+        proxy_health_check=proxy_health_check,
+        on_proxy_error=on_proxy_error,
+    )
 
 
-async def launch_async(headless: bool = True, *, timeout: float | None = None, **options: Any) -> AsyncBrowser:
+async def launch_async(
+    headless: Any = UNSET,
+    *,
+    timeout: float | None = None,
+    slow_mo: float | None = None,
+    downloads_path: str | os.PathLike | None = None,
+    geoip: Any = False,
+    proxy: Any = UNSET,
+    proxy_bypass: str | None = None,
+    proxy_health_check: Any = False,
+    on_proxy_error: Any = None,
+    xvfb: Any = False,
+    **options: Any,
+) -> AsyncBrowser:
     """Start an independent asynchronous browser."""
-    launch_opts = _launch_options(headless, timeout)
+    launch_opts, xvfb_cfg = _launch_options(
+        headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
+    )
     defaults = _context_options(options)
-    owner = await _AsyncDriver.acquire()
+    geoip_cfg = validate_geoip_option(geoip)
+    _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
+    launch_patch, _, bridge = await _activate_proxy_plan_async(
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+    )
+    xvfb_session: XvfbSession | None = None
+    exit_geo: dict[str, Any] | None = None
     try:
-        browser = await _launch_resource(owner.driver.chromium.launch(**launch_opts))
+        if geoip_cfg is not None:
+            exit_geo = await asyncio.to_thread(
+                lookup_exit_geo, geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan)
+            )
+            _apply_geoip_defaults(defaults, exit_geo, geoip_cfg)
+        if xvfb_cfg is not None:
+            xvfb_session = await asyncio.to_thread(XvfbSession, xvfb_cfg)
+            launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
+        owner = await _AsyncDriver.acquire()
     except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
+        raise
+    try:
+        browser = await _launch_resource(owner.driver.chromium.launch(**_merge_launch_kwargs(launch_opts, launch_patch)))
+    except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowser(browser, owner, defaults)
+    return AsyncBrowser(
+        browser,
+        owner,
+        defaults,
+        bridge=bridge,
+        xvfb_session=xvfb_session,
+        exit_geo=exit_geo,
+        proxy_health_check=proxy_health_check,
+        on_proxy_error=on_proxy_error,
+    )
 
 
-def launch_context(headless: bool = True, *, timeout: float | None = None, **options: Any) -> BrowserContext:
+def launch_context(
+    headless: Any = UNSET,
+    *,
+    timeout: float | None = None,
+    slow_mo: float | None = None,
+    downloads_path: str | os.PathLike | None = None,
+    geoip: Any = False,
+    proxy: Any = UNSET,
+    proxy_bypass: str | None = None,
+    proxy_health_check: Any = False,
+    on_proxy_error: Any = None,
+    xvfb: Any = False,
+    **options: Any,
+) -> BrowserContext:
     """Open an ephemeral context in a dedicated browser."""
-    launch_opts = _launch_options(headless, timeout)
+    launch_opts, xvfb_cfg = _launch_options(
+        headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
+    )
     settings = _context_options(options)
-    owner = _SyncDriver.acquire()
+    geoip_cfg = validate_geoip_option(geoip)
+    _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
+    launch_patch, _, bridge = activate_proxy_plan(
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+    )
+    xvfb_session: XvfbSession | None = None
+    exit_geo: dict[str, Any] | None = None
     try:
-        browser = owner.driver.chromium.launch(**launch_opts)
+        if geoip_cfg is not None:
+            exit_geo = lookup_exit_geo(geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan))
+            _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        if xvfb_cfg is not None:
+            xvfb_session = XvfbSession(xvfb_cfg)
+            launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
+        owner = _SyncDriver.acquire()
+    except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
+        raise
+    try:
+        browser = owner.driver.chromium.launch(**_merge_launch_kwargs(launch_opts, launch_patch))
         try:
             ctx = browser.new_context(**settings)
         except BaseException:
             browser.close()
             raise
     except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return BrowserContext(ctx, owner, parent=browser)
+    return BrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
 
 
-async def launch_context_async(headless: bool = True, *, timeout: float | None = None, **options: Any) -> AsyncBrowserContext:
+async def launch_context_async(
+    headless: Any = UNSET,
+    *,
+    timeout: float | None = None,
+    slow_mo: float | None = None,
+    downloads_path: str | os.PathLike | None = None,
+    geoip: Any = False,
+    proxy: Any = UNSET,
+    proxy_bypass: str | None = None,
+    proxy_health_check: Any = False,
+    on_proxy_error: Any = None,
+    xvfb: Any = False,
+    **options: Any,
+) -> AsyncBrowserContext:
     """Open an asynchronous ephemeral context in a dedicated browser."""
-    launch_opts = _launch_options(headless, timeout)
+    launch_opts, xvfb_cfg = _launch_options(
+        headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
+    )
     settings = _context_options(options)
-    owner = await _AsyncDriver.acquire()
+    geoip_cfg = validate_geoip_option(geoip)
+    _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
+    launch_patch, _, bridge = await _activate_proxy_plan_async(
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+    )
+    xvfb_session: XvfbSession | None = None
+    exit_geo: dict[str, Any] | None = None
     try:
-        browser = await _launch_resource(owner.driver.chromium.launch(**launch_opts))
+        if geoip_cfg is not None:
+            exit_geo = await asyncio.to_thread(
+                lookup_exit_geo, geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan)
+            )
+            _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        if xvfb_cfg is not None:
+            xvfb_session = await asyncio.to_thread(XvfbSession, xvfb_cfg)
+            launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
+        owner = await _AsyncDriver.acquire()
+    except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
+        raise
+    try:
+        browser = await _launch_resource(owner.driver.chromium.launch(**_merge_launch_kwargs(launch_opts, launch_patch)))
         try:
             ctx = await _launch_resource(browser.new_context(**settings))
         except BaseException:
             await _shield_close(browser)
             raise
     except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowserContext(ctx, owner, parent=browser)
+    return AsyncBrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
 
 
-def launch_persistent_context(user_data_dir: str | os.PathLike, headless: bool = True, *,
-                              timeout: float | None = None, **options: Any) -> BrowserContext:
+def launch_persistent_context(
+    user_data_dir: str | os.PathLike,
+    headless: Any = UNSET,
+    *,
+    timeout: float | None = None,
+    slow_mo: float | None = None,
+    downloads_path: str | os.PathLike | None = None,
+    geoip: Any = False,
+    proxy: Any = UNSET,
+    proxy_bypass: str | None = None,
+    proxy_health_check: Any = False,
+    on_proxy_error: Any = None,
+    xvfb: Any = False,
+    **options: Any,
+) -> BrowserContext:
     """Open Chromium using the given profile directory and let Chromium persist its state."""
     _check_user_data_dir(user_data_dir)
-    launch_opts = _launch_options(headless, timeout)
+    launch_opts, xvfb_cfg = _launch_options(
+        headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
+    )
     settings = _context_options(options, persistent=True)
-    owner = _SyncDriver.acquire()
+    geoip_cfg = validate_geoip_option(geoip)
+    _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
+    launch_patch, _, bridge = activate_proxy_plan(
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+    )
+    xvfb_session: XvfbSession | None = None
+    exit_geo: dict[str, Any] | None = None
+    try:
+        if geoip_cfg is not None:
+            exit_geo = lookup_exit_geo(geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan))
+            _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        if xvfb_cfg is not None:
+            xvfb_session = XvfbSession(xvfb_cfg)
+            launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
+        owner = _SyncDriver.acquire()
+    except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
+        raise
     try:
         ctx = owner.driver.chromium.launch_persistent_context(
-            user_data_dir, **launch_opts, **settings,
+            user_data_dir, **_merge_launch_kwargs(launch_opts, launch_patch), **settings,
         )
     except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return BrowserContext(ctx, owner)
+    return BrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
 
 
-async def launch_persistent_context_async(user_data_dir: str | os.PathLike, headless: bool = True, *,
-                                          timeout: float | None = None, **options: Any) -> AsyncBrowserContext:
+async def launch_persistent_context_async(
+    user_data_dir: str | os.PathLike,
+    headless: Any = UNSET,
+    *,
+    timeout: float | None = None,
+    slow_mo: float | None = None,
+    downloads_path: str | os.PathLike | None = None,
+    geoip: Any = False,
+    proxy: Any = UNSET,
+    proxy_bypass: str | None = None,
+    proxy_health_check: Any = False,
+    on_proxy_error: Any = None,
+    xvfb: Any = False,
+    **options: Any,
+) -> AsyncBrowserContext:
     """Open an asynchronous Chromium context using the given profile directory."""
     _check_user_data_dir(user_data_dir)
-    launch_opts = _launch_options(headless, timeout)
+    launch_opts, xvfb_cfg = _launch_options(
+        headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
+    )
     settings = _context_options(options, persistent=True)
-    owner = await _AsyncDriver.acquire()
+    geoip_cfg = validate_geoip_option(geoip)
+    _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
+    launch_patch, _, bridge = await _activate_proxy_plan_async(
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+    )
+    xvfb_session: XvfbSession | None = None
+    exit_geo: dict[str, Any] | None = None
+    try:
+        if geoip_cfg is not None:
+            exit_geo = await asyncio.to_thread(
+                lookup_exit_geo, geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan)
+            )
+            _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        if xvfb_cfg is not None:
+            xvfb_session = await asyncio.to_thread(XvfbSession, xvfb_cfg)
+            launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
+        owner = await _AsyncDriver.acquire()
+    except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
+        raise
     try:
         ctx = await _launch_resource(owner.driver.chromium.launch_persistent_context(
-            user_data_dir, **launch_opts, **settings,
+            user_data_dir, **_merge_launch_kwargs(launch_opts, launch_patch), **settings,
         ))
     except BaseException:
+        _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowserContext(ctx, owner)
+    return AsyncBrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
+
+
+class BrowserPool(_BrowserPool):
+    """Thread-safe concurrency pool + RSS watchdog defaulting to `local_chromium.launch`."""
+
+    def __init__(self, *, launcher: Any = None, **kwargs: Any):
+        super().__init__(launcher=launch if launcher is None else launcher, **kwargs)
+
+
+class AsyncBrowserPool(_AsyncBrowserPool):
+    """Asyncio concurrency pool + RSS watchdog defaulting to `local_chromium.launch_async`."""
+
+    def __init__(self, *, launcher: Any = None, **kwargs: Any):
+        super().__init__(launcher=launch_async if launcher is None else launcher, **kwargs)
+

@@ -1,9 +1,107 @@
 import { chromium } from "playwright";
+import {
+  ProxyUnreachableError,
+  activateProxyPlan,
+  checkProxyHealth,
+  resolveProxyPlan,
+  validateHealthCheckOption,
+} from "./proxy.js";
+import {
+  SUPPORTED_REGIONS,
+  mergeHeaders,
+  resolveRegionSettings,
+  startXvfbSession,
+  validateExtraHTTPHeaders,
+  validateXvfbOption,
+} from "./runtime.js";
 
-const launchKeys = ["headless", "timeout", "locale", "timezone", "timezoneId", "viewport", "colorScheme"];
+import { classifyPageObservation, diagnosePage } from "./diagnostics.js";
+import { clearGeoipCache, lookupExitGeo, validateGeoipOption } from "./geoip.js";
+import { createProxyRouter } from "./proxy-router.js";
+import {
+  ProfileLockedError,
+  createProfileManager as createProfileManagerBase,
+  validateProfileName,
+} from "./profiles.js";
+import {
+  createBrowserPool as createBrowserPoolBase,
+  getProcessTreeRssMB,
+  killProcessTree,
+} from "./pool.js";
+
+export function createBrowserPool(options = {}) {
+  return createBrowserPoolBase({ launcher: launch, ...options });
+}
+
+export function createProfileManager(options = {}) {
+  return createProfileManagerBase({
+    launcher: (userDataDir, opts = {}) => launchPersistentContext({ ...opts, userDataDir }),
+    ...options,
+  });
+}
+
+export {
+  ProfileLockedError,
+  ProxyUnreachableError,
+  SUPPORTED_REGIONS,
+  checkProxyHealth,
+  classifyPageObservation,
+  clearGeoipCache,
+  createProxyRouter,
+  diagnosePage,
+  getProcessTreeRssMB,
+  killProcessTree,
+  lookupExitGeo,
+  resolveRegionSettings,
+  validateProfileName,
+};
+
+const launchKeys = [
+  "headless",
+  "timeout",
+  "slowMo",
+  "downloadsPath",
+  "locale",
+  "timezone",
+  "timezoneId",
+  "region",
+  "geoip",
+  "viewport",
+  "colorScheme",
+  "userAgent",
+  "geolocation",
+  "permissions",
+  "deviceScaleFactor",
+  "isMobile",
+  "hasTouch",
+  "extraHTTPHeaders",
+  "ignoreHTTPSErrors",
+  "recordHarPath",
+  "proxy",
+  "proxyBypass",
+  "proxyHealthCheck",
+  "onProxyError",
+  "xvfb",
+];
 const contextKeys = [...launchKeys, "contextOptions"];
 const persistentKeys = [...contextKeys, "userDataDir"];
-const persistentSettings = ["locale", "timezoneId", "viewport", "colorScheme", "acceptDownloads"];
+const persistentSettings = [
+  "locale",
+  "timezoneId",
+  "viewport",
+  "colorScheme",
+  "userAgent",
+  "geolocation",
+  "permissions",
+  "deviceScaleFactor",
+  "isMobile",
+  "hasTouch",
+  "extraHTTPHeaders",
+  "acceptDownloads",
+  "ignoreHTTPSErrors",
+  "recordHar",
+  "proxy",
+];
 const temporarySettings = [...persistentSettings, "storageState"];
 
 function checkKeys(options, keys, label) {
@@ -17,24 +115,113 @@ function checkKeys(options, keys, label) {
   }
 }
 
-function browserOptions({ headless, timeout }) {
+function browserOptions({ headless, timeout, slowMo, downloadsPath, xvfb }) {
   if (headless !== undefined && typeof headless !== "boolean") {
     throw new TypeError("headless must be a boolean");
   }
   if (timeout !== undefined && (!Number.isFinite(timeout) || timeout < 0)) {
     throw new TypeError("timeout must be a finite, nonnegative number in milliseconds");
   }
-  return { channel: "chromium", headless, timeout };
+  if (slowMo !== undefined && (typeof slowMo !== "number" || !Number.isFinite(slowMo) || slowMo < 0)) {
+    throw new TypeError("slowMo must be a finite, nonnegative number in milliseconds");
+  }
+  if (downloadsPath !== undefined && (typeof downloadsPath !== "string" || !downloadsPath.trim())) {
+    throw new TypeError("downloadsPath must be a non-empty string");
+  }
+  const explicitXvfb = xvfb === true || (typeof xvfb === "object" && xvfb !== null && !Array.isArray(xvfb));
+  const effectiveHeadless = headless !== undefined ? headless : (explicitXvfb ? false : undefined);
+  const xvfbConfig = validateXvfbOption(xvfb, { headless: effectiveHeadless ?? true });
+  const launchOpts = { channel: "chromium", headless: effectiveHeadless, timeout };
+  if (slowMo !== undefined) launchOpts.slowMo = slowMo;
+  if (downloadsPath !== undefined) launchOpts.downloadsPath = downloadsPath;
+  return {
+    launchOpts,
+    xvfbConfig,
+  };
+}
+
+function mergeLaunchParams(launchOpts, launchPatch, envPatch) {
+  const merged = { ...launchOpts, ...launchPatch, ...envPatch };
+  if (launchOpts.args || launchPatch.args) {
+    merged.args = [...(launchOpts.args || []), ...(launchPatch.args || [])];
+  }
+  return merged;
+}
+
+function validateGeolocation(geo) {
+  if (geo === undefined) return;
+  if (!geo || typeof geo !== "object" || Array.isArray(geo)) {
+    throw new TypeError("geolocation must be an object with latitude and longitude");
+  }
+  if (typeof geo.latitude !== "number" || !Number.isFinite(geo.latitude) || geo.latitude < -90 || geo.latitude > 90) {
+    throw new TypeError("geolocation.latitude must be a finite number between -90 and 90");
+  }
+  if (typeof geo.longitude !== "number" || !Number.isFinite(geo.longitude) || geo.longitude < -180 || geo.longitude > 180) {
+    throw new TypeError("geolocation.longitude must be a finite number between -180 and 180");
+  }
+  if (geo.accuracy !== undefined && (typeof geo.accuracy !== "number" || !Number.isFinite(geo.accuracy) || geo.accuracy < 0)) {
+    throw new TypeError("geolocation.accuracy must be a non-negative finite number");
+  }
 }
 
 function contextOptions(options, supportedSettings) {
   const nested = options.contextOptions === undefined ? {} : options.contextOptions;
   checkKeys(nested, supportedSettings, "contextOptions");
+  const regionDefaults = resolveRegionSettings(options.region);
   const settings = { ...nested };
-  for (const key of ["locale", "timezoneId", "colorScheme", "viewport"]) {
+  if (settings.extraHTTPHeaders !== undefined) {
+    settings.extraHTTPHeaders = validateExtraHTTPHeaders(settings.extraHTTPHeaders, "contextOptions.extraHTTPHeaders");
+  }
+  if (regionDefaults) {
+    if (settings.locale === undefined) settings.locale = regionDefaults.locale;
+    if (settings.timezoneId === undefined) settings.timezoneId = regionDefaults.timezoneId;
+    settings.extraHTTPHeaders = mergeHeaders(regionDefaults.extraHTTPHeaders, settings.extraHTTPHeaders);
+  }
+  for (const key of [
+    "locale",
+    "timezoneId",
+    "colorScheme",
+    "viewport",
+    "ignoreHTTPSErrors",
+    "userAgent",
+    "geolocation",
+    "permissions",
+    "deviceScaleFactor",
+    "isMobile",
+    "hasTouch",
+  ]) {
     if (options[key] !== undefined) settings[key] = options[key];
   }
   if (options.timezone !== undefined) settings.timezoneId = options.timezone;
+  if (options.recordHarPath !== undefined) {
+    if (typeof options.recordHarPath !== "string" || !options.recordHarPath.trim()) {
+      throw new TypeError("recordHarPath must be a non-empty file path string");
+    }
+    settings.recordHar = { path: options.recordHarPath };
+  }
+  if (options.extraHTTPHeaders !== undefined) {
+    const topHeaders = validateExtraHTTPHeaders(options.extraHTTPHeaders, "extraHTTPHeaders");
+    settings.extraHTTPHeaders = mergeHeaders(settings.extraHTTPHeaders, topHeaders);
+  }
+  if (settings.ignoreHTTPSErrors !== undefined && typeof settings.ignoreHTTPSErrors !== "boolean") {
+    throw new TypeError("ignoreHTTPSErrors must be a boolean");
+  }
+  if (settings.userAgent !== undefined && (typeof settings.userAgent !== "string" || !settings.userAgent.trim())) {
+    throw new TypeError("userAgent must be a non-empty string");
+  }
+  if (settings.deviceScaleFactor !== undefined && (typeof settings.deviceScaleFactor !== "number" || !Number.isFinite(settings.deviceScaleFactor) || settings.deviceScaleFactor <= 0)) {
+    throw new TypeError("deviceScaleFactor must be a positive finite number");
+  }
+  if (settings.isMobile !== undefined && typeof settings.isMobile !== "boolean") {
+    throw new TypeError("isMobile must be a boolean");
+  }
+  if (settings.hasTouch !== undefined && typeof settings.hasTouch !== "boolean") {
+    throw new TypeError("hasTouch must be a boolean");
+  }
+  if (settings.permissions !== undefined && (!Array.isArray(settings.permissions) || !settings.permissions.every(p => typeof p === "string" && p.length > 0))) {
+    throw new TypeError("permissions must be an array of non-empty strings");
+  }
+  validateGeolocation(settings.geolocation);
   const { viewport } = settings;
   if (viewport !== undefined && viewport !== null) {
     checkKeys(viewport, ["width", "height"], "viewport");
@@ -47,33 +234,276 @@ function contextOptions(options, supportedSettings) {
   return settings;
 }
 
+function applyGeoipDefaults(settings, geo, geoipConfig) {
+  if (!geo) return;
+  if (settings.locale === undefined && geo.locale) settings.locale = geo.locale;
+  if (settings.timezoneId === undefined && geo.timezoneId) settings.timezoneId = geo.timezoneId;
+  if (geo.extraHTTPHeaders && Object.keys(geo.extraHTTPHeaders).length > 0) {
+    settings.extraHTTPHeaders = mergeHeaders(geo.extraHTTPHeaders, settings.extraHTTPHeaders);
+  }
+  if (
+    geoipConfig?.setGeolocation &&
+    settings.geolocation === undefined &&
+    typeof geo.latitude === "number" &&
+    typeof geo.longitude === "number"
+  ) {
+    settings.geolocation = { latitude: geo.latitude, longitude: geo.longitude };
+  }
+}
+
+function attachExitGeo(target, geo) {
+  if (!target || typeof target !== "object") return;
+  target.exitGeo = () => (geo ? { ...geo, extraHTTPHeaders: { ...(geo.extraHTTPHeaders || {}) } } : null);
+}
+
+function proxyCacheKey(bridge, proxyPlan) {
+  const diag = bridge ? bridge.getDiagnostics() : null;
+  if (diag?.activeHttpsUpstream || diag?.activeHttpUpstream) {
+    return diag.activeHttpsUpstream || diag.activeHttpUpstream;
+  }
+  return proxyPlan?.mode || "direct";
+}
+
 function withDefaults(defaults, overrides) {
   if (overrides === undefined) return { ...defaults };
   if (overrides && typeof overrides === "object" && !Array.isArray(overrides)) {
-    return { ...defaults, ...overrides };
+    const merged = { ...defaults, ...overrides };
+    if (defaults.extraHTTPHeaders && overrides.extraHTTPHeaders) {
+      merged.extraHTTPHeaders = mergeHeaders(defaults.extraHTTPHeaders, overrides.extraHTTPHeaders);
+    }
+    return merged;
   }
   return overrides;
 }
 
+function attachResourceCleanup(target, resources) {
+  const valid = resources.filter(Boolean);
+  if (!valid.length || !target || typeof target.close !== "function") return;
+  const closeTarget = target.close.bind(target);
+  let closing;
+  const releaseAll = async () => {
+    await Promise.all(valid.map(item => item.close().catch(() => {})));
+  };
+  target.on?.("close", () => {
+    releaseAll().catch(() => {});
+  });
+  target.close = (...args) => {
+    closing ??= (async () => {
+      try {
+        await closeTarget(...args);
+      } finally {
+        await releaseAll();
+      }
+    })();
+    return closing;
+  };
+}
+
+function attachBridgeClose(target, bridge, childBridges) {
+  if (!bridge || !target || typeof target.close !== "function") return;
+  const closeTarget = target.close.bind(target);
+  let closing;
+  const releaseBridge = async () => {
+    childBridges?.delete(bridge);
+    await bridge.close();
+  };
+  target.on?.("close", () => {
+    releaseBridge().catch(() => {});
+  });
+  target.close = (...args) => {
+    closing ??= (async () => {
+      try {
+        await closeTarget(...args);
+      } finally {
+        await releaseBridge();
+      }
+    })();
+    return closing;
+  };
+}
+
+function validateProxyCallbacks(options) {
+  validateHealthCheckOption(options.proxyHealthCheck);
+  if (options.onProxyError !== undefined && typeof options.onProxyError !== "function") {
+    throw new TypeError("onProxyError must be a function");
+  }
+}
+
+function attachProxyDiagnostics(target, bridge) {
+  if (!target || typeof target !== "object") return;
+  target.proxyDiagnostics = () => (bridge ? bridge.getDiagnostics() : null);
+}
+
 export async function launch(options = {}) {
   checkKeys(options, launchKeys, "launch");
+  const { launchOpts, xvfbConfig } = browserOptions(options);
   const defaults = contextOptions(options, []);
-  const browser = await chromium.launch(browserOptions(options));
-  if (Object.keys(defaults).length) {
-    const newContext = browser.newContext.bind(browser);
-    const newPage = browser.newPage.bind(browser);
-    browser.newContext = (overrides, ...rest) => newContext(withDefaults(defaults, overrides), ...rest);
-    browser.newPage = (overrides, ...rest) => newPage(withDefaults(defaults, overrides), ...rest);
+  const geoipConfig = validateGeoipOption(options.geoip);
+  validateProxyCallbacks(options);
+  const proxyPlan = resolveProxyPlan(options.proxy, options.proxyBypass);
+  const { launchPatch, bridge } = await activateProxyPlan(proxyPlan, {
+    healthCheck: options.proxyHealthCheck,
+    onProxyError: options.onProxyError,
+  });
+
+  let xvfbSession = null;
+  let exitGeo = null;
+  let browser;
+  try {
+    if (geoipConfig) {
+      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan) });
+      applyGeoipDefaults(defaults, exitGeo, geoipConfig);
+    }
+    if (xvfbConfig) {
+      xvfbSession = await startXvfbSession(xvfbConfig);
+    }
+    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
+    browser = await chromium.launch(mergeLaunchParams(launchOpts, launchPatch, envPatch));
+  } catch (error) {
+    await xvfbSession?.close().catch(() => {});
+    await bridge?.close().catch(() => {});
+    throw error;
   }
+
+  attachProxyDiagnostics(browser, bridge);
+  attachExitGeo(browser, exitGeo);
+
+  const childBridges = new Set();
+  const cleanupResources = async () => {
+    const bridges = [...childBridges];
+    childBridges.clear();
+    if (bridge) bridges.push(bridge);
+    await Promise.all([
+      ...bridges.map(item => item.close().catch(() => {})),
+      xvfbSession ? xvfbSession.close().catch(() => {}) : Promise.resolve(),
+    ]);
+  };
+
+  browser.on?.("disconnected", () => {
+    cleanupResources().catch(() => {});
+  });
+
+  const closeBrowser = browser.close.bind(browser);
+  let browserClosing;
+  browser.close = (...args) => {
+    browserClosing ??= (async () => {
+      try {
+        await closeBrowser(...args);
+      } finally {
+        await cleanupResources();
+      }
+    })();
+    return browserClosing;
+  };
+
+  const hasDefaults = Object.keys(defaults).length > 0;
+  const rawNewContext = browser.newContext?.bind(browser);
+  const rawNewPage = browser.newPage?.bind(browser);
+
+  const wrapCreator = rawCreate => async (overrides, ...rest) => {
+    const hasCustomProxy =
+      overrides &&
+      typeof overrides === "object" &&
+      !Array.isArray(overrides) &&
+      Object.hasOwn(overrides, "proxy") &&
+      overrides.proxy !== undefined;
+
+    if (!hasCustomProxy) {
+      if (!hasDefaults && overrides === undefined && rest.length === 0) {
+        return rawCreate();
+      }
+      const nextOverrides = hasDefaults ? withDefaults(defaults, overrides) : overrides;
+      return rawCreate(nextOverrides, ...rest);
+    }
+
+    const ctxPlan = resolveProxyPlan(overrides.proxy, undefined, { allowEnv: false, label: "proxy" });
+    const { contextProxy, bridge: ctxBridge } = await activateProxyPlan(ctxPlan, {
+      forContext: true,
+      healthCheck: options.proxyHealthCheck,
+      onProxyError: options.onProxyError,
+    });
+    if (ctxBridge) childBridges.add(ctxBridge);
+    const merged = hasDefaults ? withDefaults(defaults, overrides) : { ...overrides };
+    if (contextProxy !== undefined) {
+      merged.proxy = contextProxy;
+    } else {
+      delete merged.proxy;
+    }
+
+    try {
+      const created = await rawCreate(merged, ...rest);
+      if (ctxBridge) {
+        attachBridgeClose(created, ctxBridge, childBridges);
+        attachProxyDiagnostics(created, ctxBridge);
+      }
+      return created;
+    } catch (error) {
+      if (ctxBridge) {
+        childBridges.delete(ctxBridge);
+        await ctxBridge.close().catch(() => {});
+      }
+      throw error;
+    }
+  };
+
+  if (rawNewContext) browser.newContext = wrapCreator(rawNewContext);
+  if (rawNewPage) browser.newPage = wrapCreator(rawNewPage);
   return browser;
 }
 
 export async function launchContext(options = {}) {
   checkKeys(options, contextKeys, "launchContext");
-  const settings = { viewport: null, ...contextOptions(options, temporarySettings) };
-  const browser = await chromium.launch(browserOptions(options));
+  const { launchOpts, xvfbConfig } = browserOptions(options);
+  const parsedSettings = contextOptions(options, temporarySettings);
+  const needsDefaultViewport =
+    parsedSettings.viewport === undefined &&
+    (parsedSettings.deviceScaleFactor !== undefined || parsedSettings.isMobile !== undefined);
+  const settings = needsDefaultViewport ? parsedSettings : { viewport: null, ...parsedSettings };
+  const geoipConfig = validateGeoipOption(options.geoip);
+  validateProxyCallbacks(options);
+  const nestedProxy = settings.proxy;
+  delete settings.proxy;
+  if (nestedProxy !== undefined) {
+    resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
+  }
+  const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
+  const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
+  const { launchPatch, bridge } = await activateProxyPlan(proxyPlan, {
+    healthCheck: options.proxyHealthCheck,
+    onProxyError: options.onProxyError,
+  });
+
+  let xvfbSession = null;
+  let exitGeo = null;
+  let browser;
+  const closeSidecars = () =>
+    Promise.all([
+      bridge ? bridge.close().catch(() => {}) : Promise.resolve(),
+      xvfbSession ? xvfbSession.close().catch(() => {}) : Promise.resolve(),
+    ]);
+  try {
+    if (geoipConfig) {
+      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan) });
+      applyGeoipDefaults(settings, exitGeo, geoipConfig);
+    }
+    if (xvfbConfig) {
+      xvfbSession = await startXvfbSession(xvfbConfig);
+    }
+    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
+    browser = await chromium.launch(mergeLaunchParams(launchOpts, launchPatch, envPatch));
+  } catch (error) {
+    await closeSidecars();
+    throw error;
+  }
+
+  browser.on?.("disconnected", () => {
+    closeSidecars().catch(() => {});
+  });
+
   try {
     const context = await browser.newContext(settings);
+    attachProxyDiagnostics(context, bridge);
+    attachExitGeo(context, exitGeo);
     const closeContext = context.close.bind(context);
     let closing;
     context.close = closeOptions => {
@@ -89,11 +519,13 @@ export async function launchContext(options = {}) {
         try {
           await browser.close(closeOptions);
         } catch (browserError) {
+          await closeSidecars();
           if (hasContextError) {
             throw new AggregateError([contextError, browserError], "Context close and browser cleanup both failed");
           }
           throw browserError;
         }
+        await closeSidecars();
         if (hasContextError) throw contextError;
       })();
       return closing;
@@ -103,8 +535,10 @@ export async function launchContext(options = {}) {
     try {
       await browser.close();
     } catch (cleanupError) {
+      await closeSidecars();
       throw new AggregateError([error, cleanupError], "Context creation and browser cleanup both failed");
     }
+    await closeSidecars();
     throw error;
   }
 }
@@ -114,9 +548,50 @@ export async function launchPersistentContext(options) {
   if (typeof options.userDataDir !== "string" || !options.userDataDir.trim()) {
     throw new TypeError("launchPersistentContext requires a nonempty profile directory in userDataDir");
   }
-  return chromium.launchPersistentContext(options.userDataDir, {
-    viewport: null,
-    ...browserOptions(options),
-    ...contextOptions(options, persistentSettings),
+  const { launchOpts, xvfbConfig } = browserOptions(options);
+  const settings = contextOptions(options, persistentSettings);
+  const geoipConfig = validateGeoipOption(options.geoip);
+  validateProxyCallbacks(options);
+  const nestedProxy = settings.proxy;
+  delete settings.proxy;
+  if (nestedProxy !== undefined) {
+    resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
+  }
+  const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
+  const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
+  const { launchPatch, bridge } = await activateProxyPlan(proxyPlan, {
+    healthCheck: options.proxyHealthCheck,
+    onProxyError: options.onProxyError,
   });
+
+  let xvfbSession = null;
+  let exitGeo = null;
+  let context;
+  try {
+    if (geoipConfig) {
+      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan) });
+      applyGeoipDefaults(settings, exitGeo, geoipConfig);
+    }
+    if (xvfbConfig) {
+      xvfbSession = await startXvfbSession(xvfbConfig);
+    }
+    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
+    const mergedLaunch = mergeLaunchParams(launchOpts, launchPatch, envPatch);
+    const needsDefaultViewport =
+      settings.viewport === undefined &&
+      (settings.deviceScaleFactor !== undefined || settings.isMobile !== undefined);
+    const persistentOpts = needsDefaultViewport
+      ? { ...settings, ...mergedLaunch }
+      : { viewport: null, ...settings, ...mergedLaunch };
+    context = await chromium.launchPersistentContext(options.userDataDir, persistentOpts);
+  } catch (error) {
+    await xvfbSession?.close().catch(() => {});
+    await bridge?.close().catch(() => {});
+    throw error;
+  }
+
+  attachProxyDiagnostics(context, bridge);
+  attachExitGeo(context, exitGeo);
+  attachResourceCleanup(context, [bridge, xvfbSession]);
+  return context;
 }
