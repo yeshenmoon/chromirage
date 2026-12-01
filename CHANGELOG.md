@@ -1,0 +1,128 @@
+# Changelog
+
+## 1.1.0 (unreleased) - privacy and diagnostic options on top of cd212bb
+
+Everything below is **opt-in and off by default**. With every new option left off, the arguments passed to
+`chromium.launch` / `chromium.launchPersistentContext` are identical to `cd212bb` (verified, see "Verification").
+The browser remains the official, unmodified Playwright Chromium (chromium-1255, Chrome for Testing 159.0.8154.6).
+
+### Added
+
+1. **WebRTC leak prevention (`webrtcLeakPrevention` / `webrtc_leak_prevention`)** - `launch`, `launchContext`,
+   `launchPersistentContext` (JS) and every `launch*` entry point (Python). Accepts `false` (default), `true` /
+   `"disable_non_proxied_udp"`, `"default_public_interface_only"`; anything else raises `TypeError`. Implemented only
+   by injecting Chromium's own `--webrtc-ip-handling-policy=<value>` switch internally, the same way the CA-trust
+   switch is injected, so raw `args` are still rejected. No JavaScript/WebRTC API is patched.
+   - Finding: the spelling `--force-webrtc-ip-handling-policy` is accepted on the command line of Chromium 159 but has
+     **no effect** (ICE candidates and STUN traffic were unchanged); the string present in the binary and honored is
+     `--webrtc-ip-handling-policy`, so that is what is used.
+   - Files: `packages/standard-chromium-local/{webrtc.js,index.js,index.d.ts,package.json}`,
+     `python/src/local_chromium/{_webrtc.py,__init__.py}`.
+2. **Headful + Xvfb preset** - `headfulPreset()` / `headful_preset()` return `{ headless: false, xvfb: "auto" }`;
+   `doctor.sh --network --headful` and `doctor.sh --fingerprint --headful` use it (`--xvfb` is unchanged; `--webrtc`
+   was added to `--network` as well). Never enabled automatically and never driven by challenge detection.
+   - Files: `packages/standard-chromium-local/{runtime.js,index.js,index.d.ts}`, `linux/network-doctor.mjs`,
+     `python/src/local_chromium/{_runtime.py,__init__.py}`.
+3. **`cf_clearance` <-> exit IP / User-Agent binding (advisory)** - `ProfileManager` gains
+   `recordClearanceBinding` / `getClearanceBinding` / `checkClearanceBinding` / `purgeClearance` (Python:
+   `record_clearance_binding`, `get_clearance_binding`, `check_clearance_binding`, `purge_clearance`), stored as
+   `clearanceBinding = { exitIp, userAgent, capturedAt }` in profile metadata only when explicitly recorded.
+   `launch(name, { onExitChange: "warn" | "purge" | "ignore", exitIp })` defaults to `"ignore"` (unchanged behavior).
+   Cloudflare's `cf_clearance` is bound to the client IP and User-Agent it was issued for and must not be reused from a
+   different exit.
+   - Purge mechanism: offline `DELETE FROM cookies WHERE name IN ('cf_clearance','__cf_bm')` on the profile's
+     Chromium Cookies SQLite file (`user-data/Default/Network/Cookies`, and `user-data/Default/Cookies`, which is the
+     path Chromium 159 actually used here) with `node:sqlite` (JS, Node >= 22.13, or 22.5+ with
+     `--experimental-sqlite`) / stdlib `sqlite3` (Python). Refuses a locked profile (`ProfileLockedError`), is a no-op
+     when the profile or store is absent, only touches the `Default` profile, and drops the recorded binding.
+   - Files: `packages/standard-chromium-local/{profiles.js,index.d.ts}`, `python/src/local_chromium/{_profiles.py,__init__.py}`.
+4. **Read-only fingerprint self-check** - `linux/fingerprint-check.mjs`, shipped in the Linux bundle and reachable as
+   `bash doctor.sh --fingerprint [--proxy] [--region] [--geoip] [--ca-cert] [--headful|--xvfb] [--webrtc]`. It reads
+   what the browser exposes to web content (`navigator.webdriver/userAgent/platform/languages/hardwareConcurrency/
+   deviceMemory/plugins/mimeTypes`, `window.chrome`, `chrome.runtime`, `Notification.permission` vs
+   `permissions.query`, `Intl` timezone/locale, `screen.*`, `devicePixelRatio`, WebGL unmasked vendor/renderer,
+   `speechSynthesis` voice count) and asserts that `Intl` timezone, `Intl` / `navigator.languages` locale and the
+   request `Accept-Language` agree with the region/geoip alignment that was applied. `navigator.webdriver` is reported
+   as exposed (`true`) and is never a failure. Exit 0 = all assertions pass, 1 = alignment inconsistency, 2 = usage
+   error / could not run.
+   - Files: `linux/fingerprint-check.mjs`, `linux/doctor.sh`, `linux/runtime-common.sh`, `scripts/package-linux.py`.
+5. **Documentation: "Anti-detection capability & boundaries"** in `linux/README-MUSE.md`,
+   `packages/standard-chromium-local/README.md` and `python/README.md`, plus TSDoc in `index.d.ts`. It lists every
+   automation/fingerprint surface and states whether this package aligns it, only reports it, offers a Chromium-native
+   opt-in, or does not handle it. `CHANGELOG.md` is now included in the Linux ZIP and the release tarballs.
+
+Compat shims (`packages/cloakbrowser-compat`, `python/examples/import_shim/cloakbrowser.py`) re-export the new
+additive names; the existing public API shape is unchanged.
+
+### Intentionally NOT implemented
+
+The original request also asked for three anti-detection layers. They were deliberately **not** built:
+
+- **L1 automation-signal concealment** (hiding `navigator.webdriver`, faking `window.chrome`, patching
+  `Function.prototype.toString`),
+- **L2 per-profile fingerprint spoofing** (Canvas / WebGL / Audio noise, fake renderer or hardware),
+- **L3 behavioral humanization and auto-clicking Cloudflare Turnstile**.
+
+Reason: this package is a thin wrapper around the official, unmodified Playwright Chromium. Concealing automation,
+spoofing fingerprints, synthesizing human input and clicking, solving or bypassing Cloudflare / Turnstile / CAPTCHA /
+WAF challenges would be evading third-party access control, so none of it (nor any third-party solving service) is
+included. Raw Chromium `args` are still rejected by `launch`, `launchContext` and `launchPersistentContext`. Under
+standard automation `navigator.webdriver` stays `true`, and the package makes no claim of parity with patched-Chromium
+tools. See "Anti-detection capability & boundaries" in the READMEs for the per-surface treatment.
+
+### Not run: residential-exit 12-site benchmark
+
+The requested acceptance item "ok >= 10/12 sites on an EqualCDN residential exit" was **not run and no figure is
+claimed**: it depends on the concealment/spoofing/Turnstile layers above (not implemented) and no residential exit is
+available in this environment. The only network run was `doctor.sh --network --geoip` against the VM's default
+**datacenter** egress (AWS us-west-2, exit IP 52.35.86.182, geoip US / America/Los_Angeles), target
+`https://example.com/` only: status `ok` (HTTP 200), `allOk: true`, exit code 0. That confirms the pipeline works; it is
+not the requested benchmark and says nothing about Cloudflare-protected sites.
+
+### Verification
+
+Environment: Linux x86_64, Node v22.23.4, Playwright 1.65.1 (JS) / 1.65.2 (Python), Chromium 159.0.8154.6.
+
+| Check | Result |
+| --- | --- |
+| JS unit tests (`npm test`) | 87 tests, 24 suites: 87 pass, 0 fail, 0 skipped (baseline cd212bb: 66) |
+| Python unit tests (`python3 -W error -m unittest discover -s python/tests`) | 91 tests OK (baseline: 83) |
+| Linux fallback tests (`python3 scripts/test_linux_fallback.py`) | 15 tests OK |
+| `bash -n` | 5/5 shell scripts (4 in `linux/`, 1 in `macos/`) |
+| `node --check` | 35/35 `.js`/`.mjs` files |
+| `python3 -m py_compile` | 25/25 Python files |
+| TypeScript check of new `index.d.ts` surface | passes under `tsc --strict` (TypeScript 5) |
+| Feature-off parity | `chromium.launch` / `launchPersistentContext` options captured for 15 launches (5 option sets x launch / launchContext / launchPersistentContext) are byte-identical between `cd212bb` and this tree |
+| Raw `args` | still rejected: `unsupported option "args"` for all three launchers (unit tests) |
+
+Real Chromium 159 results:
+
+- **WebRTC** (local UDP STUN responder; page on `about:blank`, `proxy: null`): without the option, 2 ICE candidates
+  (`host` via mDNS + `srflx`) and 1 STUN packet received; with `disable_non_proxied_udp`, **0 candidates and 0 STUN
+  packets**; with `default_public_interface_only`, only the `srflx` candidate (no `host`). Python gives the same
+  (1 candidate off, 0 on). Limitation: the check measures ICE/UDP exposure; modern Chromium already obfuscates `host`
+  candidates with mDNS, so "no non-proxy local IPv4 in `host` candidates" is not a meaningful discriminator and was not
+  used. The `--force-webrtc-ip-handling-policy` spelling had no effect (see above).
+- **Fingerprint self-check** (`doctor.sh --fingerprint` from the unpacked ZIP): `--region DE --webrtc` -> exit 0,
+  4/4 assertions (`Intl` timezone Europe/Berlin, locale de-DE, `navigator.languages`, `Accept-Language`),
+  `navigator.webdriver: true` reported; `--geoip` on the default egress -> exit 0, geoip US / America/Los_Angeles /
+  en-US all consistent; local-endpoint geoip (MX) through a SOCKS5 proxy -> consistent with es-MX /
+  America/Mexico_City; `--region JP --expect-locale fr-FR` -> exit 1 (inconsistency detected); `--headful` under Xvfb
+  -> exit 0 (UA token changes from `HeadlessChrome` to `Chrome`, reported as-is). Observed on this build:
+  headless `window.chrome` has only `app`/`csi`/`loadTimes`, `chrome.runtime` is absent, plugins 5 / mimeTypes 2, WebGL
+  renderer is SwiftShader, `screen` is 800x600, and the wire `Accept-Language` equals the context locale (e.g. `ja-JP`),
+  not the preset's `q`-weighted list.
+- **Clearance purge** against a real persisted profile: `cf_clearance` and `__cf_bm` written by Chromium were removed
+  and an unrelated cookie survived a relaunch.
+- **Bundle smoke** (`package-linux.py` -> unpack): `bash doctor.sh` passed; `bash doctor.sh --fingerprint` exit 0;
+  `bash doctor.sh --network --proxy socks5://127.0.0.1:11090 https://example.com/` exit 2 with
+  `Proxy unreachable ... ECONNREFUSED`.
+
+### JavaScript-layer limits (documented, not worked around)
+
+- WebRTC protection is Chromium's own IP-handling policy: it limits candidate exposure but does not remove WebRTC.
+- Canvas / Audio fingerprints, fonts, GPU strings, hardware values, screen metrics, plugins, `window.chrome` shape and
+  `navigator.webdriver` are reported only (or not handled); they reflect the host and the standard automation stack.
+- `purgeClearance` needs `node:sqlite` (Node >= 22.13), only edits the `Default` profile and cannot run while the
+  profile is locked.
+- `cf_clearance` binding is advisory: a matching IP/UA does not guarantee a site will still accept the cookie.
