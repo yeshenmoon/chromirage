@@ -49,6 +49,7 @@ from ._pool import (
 from ._profiles import ProfileLockedError, ProfileManager, validate_profile_name
 from ._proxy_router import ProxyRouter
 from ._tls_trust import chromium_trust_args, describe_ca_trust, load_ca_certificates
+from ._webrtc import chromium_webrtc_args, resolve_webrtc_policy
 
 __all__ = [
     "Browser", "AsyncBrowser", "BrowserContext", "AsyncBrowserContext",
@@ -57,7 +58,8 @@ __all__ = [
     "check_proxy_health", "classify_page_observation", "clear_geoip_cache",
     "diagnose_page", "diagnose_page_async",
     "get_process_tree_rss_mb", "kill_process_tree",
-    "load_ca_certificates", "lookup_exit_geo", "resolve_region_settings", "validate_profile_name",
+    "load_ca_certificates", "lookup_exit_geo", "resolve_region_settings", "resolve_webrtc_policy",
+    "validate_profile_name",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]
@@ -313,11 +315,13 @@ def _resolve_ca_trust(ca_cert_path: Any) -> dict[str, Any] | None:
     return load_ca_certificates(ca_cert_path, "ca_cert_path")
 
 
-def _with_trust_args(launch_patch: dict[str, Any], ca_trust: dict[str, Any] | None) -> dict[str, Any]:
-    trust_args = chromium_trust_args(ca_trust)
-    if not trust_args:
+def _with_trust_args(
+    launch_patch: dict[str, Any], ca_trust: dict[str, Any] | None, webrtc_policy: str | None = None
+) -> dict[str, Any]:
+    injected = [*chromium_trust_args(ca_trust), *chromium_webrtc_args(webrtc_policy)]
+    if not injected:
         return launch_patch
-    return {**launch_patch, "args": [*launch_patch.get("args", ()), *trust_args]}
+    return {**launch_patch, "args": [*launch_patch.get("args", ()), *injected]}
 
 
 def _install_hooks(resource: Any, bridge: LocalProxyBridge | None, ca_trust: dict[str, Any] | None) -> None:
@@ -774,6 +778,7 @@ def launch(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
+    webrtc_leak_prevention: Any = False,
     **options: Any,
 ) -> Browser:
     """Start an independent browser. Context options become defaults for new pages/contexts."""
@@ -783,12 +788,13 @@ def launch(
     defaults = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
-    launch_patch = _with_trust_args(launch_patch, ca_trust)
+    launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
@@ -836,6 +842,7 @@ async def launch_async(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
+    webrtc_leak_prevention: Any = False,
     **options: Any,
 ) -> AsyncBrowser:
     """Start an independent asynchronous browser."""
@@ -845,12 +852,13 @@ async def launch_async(
     defaults = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
-    launch_patch = _with_trust_args(launch_patch, ca_trust)
+    launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
@@ -902,6 +910,7 @@ def launch_context(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
+    webrtc_leak_prevention: Any = False,
     **options: Any,
 ) -> BrowserContext:
     """Open an ephemeral context in a dedicated browser."""
@@ -911,12 +920,13 @@ def launch_context(
     settings = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
-    launch_patch = _with_trust_args(launch_patch, ca_trust)
+    launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
@@ -959,6 +969,7 @@ async def launch_context_async(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
+    webrtc_leak_prevention: Any = False,
     **options: Any,
 ) -> AsyncBrowserContext:
     """Open an asynchronous ephemeral context in a dedicated browser."""
@@ -968,12 +979,13 @@ async def launch_context_async(
     settings = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
-    launch_patch = _with_trust_args(launch_patch, ca_trust)
+    launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
@@ -1021,6 +1033,7 @@ def launch_persistent_context(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
+    webrtc_leak_prevention: Any = False,
     **options: Any,
 ) -> BrowserContext:
     """Open Chromium using the given profile directory and let Chromium persist its state."""
@@ -1031,12 +1044,13 @@ def launch_persistent_context(
     settings = _context_options(options, persistent=True)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
-    launch_patch = _with_trust_args(launch_patch, ca_trust)
+    launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
@@ -1077,6 +1091,7 @@ async def launch_persistent_context_async(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
+    webrtc_leak_prevention: Any = False,
     **options: Any,
 ) -> AsyncBrowserContext:
     """Open an asynchronous Chromium context using the given profile directory."""
@@ -1087,12 +1102,13 @@ async def launch_persistent_context_async(
     settings = _context_options(options, persistent=True)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
-    launch_patch = _with_trust_args(launch_patch, ca_trust)
+    launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:

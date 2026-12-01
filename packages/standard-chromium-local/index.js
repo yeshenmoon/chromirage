@@ -19,6 +19,7 @@ import { classifyPageObservation, diagnosePage } from "./diagnostics.js";
 import { clearGeoipCache, lookupExitGeo, validateGeoipOption } from "./geoip.js";
 import { createProxyRouter } from "./proxy-router.js";
 import { chromiumTrustArgs, describeCaTrust, loadCaCertificates } from "./tls-trust.js";
+import { chromiumWebrtcArgs, resolveWebrtcPolicy } from "./webrtc.js";
 import {
   ProfileLockedError,
   createProfileManager as createProfileManagerBase,
@@ -55,6 +56,7 @@ export {
   loadCaCertificates,
   lookupExitGeo,
   resolveRegionSettings,
+  resolveWebrtcPolicy,
   validateProfileName,
 };
 
@@ -85,6 +87,7 @@ const launchKeys = [
   "onProxyError",
   "caCertPath",
   "xvfb",
+  "webrtcLeakPrevention",
 ];
 const contextKeys = [...launchKeys, "contextOptions"];
 const persistentKeys = [...contextKeys, "userDataDir"];
@@ -348,10 +351,10 @@ function resolveCaTrust(options) {
   return loadCaCertificates(options.caCertPath, "caCertPath");
 }
 
-function withTrustArgs(launchPatch, caTrust) {
-  const trustArgs = chromiumTrustArgs(caTrust);
-  if (!trustArgs.length) return launchPatch;
-  return { ...launchPatch, args: [...(launchPatch.args || []), ...trustArgs] };
+function withTrustArgs(launchPatch, caTrust, webrtcPolicy = null) {
+  const injected = [...chromiumTrustArgs(caTrust), ...chromiumWebrtcArgs(webrtcPolicy)];
+  if (!injected.length) return launchPatch;
+  return { ...launchPatch, args: [...(launchPatch.args || []), ...injected] };
 }
 
 export async function launch(options = {}) {
@@ -360,6 +363,7 @@ export async function launch(options = {}) {
   const defaults = contextOptions(options, []);
   const geoipConfig = validateGeoipOption(options.geoip);
   validateProxyCallbacks(options);
+  const webrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
   const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(options.proxy, options.proxyBypass);
   const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
@@ -367,7 +371,7 @@ export async function launch(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
-  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust);
+  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
   let exitGeo = null;
@@ -509,6 +513,7 @@ export async function launchContext(options = {}) {
     resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
   }
   const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
+  const webrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
   const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
   const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
@@ -516,7 +521,7 @@ export async function launchContext(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
-  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust);
+  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
   let exitGeo = null;
@@ -604,6 +609,7 @@ export async function launchPersistentContext(options) {
     resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
   }
   const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
+  const webrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
   const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
   const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
@@ -611,7 +617,7 @@ export async function launchPersistentContext(options) {
     onProxyError: options.onProxyError,
     caTrust,
   });
-  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust);
+  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
   let exitGeo = null;
