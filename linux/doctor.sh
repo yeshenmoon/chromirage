@@ -14,7 +14,7 @@ if [[ "${1:-}" == "--network" ]]; then
 fi
 
 if (( $# > 0 )); then
-    fail '用法：bash doctor.sh [--network [--proxy <url>]... [--region <CC>] [--timeout <ms>] [--settle <ms>] [--xvfb] [url ...]]'
+    fail '用法：bash doctor.sh [--network [--proxy <url>]... [--region <CC>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--ca-cert <pem>] [--xvfb] [url ...]]'
 fi
 
 printf '系统 %s，Node %s，Playwright %s\n' "$(uname -sm)" "$("$NODE" --version)" "$PW_VERSION"

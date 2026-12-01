@@ -2,6 +2,10 @@
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/runtime-common.sh"
 
+usage='用法：bash install.sh [--with-system-deps] [--chromium-archive <zip路径>]
+可选环境变量：PLAYWRIGHT_DOWNLOAD_HOST（Playwright 镜像）、LOCAL_CHROMIUM_ARCHIVE_SHA256（校验 Chromium ZIP）、
+  LOCAL_CHROMIUM_DOWNLOAD_RETRIES（默认 5）、LOCAL_CHROMIUM_DOWNLOAD_RETRY_DELAY（秒，默认 3）、
+  PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT（毫秒）、LOCAL_CHROMIUM_ALLOW_HTTP=1（仅内网 http 镜像）'
 system_deps=0
 chromium_archive=""
 
@@ -12,12 +16,12 @@ while (( $# > 0 )); do
             shift
             ;;
         --chromium-archive)
-            (( $# >= 2 )) || fail '用法：bash install.sh [--with-system-deps] [--chromium-archive <zip路径>]'
+            (( $# >= 2 )) || fail "$usage"
             chromium_archive="$2"
             shift 2
             ;;
         *)
-            fail '用法：bash install.sh [--with-system-deps] [--chromium-archive <zip路径>]'
+            fail "$usage"
             ;;
     esac
 done

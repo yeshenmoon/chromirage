@@ -8,6 +8,8 @@ bash install.sh
 
 安装脚本使用包内自带的 JavaScript 模块和 Playwright 1.65.1。它复用现有的 Node.js 22.12 及以上版本。如需下载 Node，会按 Linux x64 或 arm64 架构从 nodejs.org 获取固定的 Node v24.22.3，并核对 SHA-256。首次安装浏览器时需要访问 Playwright 的下载服务。浏览器是标准的 Chromium 构建，Google Chrome for Testing 159.0.8154.6（修订号 1255）。下载文件缓存在解压目录的 `.runtime` 内，后续重复运行可复用已有文件。
 
+如果 Playwright 内置下载因断线失败，`install.sh` 会自动切换到兜底下载：按顺序尝试 Playwright CDN/镜像（可用 `PLAYWRIGHT_DOWNLOAD_HOST` 指定）和 Chrome for Testing 的 Google 存储镜像，用 `curl -C -` 断点续传并自动重试，打印并（可选，`LOCAL_CHROMIUM_ARCHIVE_SHA256`）校验 SHA-256 与 ZIP 完整性，再解压到暂存目录、确认浏览器可执行后原子替换到 `.runtime/browsers/chromium-<修订号>`。分片保存在 `.runtime/.downloads`，重新运行 `bash install.sh` 会继续续传。无法联网时，可在别处下载同一 ZIP，再运行 `bash install.sh --chromium-archive <zip路径>`。
+
 脚本最后用无界面 Chromium 打开本地测试页面，执行页面操作并关闭进程。只有这一步成功，终端才会显示“安装和本地浏览器测试通过”。以后可以再次运行检查。
 
 ```bash
