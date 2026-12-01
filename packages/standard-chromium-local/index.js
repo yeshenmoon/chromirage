@@ -8,6 +8,7 @@ import {
 } from "./proxy.js";
 import {
   SUPPORTED_REGIONS,
+  headfulPreset,
   mergeHeaders,
   resolveRegionSettings,
   startXvfbSession,
@@ -52,6 +53,7 @@ export {
   createProxyRouter,
   diagnosePage,
   getProcessTreeRssMB,
+  headfulPreset,
   killProcessTree,
   loadCaCertificates,
   lookupExitGeo,

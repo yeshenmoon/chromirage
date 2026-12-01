@@ -24,6 +24,7 @@ from ._proxy import (
 from ._runtime import (
     SUPPORTED_REGIONS,
     XvfbSession,
+    headful_preset,
     merge_headers,
     resolve_region_settings,
     validate_extra_http_headers,
@@ -57,7 +58,7 @@ __all__ = [
     "ProxyUnreachableError", "SUPPORTED_REGIONS",
     "check_proxy_health", "classify_page_observation", "clear_geoip_cache",
     "diagnose_page", "diagnose_page_async",
-    "get_process_tree_rss_mb", "kill_process_tree",
+    "get_process_tree_rss_mb", "headful_preset", "kill_process_tree",
     "load_ca_certificates", "lookup_exit_geo", "resolve_region_settings", "resolve_webrtc_policy",
     "validate_profile_name",
     "launch", "launch_async", "launch_context", "launch_context_async",

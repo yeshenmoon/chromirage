@@ -89,6 +89,11 @@ def merge_headers(
     return out
 
 
+def headful_preset() -> dict[str, Any]:
+    """Opt-in "headful under a virtual display" preset: ``launch(**headful_preset())``. Never applied implicitly."""
+    return {"headless": False, "xvfb": "auto"}
+
+
 def validate_xvfb_option(
     xvfb: Any,
     *,
