@@ -48,6 +48,7 @@ from ._pool import (
 )
 from ._profiles import ProfileLockedError, ProfileManager, validate_profile_name
 from ._proxy_router import ProxyRouter
+from ._tls_trust import chromium_trust_args, describe_ca_trust, load_ca_certificates
 
 __all__ = [
     "Browser", "AsyncBrowser", "BrowserContext", "AsyncBrowserContext",
@@ -56,7 +57,7 @@ __all__ = [
     "check_proxy_health", "classify_page_observation", "clear_geoip_cache",
     "diagnose_page", "diagnose_page_async",
     "get_process_tree_rss_mb", "kill_process_tree",
-    "lookup_exit_geo", "resolve_region_settings", "validate_profile_name",
+    "load_ca_certificates", "lookup_exit_geo", "resolve_region_settings", "validate_profile_name",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]
@@ -306,6 +307,39 @@ class _SyncDriver:
             self.driver.stop()
 
 
+def _resolve_ca_trust(ca_cert_path: Any) -> dict[str, Any] | None:
+    if ca_cert_path is None:
+        return None
+    return load_ca_certificates(ca_cert_path, "ca_cert_path")
+
+
+def _with_trust_args(launch_patch: dict[str, Any], ca_trust: dict[str, Any] | None) -> dict[str, Any]:
+    trust_args = chromium_trust_args(ca_trust)
+    if not trust_args:
+        return launch_patch
+    return {**launch_patch, "args": [*launch_patch.get("args", ()), *trust_args]}
+
+
+def _install_hooks(resource: Any, bridge: LocalProxyBridge | None, ca_trust: dict[str, Any] | None) -> None:
+    """Expose bridge diagnostics/probe/CA info on raw Playwright objects so diagnose_page can find them."""
+    holders = [resource]
+    try:
+        ctx = getattr(resource, "context", None)
+    except Exception:
+        ctx = None
+    if ctx is not None and not callable(ctx):
+        holders.append(ctx)
+    for holder in holders:
+        try:
+            if bridge is not None:
+                holder._lc_proxy_diagnostics = bridge.get_diagnostics
+                holder._lc_proxy_probe = bridge.probe_upstreams
+            if ca_trust is not None:
+                holder._lc_ca_trust = lambda trust=ca_trust: describe_ca_trust(trust)
+        except Exception:
+            pass
+
+
 def _validate_proxy_callbacks(proxy_health_check: Any, on_proxy_error: Any) -> None:
     validate_health_check_option(proxy_health_check)
     if on_proxy_error is not None and not callable(on_proxy_error):
@@ -322,6 +356,7 @@ class _SyncHandle:
         bridge: LocalProxyBridge | None = None,
         xvfb_session: XvfbSession | None = None,
         exit_geo: dict[str, Any] | None = None,
+        ca_trust: dict[str, Any] | None = None,
     ):
         self._resource = resource
         self._owner = owner
@@ -329,11 +364,21 @@ class _SyncHandle:
         self._bridge = bridge
         self._xvfb_session = xvfb_session
         self._exit_geo = exit_geo
+        self._ca_trust = ca_trust
+        _install_hooks(resource, bridge, ca_trust)
+        if parent is not None:
+            _install_hooks(parent, bridge, ca_trust)
         self._child_bridges: set[LocalProxyBridge] = set()
         self._closed = False
 
     def proxy_diagnostics(self) -> dict[str, Any] | None:
         return self._bridge.get_diagnostics() if self._bridge is not None else None
+
+    def proxy_probe(self, *, timeout: float = 2.0) -> dict[str, Any] | None:
+        return self._bridge.probe_upstreams(timeout=timeout) if self._bridge is not None else None
+
+    def ca_trust(self) -> dict[str, Any] | None:
+        return describe_ca_trust(self._ca_trust)
 
     def exit_geo(self) -> dict[str, Any] | None:
         if self._exit_geo is None:
@@ -389,8 +434,11 @@ class Browser(_SyncHandle):
         exit_geo: dict[str, Any] | None = None,
         proxy_health_check: Any = False,
         on_proxy_error: Any = None,
+        ca_trust: dict[str, Any] | None = None,
     ):
-        super().__init__(resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
+        super().__init__(
+            resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust
+        )
         self._defaults = defaults
         self._proxy_health_check = proxy_health_check
         self._on_proxy_error = on_proxy_error
@@ -408,6 +456,7 @@ class Browser(_SyncHandle):
             for_context=True,
             health_check=self._proxy_health_check,
             on_proxy_error=self._on_proxy_error,
+            ca_trust=self._ca_trust,
         )
         if ctx_proxy is not None:
             merged["proxy"] = ctx_proxy
@@ -428,6 +477,7 @@ class Browser(_SyncHandle):
             raise
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
         return created
 
     def new_page(self, **options):
@@ -441,6 +491,7 @@ class Browser(_SyncHandle):
             raise
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
         return created
 
 
@@ -525,6 +576,7 @@ class _AsyncHandle:
         bridge: LocalProxyBridge | None = None,
         xvfb_session: XvfbSession | None = None,
         exit_geo: dict[str, Any] | None = None,
+        ca_trust: dict[str, Any] | None = None,
     ):
         self._resource = resource
         self._owner = owner
@@ -532,6 +584,10 @@ class _AsyncHandle:
         self._bridge = bridge
         self._xvfb_session = xvfb_session
         self._exit_geo = exit_geo
+        self._ca_trust = ca_trust
+        _install_hooks(resource, bridge, ca_trust)
+        if parent is not None:
+            _install_hooks(parent, bridge, ca_trust)
         self._child_bridges: set[LocalProxyBridge] = set()
         self._loop = owner.loop
         self._closed = False
@@ -539,6 +595,12 @@ class _AsyncHandle:
 
     def proxy_diagnostics(self) -> dict[str, Any] | None:
         return self._bridge.get_diagnostics() if self._bridge is not None else None
+
+    def proxy_probe(self, *, timeout: float = 2.0) -> dict[str, Any] | None:
+        return self._bridge.probe_upstreams(timeout=timeout) if self._bridge is not None else None
+
+    def ca_trust(self) -> dict[str, Any] | None:
+        return describe_ca_trust(self._ca_trust)
 
     def exit_geo(self) -> dict[str, Any] | None:
         if self._exit_geo is None:
@@ -605,8 +667,11 @@ class AsyncBrowser(_AsyncHandle):
         exit_geo: dict[str, Any] | None = None,
         proxy_health_check: Any = False,
         on_proxy_error: Any = None,
+        ca_trust: dict[str, Any] | None = None,
     ):
-        super().__init__(resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
+        super().__init__(
+            resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust
+        )
         self._defaults = defaults
         self._proxy_health_check = proxy_health_check
         self._on_proxy_error = on_proxy_error
@@ -624,6 +689,7 @@ class AsyncBrowser(_AsyncHandle):
             for_context=True,
             health_check=self._proxy_health_check,
             on_proxy_error=self._on_proxy_error,
+            ca_trust=self._ca_trust,
         )
         if ctx_proxy is not None:
             merged["proxy"] = ctx_proxy
@@ -644,6 +710,7 @@ class AsyncBrowser(_AsyncHandle):
             raise
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
         return created
 
     async def new_page(self, **options):
@@ -657,6 +724,7 @@ class AsyncBrowser(_AsyncHandle):
             raise
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
+        _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
         return created
 
 
@@ -666,6 +734,7 @@ async def _activate_proxy_plan_async(
     for_context: bool = False,
     health_check: Any = False,
     on_proxy_error: Any = None,
+    ca_trust: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None, LocalProxyBridge | None]:
     if proxy_plan.mode != "bridge":
         return activate_proxy_plan(
@@ -673,6 +742,7 @@ async def _activate_proxy_plan_async(
             for_context=for_context,
             health_check=health_check,
             on_proxy_error=on_proxy_error,
+            ca_trust=ca_trust,
         )
     return await asyncio.to_thread(
         activate_proxy_plan,
@@ -680,6 +750,7 @@ async def _activate_proxy_plan_async(
         for_context=for_context,
         health_check=health_check,
         on_proxy_error=on_proxy_error,
+        ca_trust=ca_trust,
     )
 
 
@@ -701,6 +772,7 @@ def launch(
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
     on_proxy_error: Any = None,
+    ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     **options: Any,
 ) -> Browser:
@@ -711,15 +783,19 @@ def launch(
     defaults = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
-        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    launch_patch = _with_trust_args(launch_patch, ca_trust)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
-            exit_geo = lookup_exit_geo(geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan))
+            exit_geo = lookup_exit_geo(
+                geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan), ca_trust=ca_trust
+            )
             _apply_geoip_defaults(defaults, exit_geo, geoip_cfg)
         if xvfb_cfg is not None:
             xvfb_session = XvfbSession(xvfb_cfg)
@@ -743,6 +819,7 @@ def launch(
         exit_geo=exit_geo,
         proxy_health_check=proxy_health_check,
         on_proxy_error=on_proxy_error,
+        ca_trust=ca_trust,
     )
 
 
@@ -757,6 +834,7 @@ async def launch_async(
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
     on_proxy_error: Any = None,
+    ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     **options: Any,
 ) -> AsyncBrowser:
@@ -767,16 +845,22 @@ async def launch_async(
     defaults = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
-        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    launch_patch = _with_trust_args(launch_patch, ca_trust)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = await asyncio.to_thread(
-                lookup_exit_geo, geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan)
+                lookup_exit_geo,
+                geoip_cfg,
+                bridge=bridge,
+                cache_key=_proxy_cache_key(bridge, proxy_plan),
+                ca_trust=ca_trust,
             )
             _apply_geoip_defaults(defaults, exit_geo, geoip_cfg)
         if xvfb_cfg is not None:
@@ -801,6 +885,7 @@ async def launch_async(
         exit_geo=exit_geo,
         proxy_health_check=proxy_health_check,
         on_proxy_error=on_proxy_error,
+        ca_trust=ca_trust,
     )
 
 
@@ -815,6 +900,7 @@ def launch_context(
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
     on_proxy_error: Any = None,
+    ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     **options: Any,
 ) -> BrowserContext:
@@ -825,15 +911,19 @@ def launch_context(
     settings = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
-        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    launch_patch = _with_trust_args(launch_patch, ca_trust)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
-            exit_geo = lookup_exit_geo(geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan))
+            exit_geo = lookup_exit_geo(
+                geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan), ca_trust=ca_trust
+            )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
         if xvfb_cfg is not None:
             xvfb_session = XvfbSession(xvfb_cfg)
@@ -853,7 +943,7 @@ def launch_context(
         _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return BrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
+    return BrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
 
 
 async def launch_context_async(
@@ -867,6 +957,7 @@ async def launch_context_async(
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
     on_proxy_error: Any = None,
+    ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     **options: Any,
 ) -> AsyncBrowserContext:
@@ -877,16 +968,22 @@ async def launch_context_async(
     settings = _context_options(options)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
-        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    launch_patch = _with_trust_args(launch_patch, ca_trust)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = await asyncio.to_thread(
-                lookup_exit_geo, geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan)
+                lookup_exit_geo,
+                geoip_cfg,
+                bridge=bridge,
+                cache_key=_proxy_cache_key(bridge, proxy_plan),
+                ca_trust=ca_trust,
             )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
         if xvfb_cfg is not None:
@@ -907,7 +1004,7 @@ async def launch_context_async(
         _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
+    return AsyncBrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
 
 
 def launch_persistent_context(
@@ -922,6 +1019,7 @@ def launch_persistent_context(
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
     on_proxy_error: Any = None,
+    ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     **options: Any,
 ) -> BrowserContext:
@@ -933,15 +1031,19 @@ def launch_persistent_context(
     settings = _context_options(options, persistent=True)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
-        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    launch_patch = _with_trust_args(launch_patch, ca_trust)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
-            exit_geo = lookup_exit_geo(geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan))
+            exit_geo = lookup_exit_geo(
+                geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan), ca_trust=ca_trust
+            )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
         if xvfb_cfg is not None:
             xvfb_session = XvfbSession(xvfb_cfg)
@@ -958,7 +1060,7 @@ def launch_persistent_context(
         _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return BrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
+    return BrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
 
 
 async def launch_persistent_context_async(
@@ -973,6 +1075,7 @@ async def launch_persistent_context_async(
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
     on_proxy_error: Any = None,
+    ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     **options: Any,
 ) -> AsyncBrowserContext:
@@ -984,16 +1087,22 @@ async def launch_persistent_context_async(
     settings = _context_options(options, persistent=True)
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
+    ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
-        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error
+        proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    launch_patch = _with_trust_args(launch_patch, ca_trust)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = await asyncio.to_thread(
-                lookup_exit_geo, geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan)
+                lookup_exit_geo,
+                geoip_cfg,
+                bridge=bridge,
+                cache_key=_proxy_cache_key(bridge, proxy_plan),
+                ca_trust=ca_trust,
             )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
         if xvfb_cfg is not None:
@@ -1011,7 +1120,7 @@ async def launch_persistent_context_async(
         _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo)
+    return AsyncBrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
 
 
 class BrowserPool(_BrowserPool):

@@ -13,9 +13,11 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import unquote, urlsplit
+
+from ._tls_trust import load_ca_certificates
 
 UNSET: Any = object()
 
@@ -31,6 +33,7 @@ _DEFAULT_PORTS = {
 }
 _MAX_HEADER_BYTES = 64 * 1024
 _HANDSHAKE_TIMEOUT = 30.0
+_UPSTREAM_DEAD_CHECK_INTERVAL = 0.25
 _DEFAULT_HEALTH_CHECK_TIMEOUT = 5.0
 _COPY_BUF_SIZE = 65536
 _MAX_RECENT_ERRORS = 50
@@ -54,6 +57,7 @@ class ProxyEndpoint:
     username: str | None = None
     password: str | None = None
     bypass: str | None = None
+    ca_pem: str | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -432,8 +436,10 @@ def _basic_auth_header(upstream: ProxyEndpoint) -> str | None:
     return f"Basic {base64.b64encode(raw).decode('ascii')}"
 
 
-def _create_proxy_ssl_context() -> ssl.SSLContext:
+def _create_proxy_ssl_context(ca_pem: str | None = None) -> ssl.SSLContext:
     ctx = ssl.create_default_context()
+    if ca_pem:
+        ctx.load_verify_locations(cadata=ca_pem)
     try:
         ctx.set_alpn_protocols(["http/1.1"])
     except (NotImplementedError, ssl.SSLError):
@@ -557,7 +563,7 @@ def probe_proxy_endpoint(
         sock = socket.create_connection((upstream.hostname, upstream.port), timeout=timeout)
         sock.settimeout(timeout)
         if upstream.protocol == "https":
-            ctx = _create_proxy_ssl_context()
+            ctx = _create_proxy_ssl_context(upstream.ca_pem)
             sock = ctx.wrap_socket(sock, server_hostname=upstream.hostname)
         if target is not None:
             parsed_target = _parse_authority(target, 443)
@@ -674,6 +680,22 @@ def probe_proxy_endpoint(
                 pass
 
 
+def _annotate_plan_ca(plan: ProxyPlan, ca_pem: str | None) -> ProxyPlan:
+    if not ca_pem or plan.mode != "bridge":
+        return plan
+
+    def tag(ep: ProxyEndpoint | None) -> ProxyEndpoint | None:
+        return replace(ep, ca_pem=ca_pem) if ep is not None else None
+
+    return replace(
+        plan,
+        http_upstream=tag(plan.http_upstream),
+        https_upstream=tag(plan.https_upstream),
+        http_upstreams=tuple(tag(ep) for ep in plan.http_upstreams),
+        https_upstreams=tuple(tag(ep) for ep in plan.https_upstreams),
+    )
+
+
 def check_proxy_health(
     proxy: Any = UNSET,
     *,
@@ -681,10 +703,18 @@ def check_proxy_health(
     timeout: float = _DEFAULT_HEALTH_CHECK_TIMEOUT,
     target: str | None = None,
     env: Mapping[str, str] | None = None,
+    ca_cert_path: str | os.PathLike | None = None,
 ) -> dict[str, Any]:
+    """Probe configured upstream proxies. ``proxy`` is the proxy itself (str, dict with ``server``, or a list)."""
+    if isinstance(proxy, Mapping) and ({"proxy", "timeout", "timeout_ms", "fail_on_unreachable"} & set(proxy)):
+        raise TypeError(
+            "check_proxy_health(proxy, *, timeout=...): the first argument is the proxy itself, not an options "
+            "mapping. Use check_proxy_health(opts['proxy'], timeout=..., ca_cert_path=...)."
+        )
     validated = validate_health_check_option({"timeout": timeout, "target": target}, "check_proxy_health")
     assert validated is not None
-    plan = resolve_proxy_plan(proxy, proxy_bypass, env=env)
+    ca_trust = load_ca_certificates(ca_cert_path, "ca_cert_path") if ca_cert_path is not None else None
+    plan = _annotate_plan_ca(resolve_proxy_plan(proxy, proxy_bypass, env=env), ca_trust["pem"] if ca_trust else None)
     if plan.mode != "bridge":
         return {"mode": plan.mode, "ok": True, "healthy": [], "results": []}
     unique: list[ProxyEndpoint] = []
@@ -702,9 +732,24 @@ def check_proxy_health(
 class LocalProxyBridge:
     """Loopback HTTP/CONNECT proxy forwarding to HTTP, HTTPS, SOCKS5, or SOCKS4 upstreams with failover."""
 
-    def __init__(self, plan: ProxyPlan, *, on_proxy_error: Callable[[dict[str, Any]], None] | None = None):
+    def __init__(
+        self,
+        plan: ProxyPlan,
+        *,
+        on_proxy_error: Callable[[dict[str, Any]], None] | None = None,
+        ca_pem: str | None = None,
+    ):
         self._plan = plan
+        self._ca_pem = ca_pem
         self._on_proxy_error = on_proxy_error
+        self._error_count = 0
+        self._upstream_error_count = 0
+        self._success_count = 0
+        self._consecutive_upstream_errors = 0
+        self._last_success_at: str | None = None
+        self._last_error_at: str | None = None
+        self._upstream_reachable: bool | None = None
+        self._last_probe: dict[str, Any] | None = None
         self._http_list: list[ProxyEndpoint] = list(
             plan.http_upstreams or ((plan.http_upstream,) if plan.http_upstream is not None else ())
         )
@@ -717,6 +762,7 @@ class LocalProxyBridge:
         self._recent_errors: deque[dict[str, Any]] = deque(maxlen=_MAX_RECENT_ERRORS)
         self._last_error: dict[str, Any] | None = None
         self._warn_timestamps: dict[str, float] = {}
+        self._dead_check_at: dict[Any, float] = {}
         self._lock = threading.Lock()
         self._sockets: set[socket.socket] = set()
         self._closed = False
@@ -741,9 +787,67 @@ class LocalProxyBridge:
                 "http_upstreams": [ep.server for ep in self._http_list],
                 "https_upstreams": [ep.server for ep in self._https_list],
                 "failovers": self._failovers,
+                "upstream_count": len({_endpoint_key(ep) for ep in (*self._https_list, *self._http_list)}),
+                "failover_configured": max(len(self._http_list), len(self._https_list)) > 1,
+                "error_count": self._error_count,
+                "upstream_error_count": self._upstream_error_count,
+                "success_count": self._success_count,
+                "consecutive_upstream_errors": self._consecutive_upstream_errors,
+                "upstream_reachable": self._upstream_reachable,
+                "last_success_at": self._last_success_at,
+                "last_error_at": self._last_error_at,
+                "last_probe": dict(self._last_probe) if self._last_probe else None,
                 "last_error": dict(self._last_error) if self._last_error else None,
                 "recent_errors": [dict(e) for e in self._recent_errors],
             }
+
+    def probe_upstreams(self, *, timeout: float = 2.0) -> dict[str, Any]:
+        """Live-probe every configured upstream proxy (no traffic through the bridge)."""
+        unique: list[ProxyEndpoint] = []
+        seen: set[tuple[str, str | None, str | None]] = set()
+        for ep in (*self._https_list, *self._http_list):
+            key = _endpoint_key(ep)
+            if key not in seen:
+                seen.add(key)
+                unique.append(ep)
+        results = [probe_proxy_endpoint(ep, timeout=timeout) for ep in unique]
+        reachable = [item["server"] for item in results if item["ok"]]
+        probe = {
+            "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "timeout": timeout,
+            "upstream_count": len(unique),
+            "results": results,
+            "reachable": reachable,
+            "any_reachable": bool(reachable),
+            "all_unreachable": bool(unique) and not reachable,
+        }
+        if unique:
+            with self._lock:
+                self._upstream_reachable = probe["any_reachable"]
+                self._last_probe = probe
+        return probe
+
+    def _mark_upstream_ok(self, upstream: ProxyEndpoint | None) -> None:
+        if upstream is None:
+            return
+        with self._lock:
+            self._success_count += 1
+            self._consecutive_upstream_errors = 0
+            self._upstream_reachable = True
+            self._last_success_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    @staticmethod
+    def _failover_note(upstream: ProxyEndpoint | None, failed_over_to: ProxyEndpoint | None, upstream_count: int) -> str:
+        if upstream is None:
+            return "direct connection (no upstream proxy involved); no failover applies"
+        if failed_over_to is not None:
+            return f"upstream {upstream.server} failed; failing over to {failed_over_to.server}"
+        if upstream_count <= 1:
+            return f"single upstream proxy {upstream.server} configured; no backup proxy, so no failover is possible"
+        return (
+            f"all {upstream_count} configured upstream proxies failed (last tried {upstream.server}); "
+            "no failover remaining"
+        )
 
     def _record_error(
         self,
@@ -753,6 +857,7 @@ class LocalProxyBridge:
         upstream: ProxyEndpoint | None,
         exc: Exception,
         failed_over_to: ProxyEndpoint | None = None,
+        upstream_count: int = 0,
     ) -> None:
         event: dict[str, Any] = {
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -762,12 +867,22 @@ class LocalProxyBridge:
             "status_code": exc.status if isinstance(exc, _ProxyHttpError) else None,
             "message": str(exc),
             "failed_over_to": failed_over_to.server if failed_over_to is not None else None,
+            "failover_to": failed_over_to.server if failed_over_to is not None else None,
+            "failover_configured": upstream_count > 1,
+            "single_upstream": upstream is not None and upstream_count == 1,
+            "note": self._failover_note(upstream, failed_over_to, upstream_count),
         }
         should_warn = False
         fail_note = f"; failing over to {_describe_upstream(failed_over_to)}" if failed_over_to is not None else ""
         log_line = f"{kind} {target} via {_describe_upstream(upstream)} failed: {exc}{fail_note}"
         with self._lock:
             self._last_error = event
+            self._last_error_at = event["timestamp"]
+            self._error_count += 1
+            if upstream is not None:
+                self._upstream_error_count += 1
+                self._consecutive_upstream_errors += 1
+                self._upstream_reachable = False
             self._recent_errors.append(event)
             if upstream is not None and not _is_proxy_debug_enabled() and not _is_silent_proxy_errors():
                 key = f"{upstream.server}|{exc}|{failed_over_to.server if failed_over_to else ''}"
@@ -793,9 +908,19 @@ class LocalProxyBridge:
         kind: str,
         target_host: str,
         target_port: int,
-    ) -> tuple[socket.socket, bytes]:
+    ) -> tuple[socket.socket, bytes, ProxyEndpoint | None]:
         if not candidates:
-            return self._open_tunnel(None, target_host, target_port)
+            try:
+                sock, extra = self._open_tunnel(None, target_host, target_port)
+            except Exception as exc:
+                self._record_error(
+                    kind=kind,
+                    target=_format_authority(target_host, target_port),
+                    upstream=None,
+                    exc=exc,
+                )
+                raise
+            return sock, extra, None
         with self._lock:
             start_idx = self._active_https_idx if is_https else self._active_http_idx
         last_exc: Exception | None = None
@@ -811,7 +936,8 @@ class LocalProxyBridge:
                         else:
                             self._active_http_idx = idx
                         self._failovers += 1
-                return result
+                self._mark_upstream_ok(ep)
+                return result[0], result[1], ep
             except Exception as exc:
                 last_exc = exc
                 has_next = (attempt + 1 < len(candidates)) and _is_retryable_proxy_error(exc)
@@ -822,6 +948,7 @@ class LocalProxyBridge:
                     upstream=ep,
                     exc=exc,
                     failed_over_to=next_ep,
+                    upstream_count=len(candidates),
                 )
                 if not has_next:
                     raise
@@ -903,7 +1030,7 @@ class LocalProxyBridge:
         raw_sock = self._connect_upstream_tcp(upstream.hostname, upstream.port)
         if upstream.protocol != "https":
             return raw_sock
-        ctx = _create_proxy_ssl_context()
+        ctx = _create_proxy_ssl_context(upstream.ca_pem)
         try:
             tls_sock = ctx.wrap_socket(raw_sock, server_hostname=upstream.hostname)
         except Exception:
@@ -1071,33 +1198,122 @@ class LocalProxyBridge:
             return self._open_socks4_tunnel(upstream, target_host, target_port)
         raise _ProxyHttpError(502, "Bad Gateway")
 
-    def _relay(self, client: socket.socket, upstream: socket.socket, client_head: bytes, upstream_extra: bytes) -> None:
+    def _relay(
+        self,
+        client: socket.socket,
+        upstream: socket.socket,
+        client_head: bytes,
+        upstream_extra: bytes,
+        on_upstream_failure: Callable[[Exception], None] | None = None,
+        confirm_upstream_dead: Callable[[], bool] | None = None,
+    ) -> None:
+        state = {
+            "client_bytes": len(client_head),
+            "upstream_bytes": len(upstream_extra),
+            "client_closed": False,
+            "reported": False,
+            "awaiting_response": len(client_head) > 0 and len(upstream_extra) == 0,
+        }
+
+        def report(message: str, force: bool = False) -> None:
+            if state["reported"] or (state["client_closed"] and not force) or on_upstream_failure is None:
+                return
+            state["reported"] = True
+            try:
+                on_upstream_failure(OSError(message))
+            except Exception:
+                pass
+
         if upstream_extra:
             client.sendall(upstream_extra)
         if client_head:
             upstream.sendall(client_head)
 
-        def pump(src: socket.socket, dst: socket.socket) -> None:
+        def confirm_dead() -> None:
+            try:
+                if confirm_upstream_dead():
+                    report(
+                        "upstream closed the tunnel and no longer accepts new connections (proxy died mid-session)",
+                        True,
+                    )
+            except Exception:
+                pass
+
+        def pump(src: socket.socket, dst: socket.socket, from_upstream: bool) -> None:
             try:
                 while True:
-                    data = src.recv(_COPY_BUF_SIZE)
-                    if not data:
+                    try:
+                        data = src.recv(_COPY_BUF_SIZE)
+                    except OSError as exc:
+                        if from_upstream:
+                            report(f"upstream connection reset mid-tunnel: {exc}")
+                        else:
+                            state["client_closed"] = True
                         break
-                    dst.sendall(data)
-            except OSError:
-                pass
+                    if not data:
+                        if from_upstream:
+                            if state["client_bytes"] > 0 and state["upstream_bytes"] == 0:
+                                report("upstream closed the tunnel before returning any data (premature EOF)")
+                            elif state["awaiting_response"]:
+                                report(
+                                    "upstream closed the tunnel while a client request was awaiting a response "
+                                    "(premature EOF)"
+                                )
+                            elif not state["client_closed"] and not state["reported"] and confirm_upstream_dead:
+                                threading.Thread(
+                                    target=confirm_dead, name="local-chromium-upstream-check", daemon=True
+                                ).start()
+                        else:
+                            state["client_closed"] = True
+                        break
+                    state["upstream_bytes" if from_upstream else "client_bytes"] += len(data)
+                    state["awaiting_response"] = not from_upstream
+                    try:
+                        dst.sendall(data)
+                    except OSError as exc:
+                        if not from_upstream:
+                            report(f"upstream connection broke while forwarding: {exc}")
+                        break
             finally:
                 try:
                     dst.shutdown(socket.SHUT_WR)
                 except OSError:
                     pass
 
-        t = threading.Thread(target=pump, args=(upstream, client), daemon=True)
+        t = threading.Thread(target=pump, args=(upstream, client, True), daemon=True)
         t.start()
         try:
-            pump(client, upstream)
+            pump(client, upstream, False)
         finally:
             t.join()
+
+    def _dead_checker(self, upstream: ProxyEndpoint | None) -> Callable[[], bool] | None:
+        if upstream is None:
+            return None
+        key = _endpoint_key(upstream)
+
+        def check() -> bool:
+            now = time.monotonic()
+            with self._lock:
+                if now - self._dead_check_at.get(key, 0.0) < _UPSTREAM_DEAD_CHECK_INTERVAL:
+                    return False
+                self._dead_check_at[key] = now
+            return not probe_proxy_endpoint(upstream, timeout=1.5)["ok"]
+
+        return check
+
+    def _tunnel_monitor(
+        self, kind: str, host: str, port: int, upstream: ProxyEndpoint | None, upstream_count: int
+    ) -> Callable[[Exception], None] | None:
+        if upstream is None:
+            return None
+        return lambda exc: self._record_error(
+            kind="TUNNEL" if kind == "CONNECT" else kind,
+            target=_format_authority(host, port),
+            upstream=upstream,
+            exc=exc,
+            upstream_count=upstream_count,
+        )
 
     def _send_error(self, client: socket.socket, status: int, reason: str) -> None:
         try:
@@ -1157,12 +1373,19 @@ class LocalProxyBridge:
                     target_host, target_port, self._plan.bypass_rules, env_semantics=self._plan.env_semantics
                 )
                 candidates = [] if bypass else self._https_list
-                upstream, extra = self._open_tunnel_with_failover(
+                upstream, extra, used_ep = self._open_tunnel_with_failover(
                     candidates, True, "CONNECT", target_host, target_port
                 )
                 client.settimeout(None)
                 client.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                self._relay(client, upstream, bytes(buf), extra)
+                self._relay(
+                    client,
+                    upstream,
+                    bytes(buf),
+                    extra,
+                    self._tunnel_monitor("CONNECT", target_host, target_port, used_ep, len(candidates)),
+                    self._dead_checker(used_ep),
+                )
                 return
 
             # Plain HTTP request (or ws:// upgrade)
@@ -1202,7 +1425,7 @@ class LocalProxyBridge:
             if not candidates:
                 upstream, extra = self._open_tunnel(None, target_host, target_port)
                 if is_https_target and not is_upgrade:
-                    ctx = _create_proxy_ssl_context()
+                    ctx = _create_proxy_ssl_context(self._ca_pem)
                     tls_upstream = ctx.wrap_socket(upstream, server_hostname=target_host)
                     with self._lock:
                         self._sockets.discard(upstream)
@@ -1248,6 +1471,7 @@ class LocalProxyBridge:
                         with self._lock:
                             self._active_http_idx = idx
                             self._failovers += 1
+                    self._mark_upstream_ok(ep)
                     break
                 except Exception as exc:
                     last_exc = exc
@@ -1259,6 +1483,7 @@ class LocalProxyBridge:
                         upstream=ep,
                         exc=exc,
                         failed_over_to=next_ep,
+                        upstream_count=len(candidates),
                     )
                     if not has_next:
                         raise
@@ -1283,11 +1508,18 @@ class LocalProxyBridge:
                 out_lines.append("Connection: close")
                 out_lines.append("Proxy-Connection: close")
                 upstream.sendall(("\r\n".join(out_lines) + "\r\n\r\n").encode("latin1"))
-                self._relay(client, upstream, bytes(buf), b"")
+                self._relay(
+                    client,
+                    upstream,
+                    bytes(buf),
+                    b"",
+                    self._tunnel_monitor("HTTP", target_host, target_port, chosen_ep, len(candidates)),
+                    self._dead_checker(chosen_ep),
+                )
                 return
 
             if is_https_target and not is_upgrade:
-                ctx = _create_proxy_ssl_context()
+                ctx = _create_proxy_ssl_context(self._ca_pem)
                 tls_upstream = ctx.wrap_socket(upstream, server_hostname=target_host)
                 with self._lock:
                     self._sockets.discard(upstream)
@@ -1311,7 +1543,14 @@ class LocalProxyBridge:
             if not is_upgrade:
                 out_lines.append("Connection: close")
             upstream.sendall(("\r\n".join(out_lines) + "\r\n\r\n").encode("latin1"))
-            self._relay(client, upstream, bytes(buf), extra)
+            self._relay(
+                client,
+                upstream,
+                bytes(buf),
+                extra,
+                self._tunnel_monitor("UPGRADE" if is_upgrade else "HTTP", target_host, target_port, chosen_ep, len(candidates)),
+                self._dead_checker(chosen_ep),
+            )
         except _ProxyHttpError as exc:
             _debug_proxy_log(f"proxy request failed: {exc}")
             self._send_error(client, exc.status, exc.reason)
@@ -1338,7 +1577,10 @@ def activate_proxy_plan(
     for_context: bool = False,
     health_check: Any = False,
     on_proxy_error: Callable[[dict[str, Any]], None] | None = None,
+    ca_trust: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None, LocalProxyBridge | None]:
+    ca_pem = ca_trust["pem"] if ca_trust else None
+    plan = _annotate_plan_ca(plan, ca_pem)
     if plan.mode == "none":
         return {}, None, None
     if plan.mode == "disabled":
@@ -1381,7 +1623,7 @@ def activate_proxy_plan(
             env_semantics=plan.env_semantics,
         )
 
-    bridge = LocalProxyBridge(effective_plan, on_proxy_error=on_proxy_error)
+    bridge = LocalProxyBridge(effective_plan, on_proxy_error=on_proxy_error, ca_pem=ca_pem)
     _debug_proxy_log(
         f"bridge listening on {bridge.url} "
         f"(http={_describe_upstream(effective_plan.http_upstream)}, "

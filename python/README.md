@@ -67,8 +67,14 @@ asyncio.run(main())
 - **代理健康检查与自动故障切换**：`proxy` 支持传入代理列表（如 `["http://primary:8080", "socks5h://backup:1080"]`）；启用 `proxy_health_check=True`（或 `{"timeout_ms": 5000}`）可在启动前检测代理可达性并在不可达时直接抛出 `ProxyUnreachableError`；支持 `on_proxy_error` 回调和 `browser.proxy_diagnostics()` / `context.proxy_diagnostics()`。也可单独调用 `check_proxy_health(...)`。
 - **区域配置对齐（`region`）与扩展 Playwright 选项**：支持 21 个标准 ISO 国家预设，并支持 `slow_mo`、`downloads_path`、`user_agent`、`geolocation`、`permissions`、`device_scale_factor`、`is_mobile`、`has_touch`、`record_har_path`、`extra_http_headers`。
 - **Linux Xvfb 有头模式（`xvfb`）**：在无桌面 Linux 上传入 `xvfb=True`（或 `{"width": 1280, "height": 720, "depth": 24}` / `"auto"`），自动管理独立 `Xvfb` 虚拟显示器并在关闭时清理。
-- **结构化观测诊断（`diagnose_page` / `diagnose_page_async`）**：返回结构化字典（`ok` / `interstitial` / `blocked` / `proxy_error` / `network_error` / `timeout`、HTTP 状态码、关键响应头、耗时、可选控制台错误/失败请求/失败截图与代理诊断），纯观测，不做绕过或交互。
+- **结构化观测诊断（`diagnose_page` / `diagnose_page_async`）**：返回结构化字典（`ok` / `interstitial` / `interstitial_timeout` / `blocked` / `proxy_error` / `tls_error` / `network_error` / `timeout`、`hint` / `attribution`、HTTP 状态码、关键响应头、耗时、`attempts` / `retried`、可选控制台错误/失败请求/失败截图与代理诊断），纯观测，不做绕过或交互。详见下方“诊断细节”。
 - **并发池与内存看门狗（`BrowserPool` / `AsyncBrowserPool`）**：支持 `max_concurrent` 并发上限、`max_memory_mb` 进程树 RSS 监控（Linux `/proc`）以及崩溃/退出孤儿进程回收。
+
+## 诊断细节：中途代理失效、TLS 拦截与重试
+
+- **代理中途失效**：本地桥记录每次上游失败（连接失败、握手失败、隧道中连接重置、上游提前 EOF、上游关闭隧道且代理已无法连接）。`context.proxy_diagnostics()` 提供 `error_count`、`last_error`、`recent_errors`、`consecutive_upstream_errors`、`upstream_reachable`、`success_count`；单代理时错误的 `failover_to` 为 `None`，`note` 注明没有备用代理。`context.proxy_probe(timeout=2.0)` 对所有上游做快速探活。`diagnose_page` / `diagnose_page_async` 自动读取 `page.context` 上的诊断，传输层断开（`ERR_CONNECTION_CLOSED`/`RESET`/`EMPTY_RESPONSE`/`ERR_TUNNEL_CONNECTION_FAILED`）时快速探测：代理已死则为 `proxy_error`，`indicators` 含 `proxy-mid-session-dead`（单代理另含 `single-proxy-no-fallback`）并给出 `hint`。
+- **TLS 拦截与 `ca_cert_path`**：所有 `ERR_CERT_*` 归类为 `tls_error`（`ERR_CERT_AUTHORITY_INVALID` 含 `tls-cert-authority-invalid` 与修复建议）。`launch*(ca_cert_path="/path/egress-ca.pem")` 会校验 PEM 为 X.509，按 RFC 7469 计算 SPKI SHA-256 指纹并在内部传给 Chromium 的 `--ignore-certificate-errors-spki-list`（仍不接受原始 `args`），同时让本地桥的 https 上游与 GeoIP 客户端信任该 PEM。只信任你提供的公钥，不等同于 `ignore_https_errors`。**限制**：Chromium 仅将指纹与服务器实际下发的证书链比对，服务器通常不下发根 CA，此时请把下发的叶子/中间证书一起放入 PEM。`load_ca_certificates(path)` 可单独校验并查看指纹。`check_proxy_health(proxy, *, timeout, target, ca_cert_path)` 的第一个参数是代理本身。
+- **等待窗口与重试**：`settle_ms` 默认 30000，页面仍在变化或有活动挑战脚本时自适应延长至 `max_settle_ms`（省略 `settle_ms` 时默认 45000）。仍是过渡页则为 `interstitial_timeout`（`interstitial_state="still_challenging_at_deadline"`），`settle_ms=0` 时为 `interstitial`（`unsettled_no_wait`）。`retries`（默认 0）仅在 `network_error` / `timeout` 时重试，结果含 `attempts`（≥1）、`retried`、`attempt_history`，`retry_delay_ms` 控制间隔。全程纯被动观察，不做点击、求解或绕过。
 
 ## 能力边界声明
 

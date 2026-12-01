@@ -5,13 +5,13 @@ from __future__ import annotations
 import http.client
 import json
 import re
-import ssl
 import threading
 import time
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 from ._runtime import resolve_region_settings
+from ._tls_trust import ssl_context_with_ca
 
 DEFAULT_GEOIP_ENDPOINTS = (
     "https://ipwho.is/",
@@ -162,7 +162,7 @@ def parse_geoip_payload(data: Any, source: str = "") -> dict[str, Any]:
     }
 
 
-def _fetch_json(url: str, *, bridge_url: str | None, timeout_s: float) -> Any:
+def _fetch_json(url: str, *, bridge_url: str | None, timeout_s: float, ca_trust: Any = None) -> Any:
     parsed = urlsplit(url)
     host = parsed.hostname
     if not host:
@@ -184,7 +184,7 @@ def _fetch_json(url: str, *, bridge_url: str | None, timeout_s: float) -> Any:
         b_host = bp.hostname or "127.0.0.1"
         b_port = bp.port or 80
         if is_https:
-            conn = http.client.HTTPSConnection(b_host, b_port, timeout=timeout_s, context=ssl.create_default_context())
+            conn = http.client.HTTPSConnection(b_host, b_port, timeout=timeout_s, context=ssl_context_with_ca(ca_trust))
             conn.set_tunnel(host, port)
             req_path = path
         else:
@@ -192,7 +192,7 @@ def _fetch_json(url: str, *, bridge_url: str | None, timeout_s: float) -> Any:
             req_path = url
     else:
         if is_https:
-            conn = http.client.HTTPSConnection(host, port, timeout=timeout_s, context=ssl.create_default_context())
+            conn = http.client.HTTPSConnection(host, port, timeout=timeout_s, context=ssl_context_with_ca(ca_trust))
         else:
             conn = http.client.HTTPConnection(host, port, timeout=timeout_s)
         req_path = path
@@ -213,6 +213,7 @@ def lookup_exit_geo(
     *,
     bridge: Any = None,
     cache_key: str = "direct",
+    ca_trust: Any = None,
 ) -> dict[str, Any] | None:
     if not geoip_config:
         return None
@@ -233,7 +234,7 @@ def lookup_exit_geo(
     last_error: Exception | None = None
     for ep in geoip_config["endpoints"]:
         try:
-            payload = _fetch_json(ep, bridge_url=bridge_url, timeout_s=timeout_s)
+            payload = _fetch_json(ep, bridge_url=bridge_url, timeout_s=timeout_s, ca_trust=ca_trust)
             parsed = parse_geoip_payload(payload, source=ep)
             if ttl_s > 0:
                 with _CACHE_LOCK:
