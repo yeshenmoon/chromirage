@@ -3,6 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
+import { loadCaCertificates } from "./tls-trust.js";
 
 const ALLOWED_PROXY_KEYS = ["server", "username", "password", "bypass"];
 const SUPPORTED_PROTOCOLS = new Set(["http:", "https:", "socks4:", "socks4a:", "socks5:", "socks5h:"]);
@@ -423,7 +424,13 @@ export function shouldBypassHost(hostname, port, rules, { envSemantics = false }
 let cachedCaKey;
 let cachedCaCerts;
 
-function getTlsCaOptions() {
+function getTlsCaOptions(extraCa) {
+  const base = getEnvTlsCaOptions();
+  if (!extraCa) return base;
+  return [...(base ?? tls.rootCertificates), extraCa];
+}
+
+function getEnvTlsCaOptions() {
   const paths = [
     process.env.SSL_CERT_FILE,
     process.env.REQUESTS_CA_BUNDLE,
@@ -637,7 +644,7 @@ function connectUpstreamSocket(upstream, trackSocket, timeoutMs = HANDSHAKE_TIME
     return connectTcp(upstream.hostname, upstream.port, trackSocket, timeoutMs);
   }
   return new Promise((resolve, reject) => {
-    const ca = getTlsCaOptions();
+    const ca = getTlsCaOptions(upstream.caPem);
     const socket = tls.connect({
       host: upstream.hostname,
       port: upstream.port,
@@ -1021,12 +1028,41 @@ function endpointKey(upstream) {
   return `${upstream.server}\0${upstream.username ?? ""}\0${upstream.password ?? ""}`;
 }
 
+function annotateCa(plan, caPem) {
+  if (!caPem || !plan || plan.mode !== "bridge") return plan;
+  const tag = list => (Array.isArray(list) ? list.map(item => (item ? { ...item, caPem } : item)) : list);
+  const tagOne = item => (item ? { ...item, caPem } : item);
+  return {
+    ...plan,
+    httpUpstream: tagOne(plan.httpUpstream),
+    httpsUpstream: tagOne(plan.httpsUpstream),
+    ...(plan.httpUpstreams ? { httpUpstreams: tag(plan.httpUpstreams) } : {}),
+    ...(plan.httpsUpstreams ? { httpsUpstreams: tag(plan.httpsUpstreams) } : {}),
+  };
+}
+
+/**
+ * Probe configured upstream proxies. Signature: `checkProxyHealth(proxy, { proxyBypass, timeoutMs, target, env, caCertPath })`.
+ * `proxy` is the proxy itself (string, `{ server, ... }`, or a list) -- NOT an options object.
+ */
 export async function checkProxyHealth(
   proxyOption,
-  { proxyBypass, timeoutMs = DEFAULT_HEALTH_CHECK_TIMEOUT_MS, target, env } = {}
+  { proxyBypass, timeoutMs = DEFAULT_HEALTH_CHECK_TIMEOUT_MS, target, env, caCertPath } = {}
 ) {
+  if (
+    proxyOption &&
+    typeof proxyOption === "object" &&
+    !Array.isArray(proxyOption) &&
+    ("proxy" in proxyOption || "timeoutMs" in proxyOption || "failOnUnreachable" in proxyOption)
+  ) {
+    throw new TypeError(
+      "checkProxyHealth(proxy, options): the first argument is the proxy itself, not an options object. " +
+        "Use checkProxyHealth(opts.proxy, { timeoutMs, target, caCertPath })."
+    );
+  }
   const validated = validateHealthCheckOption({ timeoutMs, target }, "checkProxyHealth");
-  const plan = resolveProxyPlan(proxyOption, proxyBypass, { env });
+  const caTrust = caCertPath === undefined ? null : loadCaCertificates(caCertPath, "caCertPath");
+  const plan = annotateCa(resolveProxyPlan(proxyOption, proxyBypass, { env }), caTrust?.pem);
   if (plan.mode !== "bridge") {
     return { mode: plan.mode, ok: true, healthy: [], results: [] };
   }
@@ -1078,13 +1114,55 @@ function buildForwardHeaders(rawHeaders, { stripProxyHeaders = false, proxyAuth 
   return headers;
 }
 
-function bridgeSockets(clientSocket, upstreamSocket, clientHead, upstreamExtra) {
+function bridgeSockets(clientSocket, upstreamSocket, clientHead, upstreamExtra, onUpstreamFailure, confirmUpstreamDead) {
+  let clientClosed = false;
+  let reported = false;
+  let clientBytes = clientHead ? clientHead.length : 0;
+  let upstreamBytes = upstreamExtra ? upstreamExtra.length : 0;
+  let awaitingResponse = clientBytes > 0 && upstreamBytes === 0;
+  const report = (err, force = false) => {
+    if (reported || (clientClosed && !force) || typeof onUpstreamFailure !== "function") return;
+    reported = true;
+    try {
+      onUpstreamFailure(err);
+    } catch {
+      // Diagnostics must never break tunnelling.
+    }
+  };
   const tearDown = () => {
     if (!clientSocket.destroyed) clientSocket.destroy();
     if (!upstreamSocket.destroyed) upstreamSocket.destroy();
   };
+  clientSocket.on("close", () => {
+    clientClosed = true;
+  });
+  clientSocket.on("data", chunk => {
+    clientBytes += chunk.length;
+    awaitingResponse = true;
+  });
+  upstreamSocket.on("data", chunk => {
+    upstreamBytes += chunk.length;
+    awaitingResponse = false;
+  });
   clientSocket.on("error", tearDown);
-  upstreamSocket.on("error", tearDown);
+  upstreamSocket.on("error", err => {
+    report(new Error(`upstream connection reset mid-tunnel: ${err?.code || err?.message || err}`));
+    tearDown();
+  });
+  upstreamSocket.on("close", () => {
+    if (clientBytes > 0 && upstreamBytes === 0) {
+      report(new Error("upstream closed the tunnel before returning any data (premature EOF)"));
+    } else if (awaitingResponse) {
+      report(new Error("upstream closed the tunnel while a client request was awaiting a response (premature EOF)"));
+    } else if (!clientClosed && !reported && typeof confirmUpstreamDead === "function") {
+      Promise.resolve()
+        .then(confirmUpstreamDead)
+        .then(dead => {
+          if (dead) report(new Error("upstream closed the tunnel and no longer accepts new connections (proxy died mid-session)"), true);
+        })
+        .catch(() => {});
+    }
+  });
   if (upstreamExtra && upstreamExtra.length > 0 && !clientSocket.destroyed) {
     clientSocket.write(upstreamExtra);
   }
@@ -1093,6 +1171,17 @@ function bridgeSockets(clientSocket, upstreamSocket, clientHead, upstreamExtra) 
   }
   clientSocket.pipe(upstreamSocket);
   upstreamSocket.pipe(clientSocket);
+}
+
+const UPSTREAM_DEAD_CHECK_INTERVAL_MS = 250;
+const lastUpstreamDeadCheck = new WeakMap();
+
+async function upstreamIsDead(upstream) {
+  const now = Date.now();
+  if (now - (lastUpstreamDeadCheck.get(upstream) || 0) < UPSTREAM_DEAD_CHECK_INTERVAL_MS) return false;
+  lastUpstreamDeadCheck.set(upstream, now);
+  const probe = await probeProxyEndpoint(upstream, { timeoutMs: 1500 });
+  return probe?.ok === false;
 }
 
 function isSilentProxyErrors() {
@@ -1114,6 +1203,7 @@ export async function startProxyBridge({
   bypassRules = [],
   envSemantics = false,
   onProxyError,
+  caPem,
 }) {
   const httpList = Array.isArray(httpUpstreams) ? [...httpUpstreams] : (httpUpstream ? [httpUpstream] : []);
   const httpsList = Array.isArray(httpsUpstreams) ? [...httpsUpstreams] : (httpsUpstream ? [httpsUpstream] : []);
@@ -1122,9 +1212,34 @@ export async function startProxyBridge({
   let failovers = 0;
   const recentErrors = [];
   let lastError = null;
+  let errorCount = 0;
+  let upstreamErrorCount = 0;
+  let successCount = 0;
+  let consecutiveUpstreamErrors = 0;
+  let lastSuccessAt = null;
+  let lastErrorAt = null;
+  let upstreamReachable = null;
+  let lastProbe = null;
   const warnTimestamps = new Map();
 
-  const recordProxyError = ({ kind, target, upstream, err, failedOverTo = null }) => {
+  const markUpstreamOk = upstream => {
+    if (!upstream) return;
+    successCount += 1;
+    consecutiveUpstreamErrors = 0;
+    upstreamReachable = true;
+    lastSuccessAt = new Date().toISOString();
+  };
+
+  const failoverNote = (upstream, failedOverTo, upstreamCount) => {
+    if (!upstream) return "direct connection (no upstream proxy involved); no failover applies";
+    if (failedOverTo) return `upstream ${upstream.server} failed; failing over to ${failedOverTo.server}`;
+    if (upstreamCount <= 1) {
+      return `single upstream proxy ${upstream.server} configured; no backup proxy, so no failover is possible`;
+    }
+    return `all ${upstreamCount} configured upstream proxies failed (last tried ${upstream.server}); no failover remaining`;
+  };
+
+  const recordProxyError = ({ kind, target, upstream, err, failedOverTo = null, upstreamCount = 0 }) => {
     const upstreamLabel = describeUpstream(upstream);
     const message = err?.message || String(err);
     const event = {
@@ -1135,8 +1250,19 @@ export async function startProxyBridge({
       statusCode: err?.proxyStatusCode || null,
       message,
       failedOverTo: failedOverTo ? failedOverTo.server : null,
+      failoverTo: failedOverTo ? failedOverTo.server : null,
+      failoverConfigured: upstreamCount > 1,
+      singleUpstream: Boolean(upstream) && upstreamCount === 1,
+      note: failoverNote(upstream, failedOverTo, upstreamCount),
     };
     lastError = event;
+    lastErrorAt = event.timestamp;
+    errorCount += 1;
+    if (upstream) {
+      upstreamErrorCount += 1;
+      consecutiveUpstreamErrors += 1;
+      upstreamReachable = false;
+    }
     recentErrors.push(event);
     if (recentErrors.length > MAX_RECENT_ERRORS) {
       recentErrors.shift();
@@ -1179,6 +1305,7 @@ export async function startProxyBridge({
           setActiveIdx(idx);
           failovers += 1;
         }
+        markUpstreamOk(candidate);
         return { ...result, upstream: candidate };
       } catch (err) {
         lastErr = err;
@@ -1190,6 +1317,7 @@ export async function startProxyBridge({
           upstream: candidate,
           err,
           failedOverTo: nextCandidate,
+          upstreamCount: list.length,
         });
         if (!hasNext) {
           throw err;
@@ -1221,7 +1349,7 @@ export async function startProxyBridge({
     }
     const bypass = shouldBypassHost(target.host, target.port, bypassRules, { envSemantics });
     try {
-      const { socket: upstreamSocket, extra } = bypass
+      const { socket: upstreamSocket, extra, upstream: usedUpstream } = bypass
         ? { ...(await openTunnel(null, target.host, target.port, trackSocket)), upstream: null }
         : await openTunnelWithFailover(
             httpsList,
@@ -1239,7 +1367,15 @@ export async function startProxyBridge({
         return;
       }
       clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      bridgeSockets(clientSocket, upstreamSocket, head, extra);
+      bridgeSockets(clientSocket, upstreamSocket, head, extra, usedUpstream
+        ? err => recordProxyError({
+            kind: "TUNNEL",
+            target: formatAuthority(target.host, target.port),
+            upstream: usedUpstream,
+            err,
+            upstreamCount: httpsList.length,
+          })
+        : undefined, usedUpstream ? () => upstreamIsDead(usedUpstream) : undefined);
     } catch (err) {
       if (bypass) {
         recordProxyError({
@@ -1247,6 +1383,7 @@ export async function startProxyBridge({
           target: formatAuthority(target.host, target.port),
           upstream: null,
           err,
+          upstreamCount: 0,
         });
       }
       if (!clientSocket.destroyed) {
@@ -1290,7 +1427,7 @@ export async function startProxyBridge({
       if (!candidate) {
         const headers = ensureHostHeader(buildForwardHeaders(req.rawHeaders, { stripProxyHeaders: true }));
         const requester = targetUrl.protocol === "https:" ? https : http;
-        const ca = targetUrl.protocol === "https:" ? getTlsCaOptions() : undefined;
+        const ca = targetUrl.protocol === "https:" ? getTlsCaOptions(caPem) : undefined;
         return requester.request({
           host: targetHost,
           port: targetPort,
@@ -1322,7 +1459,7 @@ export async function startProxyBridge({
       const isHttpsTarget = targetUrl.protocol === "https:";
       const requester = isHttpsTarget ? https : http;
       const tunnelAgent = isHttpsTarget ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false });
-      const ca = isHttpsTarget ? getTlsCaOptions() : undefined;
+      const ca = isHttpsTarget ? getTlsCaOptions(caPem) : undefined;
       tunnelAgent.createConnection = () =>
         isHttpsTarget
           ? tls.connect({
@@ -1356,6 +1493,7 @@ export async function startProxyBridge({
           try {
             upstreamReq = await connectPlainHttpCandidate(candidate);
             chosenCandidate = candidate;
+            markUpstreamOk(candidate);
             if (idx !== startIdx) {
               activeHttpIndex = idx;
               failovers += 1;
@@ -1371,6 +1509,7 @@ export async function startProxyBridge({
               upstream: candidate,
               err,
               failedOverTo: nextCandidate,
+              upstreamCount: candidates.length,
             });
             if (!hasNext) throw err;
           }
@@ -1379,6 +1518,18 @@ export async function startProxyBridge({
       }
 
       upstreamReq.on("response", upstreamRes => {
+        upstreamRes.on("error", err => {
+          if (chosenCandidate) {
+            recordProxyError({
+              kind: "HTTP",
+              target: targetUrl.host,
+              upstream: chosenCandidate,
+              err: new Error(`upstream response aborted: ${err?.code || err?.message || err}`),
+              upstreamCount: candidates.length,
+            });
+          }
+          if (!res.writableEnded) res.destroy();
+        });
         if (!res.headersSent) {
           res.writeHead(upstreamRes.statusCode || 502, upstreamRes.statusMessage, upstreamRes.rawHeaders);
         }
@@ -1386,7 +1537,13 @@ export async function startProxyBridge({
       });
       upstreamReq.on("error", err => {
         if (chosenCandidate) {
-          recordProxyError({ kind: "HTTP", target: targetUrl.host, upstream: chosenCandidate, err });
+          recordProxyError({
+            kind: "HTTP",
+            target: targetUrl.host,
+            upstream: chosenCandidate,
+            err,
+            upstreamCount: candidates.length,
+          });
         }
         if (!res.headersSent) {
           res.writeHead(502, { "Content-Length": "0" });
@@ -1434,7 +1591,7 @@ export async function startProxyBridge({
     const bypass = shouldBypassHost(targetHost, targetPort, bypassRules, { envSemantics });
 
     try {
-      const { socket: upstreamSocket, extra } = bypass
+      const { socket: upstreamSocket, extra, upstream: usedUpstream } = bypass
         ? { ...(await openTunnel(null, targetHost, targetPort, trackSocket)), upstream: null }
         : await openTunnelWithFailover(
             httpList,
@@ -1468,7 +1625,15 @@ export async function startProxyBridge({
       }
       rawReq += "\r\n";
       upstreamSocket.write(rawReq);
-      bridgeSockets(clientSocket, upstreamSocket, head, extra);
+      bridgeSockets(clientSocket, upstreamSocket, head, extra, usedUpstream
+        ? err => recordProxyError({
+            kind: "TUNNEL",
+            target: formatAuthority(targetHost, targetPort),
+            upstream: usedUpstream,
+            err,
+            upstreamCount: httpList.length,
+          })
+        : undefined, usedUpstream ? () => upstreamIsDead(usedUpstream) : undefined);
     } catch (err) {
       if (!clientSocket.destroyed) {
         const status = err?.proxyStatusCode || 502;
@@ -1501,9 +1666,47 @@ export async function startProxyBridge({
         httpUpstreams: httpList.map(item => item.server),
         httpsUpstreams: httpsList.map(item => item.server),
         failovers,
+        upstreamCount: new Set([...httpsList, ...httpList].map(endpointKey)).size,
+        failoverConfigured: Math.max(httpList.length, httpsList.length) > 1,
+        errorCount,
+        upstreamErrorCount,
+        successCount,
+        consecutiveUpstreamErrors,
+        upstreamReachable,
+        lastSuccessAt,
+        lastErrorAt,
+        lastProbe,
         lastError,
         recentErrors: [...recentErrors],
       };
+    },
+    async probeUpstreams({ timeoutMs = 2000 } = {}) {
+      const unique = [];
+      const seen = new Set();
+      for (const candidate of [...httpsList, ...httpList]) {
+        if (!candidate) continue;
+        const key = endpointKey(candidate);
+        if (!seen.has(key)) {
+          seen.add(key);
+          unique.push(candidate);
+        }
+      }
+      const results = await Promise.all(unique.map(candidate => probeProxyEndpoint(candidate, { timeoutMs })));
+      const reachable = results.filter(item => item.ok).map(item => item.server);
+      const probe = {
+        checkedAt: new Date().toISOString(),
+        timeoutMs,
+        upstreamCount: unique.length,
+        results,
+        reachable,
+        anyReachable: reachable.length > 0,
+        allUnreachable: unique.length > 0 && reachable.length === 0,
+      };
+      if (unique.length > 0) {
+        upstreamReachable = probe.anyReachable;
+        lastProbe = probe;
+      }
+      return probe;
     },
     close() {
       closing ??= new Promise(resolve => {
@@ -1564,7 +1767,9 @@ function reorderByHealth(candidates, healthMap) {
   return { healthy, ordered: [...healthy, ...unhealthy] };
 }
 
-export async function activateProxyPlan(plan, { forContext = false, healthCheck = false, onProxyError } = {}) {
+export async function activateProxyPlan(plan, { forContext = false, healthCheck = false, onProxyError, caTrust = null } = {}) {
+  const caPem = caTrust?.pem;
+  plan = annotateCa(plan, caPem);
   if (plan.mode === "none") {
     return { launchPatch: {}, contextProxy: undefined, bridge: null };
   }
@@ -1613,7 +1818,7 @@ export async function activateProxyPlan(plan, { forContext = false, healthCheck 
     };
   }
 
-  const bridge = await startProxyBridge({ ...effectivePlan, onProxyError });
+  const bridge = await startProxyBridge({ ...effectivePlan, onProxyError, caPem });
   debugProxyLog(
     `bridge listening on ${bridge.url} (http=${describeUpstream(effectivePlan.httpUpstream)}, https=${describeUpstream(effectivePlan.httpsUpstream)}, bypass=${effectivePlan.chromiumBypass || "<none>"})`
   );

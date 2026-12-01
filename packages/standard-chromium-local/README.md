@@ -96,6 +96,29 @@ console.log(resilient.proxyDiagnostics());
 
 当上游代理不可达且开启 `proxyHealthCheck: true` 时，启动前会直接抛出 `ProxyUnreachableError` 并明确列出失败代理与原因，不再等到页面导航时才出现模糊的 `net::ERR_CONNECTION_CLOSED`。桥接层的上游连接错误默认以限速摘要输出到 `stderr`（已脱敏，不含凭据；可设置 `LOCAL_CHROMIUM_SILENT_PROXY_ERRORS=1` 静默）。
 
+### 代理中途失效诊断
+
+本地桥会记录**每一次**上游失败：连接失败、握手失败、已建立隧道中的连接重置（`ECONNRESET`）、上游提前 EOF、以及“上游关闭隧道且代理已无法连接”。`proxyDiagnostics()` 返回 `errorCount`、`lastError`、`recentErrors`、`consecutiveUpstreamErrors`、`upstreamReachable`、`successCount`、`upstreamCount` / `failoverConfigured`；单个代理时每条错误的 `failoverTo` 为 `null` 且 `note` 明确写出“没有备用代理，无法故障切换”。`context.proxyProbe({ timeoutMs })` 可对全部上游做一次快速存活探测（默认 2000ms）。
+
+`diagnosePage(page, url)` 会自动读取 `page.context().proxyDiagnostics`（无需手动传入）。当导航因 `ERR_CONNECTION_CLOSED` / `ERR_CONNECTION_RESET` / `ERR_EMPTY_RESPONSE` / `ERR_TUNNEL_CONNECTION_FAILED` 等传输层断开失败时，会立即做一次 ~2000ms 的快速探测：代理已死则归类为 `proxy_error`，`indicators` 含 `proxy-mid-session-dead`（单代理时再加 `single-proxy-no-fallback`），并在 `hint` / `attribution` 中给出人类可读的原因；代理仍可达且本次导航无桥接错误时保持 `network_error`。
+
+### TLS 拦截与自定义 CA（`caCertPath`）
+
+沙箱出口代理若对 HTTPS 做 TLS 检查并重签证书，Chromium 会报 `net::ERR_CERT_AUTHORITY_INVALID`。`diagnosePage` 将所有 `ERR_CERT_*` 归类为 `tls_error`（`ERR_CERT_AUTHORITY_INVALID` 带 `tls-cert-authority-invalid`），并在 `hint` 中给出修复方式。传入出口 CA 的 PEM 即可：
+
+```js
+const context = await launchContext({ proxy: process.env.HTTPS_PROXY, caCertPath: "/etc/ssl/egress-ca.pem" });
+```
+
+`caCertPath` 会校验 PEM 为有效 X.509，按 RFC 7469 计算每张证书的 SPKI SHA-256 指纹，并在内部以 `--ignore-certificate-errors-spki-list` 传给 Chromium（不开放原始 `args`），同时让本地桥的 https 上游和 GeoIP 客户端信任该 PEM；它只信任你提供的公钥，不等同于 `ignoreHTTPSErrors`。**限制**：Chromium 只会把指纹与服务器实际下发的证书链中的证书比对；多数服务器/拦截代理不会下发根 CA，此时请把其下发的叶子或中间证书一并放入 PEM（`ca.pem` 与叶子证书拼接即可）。`loadCaCertificates(path)` 可单独校验 PEM 并查看指纹。
+
+### 页面诊断状态与重试
+
+- `settleMs` 默认 **30000**：遇到过渡页时被动观察其是否自行完成，并在页面仍在变化或存在活动挑战脚本时自适应延长，最多到 `maxSettleMs`（省略 `settleMs` 时默认 45000）。`diagnosePage` 绝不点击、求解或绕过。
+- 状态区分：`interstitial_timeout`（等待窗口结束时仍是过渡页，`interstitialState: "still_challenging_at_deadline"`）、`interstitial`（`settleMs: 0`，未等待，`interstitialState: "unsettled_no_wait"`）、`ok`（`interstitialState: "settled"`）。
+- `retries`（默认 `0`，`doctor.sh --network` 默认 `--retries 1`）：仅在 `network_error` / `timeout` 时重试，**从不**重试 `ok` / `blocked` / `interstitial*` / `tls_error` / `proxy_error`；结果带 `attempts`（≥1）、`retried`、`attemptHistory`，`retryDelayMs` 控制间隔。
+- `checkProxyHealth(proxy, { timeoutMs, target, caCertPath })` 的**第一个参数是代理本身**，返回 `{ mode, ok, healthy, results }`；把 `{ proxy, ... }` 对象传入会得到明确的 `TypeError`。
+
 ## 区域配置对齐、GeoIP、代理路由器、托管 Profile、Xvfb 与并发池
 
 - **出口感知 GeoIP 自动对齐（`geoip`）**：传入 `geoip: true`（或 `{ endpoint, endpoints, timeoutMs, cacheTtlMs, fallbackRegion, setGeolocation, strict }`）时，自动通过当前出口代理查询公网地理位置，按出口自动对齐 `locale`、`timezoneId`、`Accept-Language` 和 Playwright `geolocation` 坐标，内置按代理缓存与降级回退，可通过 `browser.exitGeo()` / `context.exitGeo()` 查看。
@@ -103,7 +126,7 @@ console.log(resilient.proxyDiagnostics());
 - **托管 Profile 管理器（`createProfileManager`）**：相比裸 `userDataDir`，提供命名隔离目录、JSON 元数据（区域/备注/标签/最近使用时间）、原子 PID 锁文件（并发防损坏，冲突抛出 `ProfileLockedError`）、死进程僵尸锁与 `SingletonLock` 自动清理、`clone()` 干净克隆与生命周期自动解锁。
 - **区域预设（`region`）与扩展标准 Playwright 选项**：支持 21 个标准 ISO 国家预设，并原生透传 `slowMo`、`downloadsPath`、`userAgent`、`geolocation`、`permissions`、`deviceScaleFactor`、`isMobile`、`hasTouch`、`recordHarPath`、`extraHTTPHeaders`。
 - **Linux Xvfb 有头模式（`xvfb`）**：在无桌面环境的 Linux 上传入 `xvfb: true`（或 `{ width: 1280, height: 720, depth: 24 }`、`xvfb: "auto"`），自动拉起隔离的 `Xvfb` 虚拟显示器并以有头模式（`headless: false`）启动 Chromium，关闭浏览器时自动回收虚拟显示器。
-- **结构化页面诊断（`diagnosePage` / `classifyPageObservation`）**：对目标 URL 进行纯观察式导航诊断，返回结构化 JSON（`ok` / `interstitial` / `blocked` / `proxy_error` / `network_error` / `timeout`、HTTP 状态码、关键响应头、耗时、可选 `captureConsole` / `captureFailedRequests` / `screenshotOnFailurePath` 与代理诊断快照）。遇到自动跳转/过渡页时仅在 `settleMs` 内被动观察是否自行完成，不执行任何点击或绕过。
+- **结构化页面诊断（`diagnosePage` / `classifyPageObservation`）**：对目标 URL 进行纯观察式导航诊断，返回结构化 JSON（`ok` / `interstitial` / `interstitial_timeout` / `blocked` / `proxy_error` / `tls_error` / `network_error` / `timeout`、`hint` / `attribution`、HTTP 状态码、关键响应头、耗时、`attempts` / `retried`、可选 `captureConsole` / `captureFailedRequests` / `screenshotOnFailurePath` 与代理诊断快照）。详见下方“页面诊断状态与重试”。
 - **资源看门狗与并发池（`createBrowserPool`）**：提供 `maxConcurrent` 并发队列上限、基于 `/proc` 进程树 RSS 的单浏览器内存看门狗（`maxMemoryMB`）以及崩溃/退出时的孤儿进程自动回收。
 
 ## 与 CloakBrowser 的能力对标

@@ -18,6 +18,7 @@
     "diagnostics.js",
     "pool.js",
     "geoip.js",
+    "tls-trust.js",
     "proxy-router.js",
     "profiles.js",
     "npm-shrinkwrap.json"

@@ -14,6 +14,7 @@ export {
   launch,
   launchContext,
   launchPersistentContext,
+  loadCaCertificates,
   lookupExitGeo,
   resolveRegionSettings,
   validateProfileName,

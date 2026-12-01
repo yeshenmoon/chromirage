@@ -18,6 +18,7 @@ import {
 import { classifyPageObservation, diagnosePage } from "./diagnostics.js";
 import { clearGeoipCache, lookupExitGeo, validateGeoipOption } from "./geoip.js";
 import { createProxyRouter } from "./proxy-router.js";
+import { chromiumTrustArgs, describeCaTrust, loadCaCertificates } from "./tls-trust.js";
 import {
   ProfileLockedError,
   createProfileManager as createProfileManagerBase,
@@ -51,6 +52,7 @@ export {
   diagnosePage,
   getProcessTreeRssMB,
   killProcessTree,
+  loadCaCertificates,
   lookupExitGeo,
   resolveRegionSettings,
   validateProfileName,
@@ -81,6 +83,7 @@ const launchKeys = [
   "proxyBypass",
   "proxyHealthCheck",
   "onProxyError",
+  "caCertPath",
   "xvfb",
 ];
 const contextKeys = [...launchKeys, "contextOptions"];
@@ -332,6 +335,23 @@ function validateProxyCallbacks(options) {
 function attachProxyDiagnostics(target, bridge) {
   if (!target || typeof target !== "object") return;
   target.proxyDiagnostics = () => (bridge ? bridge.getDiagnostics() : null);
+  target.proxyProbe = (probeOptions = {}) => (bridge ? bridge.probeUpstreams(probeOptions) : Promise.resolve(null));
+}
+
+function attachCaTrust(target, caTrust) {
+  if (!target || typeof target !== "object") return;
+  target.caTrust = () => describeCaTrust(caTrust);
+}
+
+function resolveCaTrust(options) {
+  if (options.caCertPath === undefined) return null;
+  return loadCaCertificates(options.caCertPath, "caCertPath");
+}
+
+function withTrustArgs(launchPatch, caTrust) {
+  const trustArgs = chromiumTrustArgs(caTrust);
+  if (!trustArgs.length) return launchPatch;
+  return { ...launchPatch, args: [...(launchPatch.args || []), ...trustArgs] };
 }
 
 export async function launch(options = {}) {
@@ -340,18 +360,21 @@ export async function launch(options = {}) {
   const defaults = contextOptions(options, []);
   const geoipConfig = validateGeoipOption(options.geoip);
   validateProxyCallbacks(options);
+  const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(options.proxy, options.proxyBypass);
-  const { launchPatch, bridge } = await activateProxyPlan(proxyPlan, {
+  const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
     healthCheck: options.proxyHealthCheck,
     onProxyError: options.onProxyError,
+    caTrust,
   });
+  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust);
 
   let xvfbSession = null;
   let exitGeo = null;
   let browser;
   try {
     if (geoipConfig) {
-      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan) });
+      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan), caTrust });
       applyGeoipDefaults(defaults, exitGeo, geoipConfig);
     }
     if (xvfbConfig) {
@@ -367,6 +390,7 @@ export async function launch(options = {}) {
 
   attachProxyDiagnostics(browser, bridge);
   attachExitGeo(browser, exitGeo);
+  attachCaTrust(browser, caTrust);
 
   const childBridges = new Set();
   const cleanupResources = async () => {
@@ -409,11 +433,21 @@ export async function launch(options = {}) {
       overrides.proxy !== undefined;
 
     if (!hasCustomProxy) {
+      let plain;
       if (!hasDefaults && overrides === undefined && rest.length === 0) {
-        return rawCreate();
+        plain = await rawCreate();
+      } else {
+        const nextOverrides = hasDefaults ? withDefaults(defaults, overrides) : overrides;
+        plain = await rawCreate(nextOverrides, ...rest);
       }
-      const nextOverrides = hasDefaults ? withDefaults(defaults, overrides) : overrides;
-      return rawCreate(nextOverrides, ...rest);
+      const plainContext = typeof plain?.context === "function" ? plain.context() : plain;
+      if (bridge && plainContext && typeof plainContext === "object") {
+        if (!plainContext.proxyDiagnostics) attachProxyDiagnostics(plainContext, bridge);
+        if (caTrust && !plainContext.caTrust) attachCaTrust(plainContext, caTrust);
+      } else if (caTrust && plainContext && typeof plainContext === "object" && !plainContext.caTrust) {
+        attachCaTrust(plainContext, caTrust);
+      }
+      return plain;
     }
 
     const ctxPlan = resolveProxyPlan(overrides.proxy, undefined, { allowEnv: false, label: "proxy" });
@@ -421,6 +455,7 @@ export async function launch(options = {}) {
       forContext: true,
       healthCheck: options.proxyHealthCheck,
       onProxyError: options.onProxyError,
+      caTrust,
     });
     if (ctxBridge) childBridges.add(ctxBridge);
     const merged = hasDefaults ? withDefaults(defaults, overrides) : { ...overrides };
@@ -435,6 +470,13 @@ export async function launch(options = {}) {
       if (ctxBridge) {
         attachBridgeClose(created, ctxBridge, childBridges);
         attachProxyDiagnostics(created, ctxBridge);
+        const createdContext = typeof created?.context === "function" ? created.context() : null;
+        if (createdContext && typeof createdContext === "object") attachProxyDiagnostics(createdContext, ctxBridge);
+      }
+      if (caTrust) {
+        attachCaTrust(created, caTrust);
+        const createdContext = typeof created?.context === "function" ? created.context() : null;
+        if (createdContext && typeof createdContext === "object") attachCaTrust(createdContext, caTrust);
       }
       return created;
     } catch (error) {
@@ -467,11 +509,14 @@ export async function launchContext(options = {}) {
     resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
   }
   const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
+  const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
-  const { launchPatch, bridge } = await activateProxyPlan(proxyPlan, {
+  const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
     healthCheck: options.proxyHealthCheck,
     onProxyError: options.onProxyError,
+    caTrust,
   });
+  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust);
 
   let xvfbSession = null;
   let exitGeo = null;
@@ -483,7 +528,7 @@ export async function launchContext(options = {}) {
     ]);
   try {
     if (geoipConfig) {
-      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan) });
+      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan), caTrust });
       applyGeoipDefaults(settings, exitGeo, geoipConfig);
     }
     if (xvfbConfig) {
@@ -504,6 +549,7 @@ export async function launchContext(options = {}) {
     const context = await browser.newContext(settings);
     attachProxyDiagnostics(context, bridge);
     attachExitGeo(context, exitGeo);
+    attachCaTrust(context, caTrust);
     const closeContext = context.close.bind(context);
     let closing;
     context.close = closeOptions => {
@@ -558,18 +604,21 @@ export async function launchPersistentContext(options) {
     resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
   }
   const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
+  const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
-  const { launchPatch, bridge } = await activateProxyPlan(proxyPlan, {
+  const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
     healthCheck: options.proxyHealthCheck,
     onProxyError: options.onProxyError,
+    caTrust,
   });
+  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust);
 
   let xvfbSession = null;
   let exitGeo = null;
   let context;
   try {
     if (geoipConfig) {
-      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan) });
+      exitGeo = await lookupExitGeo(geoipConfig, { bridge, cacheKey: proxyCacheKey(bridge, proxyPlan), caTrust });
       applyGeoipDefaults(settings, exitGeo, geoipConfig);
     }
     if (xvfbConfig) {
@@ -592,6 +641,7 @@ export async function launchPersistentContext(options) {
 
   attachProxyDiagnostics(context, bridge);
   attachExitGeo(context, exitGeo);
+  attachCaTrust(context, caTrust);
   attachResourceCleanup(context, [bridge, xvfbSession]);
   return context;
 }

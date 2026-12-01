@@ -2,6 +2,7 @@ import http from "node:http";
 import https from "node:https";
 import tls from "node:tls";
 import { resolveRegionSettings } from "./runtime.js";
+import { nodeCaList } from "./tls-trust.js";
 
 const DEFAULT_GEOIP_ENDPOINTS = [
   "https://ipwho.is/",
@@ -152,7 +153,7 @@ export function parseGeoipPayload(data, source = "") {
   };
 }
 
-function fetchJsonDirect(urlString, timeoutMs) {
+function fetchJsonDirect(urlString, timeoutMs, ca) {
   return new Promise((resolve, reject) => {
     const target = new URL(urlString);
     const transport = target.protocol === "https:" ? https : http;
@@ -162,6 +163,7 @@ function fetchJsonDirect(urlString, timeoutMs) {
         method: "GET",
         headers: { Accept: "application/json", "User-Agent": "local-chromium-geoip/1.1" },
         timeout: timeoutMs,
+        ...(target.protocol === "https:" && ca ? { ca } : {}),
       },
       res => {
         const chunks = [];
@@ -185,7 +187,7 @@ function fetchJsonDirect(urlString, timeoutMs) {
   });
 }
 
-function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs) {
+function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs, ca) {
   const target = new URL(urlString);
   const bridge = new URL(bridgeUrl);
   const bridgePort = Number(bridge.port);
@@ -257,7 +259,7 @@ function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs) {
         done(new Error(`GeoIP proxy CONNECT failed with HTTP ${res.statusCode}`));
         return;
       }
-      const tlsSocket = tls.connect({ socket, servername: target.hostname });
+      const tlsSocket = tls.connect({ socket, servername: target.hostname, ...(ca ? { ca } : {}) });
       const httpsReq = https.request(
         {
           hostname: target.hostname,
@@ -300,7 +302,8 @@ function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs) {
 /**
  * Resolve exit GeoIP settings through an optional active loopback proxy bridge (or direct).
  */
-export async function lookupExitGeo(geoipConfig, { bridge = null, cacheKey = "direct" } = {}) {
+export async function lookupExitGeo(geoipConfig, { bridge = null, cacheKey = "direct", caTrust = null } = {}) {
+  const ca = nodeCaList(caTrust);
   if (!geoipConfig) return null;
   const fullKey = `${cacheKey}|${geoipConfig.endpoints.join(",")}`;
   const now = Date.now();
@@ -315,8 +318,8 @@ export async function lookupExitGeo(geoipConfig, { bridge = null, cacheKey = "di
   for (const endpoint of geoipConfig.endpoints) {
     try {
       const payload = bridge?.url
-        ? await fetchJsonViaBridge(endpoint, bridge.url, geoipConfig.timeoutMs)
-        : await fetchJsonDirect(endpoint, geoipConfig.timeoutMs);
+        ? await fetchJsonViaBridge(endpoint, bridge.url, geoipConfig.timeoutMs, ca)
+        : await fetchJsonDirect(endpoint, geoipConfig.timeoutMs, ca);
       const parsed = parseGeoipPayload(payload, endpoint);
       if (geoipConfig.cacheTtlMs > 0) {
         geoipCache.set(fullKey, { value: parsed, expiresAt: now + geoipConfig.cacheTtlMs });

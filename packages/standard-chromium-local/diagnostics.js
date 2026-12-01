@@ -51,7 +51,23 @@ const TRANSPORT_DISCONNECT_PATTERNS = [
   /ERR_CONNECTION_RESET/i,
   /ERR_EMPTY_RESPONSE/i,
   /ERR_CONNECTION_ABORTED/i,
+  /ERR_TUNNEL_CONNECTION_FAILED/i,
 ];
+
+const TLS_CERT_ERROR_PATTERN = /\b(ERR_CERT_[A-Z0-9_]+)\b/;
+
+const ACTIVE_CHALLENGE_PATTERNS = [
+  /cdn-cgi\/challenge-platform/i,
+  /_cf_chl_opt/i,
+  /challenge-running/i,
+  /turnstile\/v0\/api\.js/i,
+  /checking if the site connection is secure/i,
+];
+
+export const DEFAULT_SETTLE_MS = 30_000;
+export const DEFAULT_MAX_SETTLE_MS = 45_000;
+export const DEFAULT_PROXY_PROBE_TIMEOUT_MS = 2_000;
+export const RETRYABLE_STATUSES = Object.freeze(["network_error", "timeout"]);
 
 const TIMEOUT_PATTERNS = [
   /Timeout \d+ms exceeded/i,
@@ -82,7 +98,100 @@ function summarizeHeaders(lowerHeaders) {
  * Pure classification helper for observed navigation state.
  * Strictly observational: reports what the browser received without performing any bypass or interaction.
  */
-export function classifyPageObservation({
+export function classifyPageObservation(input = {}) {
+  return { hint: null, attribution: null, ...classifyInner(input) };
+}
+
+function proxyUpstreamCount(proxyDiagnostics) {
+  if (!proxyDiagnostics) return 0;
+  if (Number.isFinite(proxyDiagnostics.upstreamCount)) return proxyDiagnostics.upstreamCount;
+  const lists = [proxyDiagnostics.httpsUpstreams, proxyDiagnostics.httpUpstreams].filter(Array.isArray);
+  return Math.max(0, ...lists.map(list => new Set(list).size));
+}
+
+function describeCaTrustForHint(caTrust) {
+  const count = caTrust?.certificateCount ?? caTrust?.certificates?.length ?? 0;
+  return `caCertPath ${caTrust?.path ? `"${caTrust.path}" ` : ""}(${count} certificate${count === 1 ? "" : "s"})`;
+}
+
+function classifyTlsError(code, caTrust) {
+  const indicators = ["tls-error"];
+  indicators.push(code === "ERR_CERT_AUTHORITY_INVALID" ? "tls-cert-authority-invalid" : `tls-${code.toLowerCase().replace(/_/g, "-")}`);
+  let hint;
+  if (code === "ERR_CERT_AUTHORITY_INVALID") {
+    if (caTrust) {
+      hint =
+        `Chromium rejected the certificate chain (${code}) even though ${describeCaTrustForHint(caTrust)} is configured. ` +
+        "Chromium only matches the pinned SPKI hashes against certificates actually served in the TLS chain, and servers or " +
+        "TLS-inspecting proxies normally do not send their root CA. Add the presented leaf or intermediate certificate to the PEM " +
+        "bundle, or use ignoreHTTPSErrors: true as a last resort.";
+    } else {
+      hint =
+        `The target, or a TLS-inspecting egress proxy, presented a certificate issued by a CA that Chromium does not trust (${code}). ` +
+        "If a sandbox egress proxy re-signs HTTPS traffic, pass its CA PEM via caCertPath (JS) / ca_cert_path (Python) / --ca-cert <pem> " +
+        "(network-doctor); that trusts only the supplied CA's public key. ignoreHTTPSErrors: true disables verification entirely and is not recommended.";
+    }
+  } else {
+    hint =
+      `Chromium rejected the server certificate (${code}). Check the system clock, the hostname, and whether a TLS-inspecting proxy ` +
+      "is re-signing traffic; ignoreHTTPSErrors: true skips verification but is not recommended.";
+  }
+  return { status: "tls_error", indicators, hint, attribution: "tls" };
+}
+
+function classifyTransportDisconnect(msg, proxyDiagnostics, proxyProbe, proxyErrorDuringNavigation) {
+  const indicators = [];
+  const upstreamCount = proxyUpstreamCount(proxyDiagnostics);
+  const single = upstreamCount <= 1;
+  const lifetimeFailure = Boolean(
+    proxyDiagnostics && (proxyDiagnostics.errorCount > 0 || proxyDiagnostics.lastError)
+  );
+  const freshFailure = proxyErrorDuringNavigation === undefined ? lifetimeFailure : Boolean(proxyErrorDuringNavigation);
+  const probeDead = proxyProbe?.allUnreachable === true;
+  const probeAlive = proxyProbe?.anyReachable === true;
+  const lastErr = proxyDiagnostics?.lastError || null;
+  const server = lastErr?.upstream && lastErr.upstream !== "direct"
+    ? lastErr.upstream
+    : (proxyDiagnostics?.activeHttpsUpstream || proxyDiagnostics?.activeHttpUpstream || "the upstream proxy");
+
+  if (probeDead || freshFailure) {
+    indicators.push("proxy-upstream-disconnect");
+    if (probeAlive) {
+      indicators.push("proxy-transient-failure");
+    } else {
+      indicators.push("proxy-mid-session-dead");
+    }
+    if (single) indicators.push("single-proxy-no-fallback");
+    const failoverText = single
+      ? "Only one proxy was configured, so there was no failover target; configure several proxies (proxy: [a, b]) to survive a proxy death."
+      : `Failover was configured across ${upstreamCount} proxies, but none of them accepted connections.`;
+    const state = probeDead
+      ? "a live probe confirms it is no longer reachable"
+      : (probeAlive
+        ? "it answers probes again, so the outage may have been transient"
+        : "the local bridge recorded upstream connect/reset errors during this navigation");
+    return {
+      status: "proxy_error",
+      indicators,
+      attribution: "proxy",
+      hint:
+        `Chromium reported ${msg.match(/ERR_[A-Z_]+/)?.[0] || "a transport disconnect"}: ${server} became unreachable mid-session ` +
+        `(${state}). ${failoverText}`,
+    };
+  }
+  if (probeAlive && proxyErrorDuringNavigation === false) {
+    indicators.push("navigation-error", "proxy-upstream-alive");
+    return {
+      status: "network_error",
+      indicators,
+      attribution: "target-or-network",
+      hint: "The upstream proxy still answers probes and recorded no errors during this navigation, so the target or the network path beyond the proxy closed the connection.",
+    };
+  }
+  return null;
+}
+
+function classifyInner({
   httpStatus = null,
   headers = {},
   title = "",
@@ -90,6 +199,9 @@ export function classifyPageObservation({
   finalUrl = "",
   errorMessage = null,
   proxyDiagnostics = null,
+  proxyProbe = null,
+  proxyErrorDuringNavigation = undefined,
+  caTrust = null,
 } = {}) {
   const lowerHeaders = normalizeHeaders(headers);
   const indicators = [];
@@ -98,15 +210,35 @@ export function classifyPageObservation({
     const msg = String(errorMessage);
     if (PROXY_ERROR_PATTERNS.some(re => re.test(msg))) {
       indicators.push("proxy-transport-error");
-      return { status: "proxy_error", indicators };
+      const upstreamCount = proxyUpstreamCount(proxyDiagnostics);
+      const single = upstreamCount <= 1;
+      if (proxyDiagnostics && single) indicators.push("single-proxy-no-fallback");
+      const probeDead = proxyProbe?.allUnreachable === true;
+      const everWorked = Number(proxyDiagnostics?.successCount) > 0;
+      let hint =
+        "Chromium could not establish a connection through the configured proxy. Verify the proxy is running, reachable, and accepts the supplied credentials.";
+      if (probeDead && everWorked) {
+        indicators.push("proxy-mid-session-dead");
+        hint =
+          `Chromium reported ${msg.match(/ERR_[A-Z_]+/)?.[0] || "a proxy error"}: the upstream proxy worked earlier in this session but is now unreachable (a live probe confirms it). ` +
+          (single
+            ? "Only one proxy was configured, so there was no failover target; configure several proxies (proxy: [a, b]) to survive a proxy death."
+            : `Failover was configured across ${upstreamCount} proxies, but none of them accepted connections.`);
+      } else if (probeDead) {
+        indicators.push("proxy-unreachable");
+      }
+      if (proxyDiagnostics?.lastError) {
+        hint += ` Last bridge error: ${proxyDiagnostics.lastError.message}${proxyDiagnostics.lastError.note ? ` (${proxyDiagnostics.lastError.note})` : ""}.`;
+      }
+      return { status: "proxy_error", indicators, attribution: "proxy", hint };
     }
-    const proxyHadFailure = Boolean(
-      proxyDiagnostics &&
-      (proxyDiagnostics.errorCount > 0 || proxyDiagnostics.lastError)
-    );
-    if (proxyHadFailure && TRANSPORT_DISCONNECT_PATTERNS.some(re => re.test(msg))) {
-      indicators.push("proxy-upstream-disconnect");
-      return { status: "proxy_error", indicators };
+    const tlsMatch = TLS_CERT_ERROR_PATTERN.exec(msg);
+    if (tlsMatch) {
+      return classifyTlsError(tlsMatch[1], caTrust);
+    }
+    if (proxyDiagnostics && TRANSPORT_DISCONNECT_PATTERNS.some(re => re.test(msg))) {
+      const verdict = classifyTransportDisconnect(msg, proxyDiagnostics, proxyProbe, proxyErrorDuringNavigation);
+      if (verdict) return verdict;
     }
     if (TIMEOUT_PATTERNS.some(re => re.test(msg))) {
       indicators.push("navigation-timeout");
@@ -211,43 +343,70 @@ async function readPageSnapshot(page) {
   return { title, htmlSnippet, finalUrl, cookiesPresent };
 }
 
-function getProxySnapshot(proxyDiagnostics) {
-  if (!proxyDiagnostics) return null;
-  if (typeof proxyDiagnostics === "function") {
+function readSource(source) {
+  if (!source) return null;
+  if (typeof source === "function") {
     try {
-      return proxyDiagnostics();
+      return source() ?? null;
     } catch {
       return null;
     }
   }
-  return proxyDiagnostics;
+  return source;
+}
+
+function getProxySnapshot(proxyDiagnostics) {
+  return readSource(proxyDiagnostics);
+}
+
+function contextOf(page) {
+  try {
+    return typeof page.context === "function" ? page.context() : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Navigate to `url` on an existing Playwright `page` and return a structured diagnostic record.
- * If an automatic interstitial is observed, optionally waits passively up to `settleMs` to observe
- * whether the page transitions on its own (without clicking or attempting any evasion).
+ * Resolve where proxy diagnostics / probes / CA trust info come from: explicit options win
+ * (`false` disables), otherwise the helpers that `launch*` attach to the page's context or browser.
  */
-export async function diagnosePage(page, url, options = {}) {
-  if (!page || typeof page.goto !== "function") {
-    throw new TypeError("diagnosePage requires a Playwright Page instance");
+function resolveBridgeHandle(page, optionValue, attachedName) {
+  if (optionValue === false) return null;
+  if (optionValue !== undefined && optionValue !== null) return optionValue;
+  for (const holder of [page, contextOf(page)]) {
+    if (holder && typeof holder[attachedName] === "function") {
+      return holder[attachedName].bind(holder);
+    }
   }
-  if (typeof url !== "string" || !url.trim()) {
-    throw new TypeError("diagnosePage requires a non-empty URL string");
-  }
+  return null;
+}
 
-  const timeoutMs = options.timeoutMs ?? 30000;
-  const settleMs = options.settleMs ?? 8000;
-  const pollIntervalMs = options.pollIntervalMs ?? 500;
-  const waitUntil = options.waitUntil ?? "domcontentloaded";
-  const captureConsole = Boolean(options.captureConsole);
-  const captureFailedRequests = Boolean(options.captureFailedRequests);
-  const screenshotOnFailurePath = options.screenshotOnFailurePath || null;
+function normalizeNonNegative(value, fallback, label) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new TypeError(`${label} must be a finite, non-negative number`);
+  }
+  return value;
+}
+
+function hasActiveChallengeMarkers(snap) {
+  return ACTIVE_CHALLENGE_PATTERNS.some(re => re.test(snap.htmlSnippet || ""));
+}
+
+function snapshotSignature(snap) {
+  return `${snap.finalUrl}|${snap.title}|${(snap.htmlSnippet || "").length}`;
+}
+
+async function diagnoseOnce(page, url, options, settings) {
+  const { timeoutMs, settleMs, maxSettleMs, pollIntervalMs, waitUntil } = settings;
   const startedAt = Date.now();
-
   const consoleErrors = [];
   const failedRequests = [];
   const canListen = typeof page.on === "function" && typeof page.off === "function";
+  const captureConsole = Boolean(options.captureConsole);
+  const captureFailedRequests = Boolean(options.captureFailedRequests);
+  const screenshotOnFailurePath = options.screenshotOnFailurePath || null;
 
   const onConsole = msg => {
     if (consoleErrors.length >= 50) return;
@@ -301,6 +460,13 @@ export async function diagnosePage(page, url, options = {}) {
     }
   }
 
+  const proxySource = resolveBridgeHandle(page, options.proxyDiagnostics, "proxyDiagnostics");
+  const probeSource = resolveBridgeHandle(page, options.proxyProbe, "proxyProbe");
+  const caTrustSource = resolveBridgeHandle(page, options.caTrust, "caTrust");
+  const caTrust = readSource(caTrustSource);
+  const before = getProxySnapshot(proxySource);
+  const errorCountBefore = Number.isFinite(before?.errorCount) ? before.errorCount : null;
+
   try {
     let response = null;
     let errorMessage = null;
@@ -322,12 +488,41 @@ export async function diagnosePage(page, url, options = {}) {
     }
 
     if (errorMessage) {
-      const proxySnap = getProxySnapshot(options.proxyDiagnostics);
+      const proxySnap = getProxySnapshot(proxySource);
+      let proxyErrorDuringNavigation;
+      if (proxySnap) {
+        if (errorCountBefore !== null && Number.isFinite(proxySnap.errorCount)) {
+          proxyErrorDuringNavigation = proxySnap.errorCount > errorCountBefore;
+        } else if (proxySnap.lastError?.timestamp) {
+          proxyErrorDuringNavigation = Date.parse(proxySnap.lastError.timestamp) >= startedAt - 5;
+        }
+      }
+
+      let proxyProbe = null;
+      const isDisconnect = TRANSPORT_DISCONNECT_PATTERNS.some(re => re.test(errorMessage));
+      if (
+        isDisconnect &&
+        proxySnap &&
+        proxyUpstreamCount(proxySnap) > 0 &&
+        options.probeProxyOnDisconnect !== false &&
+        typeof probeSource === "function"
+      ) {
+        try {
+          proxyProbe = await probeSource({ timeoutMs: settings.proxyProbeTimeoutMs });
+        } catch {
+          proxyProbe = null;
+        }
+      }
+      const refreshedProxySnap = proxyProbe ? (getProxySnapshot(proxySource) ?? proxySnap) : proxySnap;
+
       const classification = classifyPageObservation({
         httpStatus,
         headers: lowerHeaders,
         errorMessage,
-        proxyDiagnostics: proxySnap,
+        proxyDiagnostics: refreshedProxySnap,
+        proxyProbe,
+        proxyErrorDuringNavigation,
+        caTrust,
       });
       const screenshotPath = await maybeSaveFailureScreenshot(classification.status);
       return {
@@ -339,19 +534,25 @@ export async function diagnosePage(page, url, options = {}) {
         elapsedMs: Date.now() - startedAt,
         settledAfterMs: 0,
         clearedInterstitial: false,
+        interstitialState: null,
+        settleBudgetMs: 0,
+        settleExtended: false,
         indicators: classification.indicators,
+        hint: classification.hint,
+        attribution: classification.attribution,
         cookiesPresent: [],
         headers: summarizeHeaders(lowerHeaders),
         consoleErrors,
         failedRequests,
         screenshotPath,
         error: errorMessage,
-        proxyDiagnostics: proxySnap,
+        proxyDiagnostics: refreshedProxySnap,
+        proxyProbe,
       };
     }
 
     let snap = await readPageSnapshot(page);
-    let proxySnap = getProxySnapshot(options.proxyDiagnostics);
+    let proxySnap = getProxySnapshot(proxySource);
     let classification = classifyPageObservation({
       httpStatus,
       headers: lowerHeaders,
@@ -363,32 +564,80 @@ export async function diagnosePage(page, url, options = {}) {
 
     let settledAfterMs = 0;
     let clearedInterstitial = false;
+    let interstitialState = null;
+    let settleBudgetMs = 0;
+    let settleExtended = false;
 
-    if (classification.status === "interstitial" && settleMs > 0) {
-      const settleStart = Date.now();
-      const deadline = settleStart + settleMs;
-      while (Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, Math.min(pollIntervalMs, Math.max(50, deadline - Date.now()))));
-        snap = await readPageSnapshot(page);
-        proxySnap = getProxySnapshot(options.proxyDiagnostics);
-        // Once page navigates past the initial interstitial response, re-evaluate using the live DOM.
-        const recheck = classifyPageObservation({
-          httpStatus: snap.finalUrl !== url ? 200 : null,
-          headers: {},
-          title: snap.title,
-          htmlSnippet: snap.htmlSnippet,
-          finalUrl: snap.finalUrl,
-          proxyDiagnostics: proxySnap,
-        });
-        if (recheck.status !== "interstitial") {
-          classification = recheck;
-          settledAfterMs = Date.now() - settleStart;
-          clearedInterstitial = recheck.status === "ok";
-          break;
+    if (classification.status === "interstitial") {
+      if (settleMs <= 0) {
+        interstitialState = "unsettled_no_wait";
+      } else {
+        const settleStart = Date.now();
+        let deadline = settleStart + settleMs;
+        const hardCap = settleStart + Math.max(maxSettleMs, settleMs);
+        const extendWindowMs = Math.max(pollIntervalMs * 4, 3000);
+        const extendStepMs = Math.max(pollIntervalMs * 4, 5000);
+        let lastSignature = snapshotSignature(snap);
+        let lastChangeAt = settleStart;
+        let cleared = false;
+
+        for (;;) {
+          if (Date.now() >= deadline) {
+            const canExtend = deadline < hardCap && classification.status === "interstitial" &&
+              (hasActiveChallengeMarkers(snap) || Date.now() - lastChangeAt <= extendWindowMs);
+            if (!canExtend) break;
+            deadline = Math.min(deadline + extendStepMs, hardCap);
+            settleExtended = true;
+            continue;
+          }
+          await new Promise(resolve => setTimeout(resolve, Math.min(pollIntervalMs, Math.max(50, deadline - Date.now()))));
+          snap = await readPageSnapshot(page);
+          proxySnap = getProxySnapshot(proxySource);
+          const signature = snapshotSignature(snap);
+          if (signature !== lastSignature) {
+            lastSignature = signature;
+            lastChangeAt = Date.now();
+          }
+          // Once page navigates past the initial interstitial response, re-evaluate using the live DOM.
+          const recheck = classifyPageObservation({
+            httpStatus: snap.finalUrl !== url ? 200 : null,
+            headers: {},
+            title: snap.title,
+            htmlSnippet: snap.htmlSnippet,
+            finalUrl: snap.finalUrl,
+            proxyDiagnostics: proxySnap,
+          });
+          if (recheck.status !== "interstitial") {
+            classification = recheck;
+            clearedInterstitial = recheck.status === "ok";
+            cleared = true;
+            break;
+          }
+        }
+        settledAfterMs = Date.now() - settleStart;
+        settleBudgetMs = deadline - settleStart;
+        if (cleared) {
+          interstitialState = "settled";
+        } else {
+          interstitialState = "still_challenging_at_deadline";
+          classification = {
+            ...classification,
+            status: "interstitial_timeout",
+            indicators: [...classification.indicators, "interstitial-timeout"],
+            hint:
+              `The page was still showing an active interstitial after the passive ${settleBudgetMs}ms settle budget` +
+              `${settleExtended ? " (adaptively extended)" : ""}. local-chromium only observes and never interacts with challenges; ` +
+              "raise settleMs/maxSettleMs (CLI: --settle/--max-settle) if the site is known to auto-resolve more slowly.",
+            attribution: "target",
+          };
         }
       }
-      if (classification.status === "interstitial") {
-        settledAfterMs = Date.now() - settleStart;
+      if (interstitialState === "unsettled_no_wait") {
+        classification = {
+          ...classification,
+          hint: "An interstitial was observed and settleMs is 0, so no passive wait was performed; the page may still resolve on its own.",
+          attribution: "target",
+        };
       }
     }
 
@@ -402,7 +651,12 @@ export async function diagnosePage(page, url, options = {}) {
       elapsedMs: Date.now() - startedAt,
       settledAfterMs,
       clearedInterstitial,
+      interstitialState,
+      settleBudgetMs,
+      settleExtended,
       indicators: classification.indicators,
+      hint: classification.hint ?? null,
+      attribution: classification.attribution ?? null,
       cookiesPresent: snap.cookiesPresent,
       headers: summarizeHeaders(lowerHeaders),
       consoleErrors,
@@ -410,6 +664,7 @@ export async function diagnosePage(page, url, options = {}) {
       screenshotPath,
       error: null,
       proxyDiagnostics: proxySnap,
+      proxyProbe: null,
     };
   } finally {
     if (canListen && captureConsole) {
@@ -420,4 +675,60 @@ export async function diagnosePage(page, url, options = {}) {
       page.off("requestfailed", onRequestFailed);
     }
   }
+}
+
+/**
+ * Navigate to `url` on an existing Playwright `page` and return a structured diagnostic record.
+ *
+ * Strictly observational. If an automatic interstitial is observed, waits passively (never clicks or
+ * evades) for up to `settleMs` (default 30000); when a challenge script is still active or the page is
+ * still changing at the deadline, the wait extends adaptively up to `maxSettleMs` (default 45000 when
+ * `settleMs` is not given, otherwise `settleMs`). A page still challenging after a wait is reported as
+ * `interstitial_timeout`; `interstitial` means no wait was performed (`settleMs: 0`).
+ *
+ * `retries` (default 0) re-runs the navigation after `retryDelayMs` (default 1000) only when the attempt
+ * classified as `network_error` or `timeout`.
+ */
+export async function diagnosePage(page, url, options = {}) {
+  if (!page || typeof page.goto !== "function") {
+    throw new TypeError("diagnosePage requires a Playwright Page instance");
+  }
+  if (typeof url !== "string" || !url.trim()) {
+    throw new TypeError("diagnosePage requires a non-empty URL string");
+  }
+
+  const settleMs = normalizeNonNegative(options.settleMs, DEFAULT_SETTLE_MS, "settleMs");
+  const maxSettleMs = normalizeNonNegative(
+    options.maxSettleMs,
+    options.settleMs === undefined ? DEFAULT_MAX_SETTLE_MS : settleMs,
+    "maxSettleMs"
+  );
+  const retries = normalizeNonNegative(options.retries, 0, "retries");
+  if (!Number.isInteger(retries)) throw new TypeError("retries must be a non-negative integer");
+  const settings = {
+    timeoutMs: options.timeoutMs ?? 30000,
+    settleMs,
+    maxSettleMs: Math.max(maxSettleMs, settleMs),
+    pollIntervalMs: options.pollIntervalMs ?? 500,
+    waitUntil: options.waitUntil ?? "domcontentloaded",
+    proxyProbeTimeoutMs: options.proxyProbeTimeoutMs ?? DEFAULT_PROXY_PROBE_TIMEOUT_MS,
+  };
+  const retryDelayMs = normalizeNonNegative(options.retryDelayMs, 1000, "retryDelayMs");
+
+  const startedAt = Date.now();
+  const history = [];
+  let result;
+  for (let attempt = 1; attempt <= retries + 1; attempt++) {
+    result = await diagnoseOnce(page, url, options, settings);
+    history.push({ attempt, status: result.status, error: result.error });
+    if (attempt > retries || !RETRYABLE_STATUSES.includes(result.status)) break;
+    if (retryDelayMs > 0) await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+  }
+  return {
+    ...result,
+    elapsedMs: Date.now() - startedAt,
+    attempts: history.length,
+    retried: history.length > 1,
+    attemptHistory: history,
+  };
 }
