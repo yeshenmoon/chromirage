@@ -803,7 +803,7 @@ export interface ConsistencyReport {
 /** Reads every fingerprint surface from a page (read-only). */
 export function collectPageSnapshot(
   page: Page,
-  options?: { timezone?: string; probeFonts?: string[] }
+  options?: { timezone?: string; probeFonts?: string[]; capture?: boolean }
 ): Promise<Record<string, unknown>>;
 
 /**

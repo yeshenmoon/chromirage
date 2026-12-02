@@ -526,7 +526,7 @@ function preparePageIdentity({ settings, stealthOption, fingerprintOption, userD
   if (stealthScript) scripts.push(stealthScript);
   const fingerprintScript = buildFingerprintScript(fingerprint ? fingerprint.fingerprint : null);
   if (fingerprintScript) scripts.push(fingerprintScript);
-  return { scripts, stealth: stealthOption, fingerprint };
+  return { scripts, stealth: stealthOption, fingerprint, webrtcPolicy: null };
 }
 
 async function installInitScripts(context, prepared) {
@@ -547,11 +547,22 @@ function attachPageIdentity(target, prepared) {
       enabled: true,
       settings: { ...prepared.stealth.settings },
       plugins: [...prepared.stealth.plugins],
+      webrtcPolicy: prepared.webrtcPolicy ?? null,
     });
   }
   if (prepared.fingerprint) {
     target.fingerprintInfo = () => summarizeFingerprint(prepared.fingerprint.fingerprint);
   }
+}
+
+/**
+ * Under a proxy the page-level candidate filter alone is not enough: also switch on Chromium's own
+ * "no non-proxied UDP" policy so ICE never leaves around the tunnel. An explicit option always wins.
+ */
+function autoWebrtcPolicy(explicitPolicy, stealthOption, proxyActive) {
+  if (explicitPolicy) return explicitPolicy;
+  const stealthWebrtc = stealthOption && stealthOption.settings.webrtc !== false;
+  return proxyActive && stealthWebrtc ? "disable_non_proxied_udp" : null;
 }
 
 function withTrustArgs(launchPatch, caTrust, webrtcPolicy = null) {
@@ -566,7 +577,7 @@ export async function launch(options = {}) {
   const defaults = contextOptions(options, []);
   const geoipConfig = validateGeoipOption(options.geoip);
   validateProxyCallbacks(options);
-  const webrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
+  const explicitWebrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
   const caTrust = resolveCaTrust(options);
   const stealthOption = resolveStealthOption(options.stealth);
   const fingerprintOption = resolveFingerprintOption(options.fingerprint);
@@ -576,6 +587,7 @@ export async function launch(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
+  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge));
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
@@ -594,6 +606,7 @@ export async function launch(options = {}) {
       userDataDir: null,
       headless: xvfbConfig ? false : launchOpts.headless !== false,
     });
+    prepared.webrtcPolicy = webrtcPolicy;
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
@@ -731,7 +744,7 @@ export async function launchContext(options = {}) {
     resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
   }
   const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
-  const webrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
+  const explicitWebrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
   const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
   const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
@@ -739,6 +752,7 @@ export async function launchContext(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
+  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge));
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
@@ -762,6 +776,7 @@ export async function launchContext(options = {}) {
       userDataDir: null,
       headless: xvfbConfig ? false : launchOpts.headless !== false,
     });
+    prepared.webrtcPolicy = webrtcPolicy;
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
@@ -839,7 +854,7 @@ export async function launchPersistentContext(options) {
     resolveProxyPlan(nestedProxy, undefined, { allowEnv: false, label: "contextOptions.proxy" });
   }
   const effectiveProxy = options.proxy !== undefined ? options.proxy : nestedProxy;
-  const webrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
+  const explicitWebrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
   const caTrust = resolveCaTrust(options);
   const proxyPlan = resolveProxyPlan(effectiveProxy, options.proxyBypass);
   const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
@@ -847,6 +862,7 @@ export async function launchPersistentContext(options) {
     onProxyError: options.onProxyError,
     caTrust,
   });
+  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge));
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
@@ -865,6 +881,7 @@ export async function launchPersistentContext(options) {
       userDataDir: options.userDataDir,
       headless: xvfbConfig ? false : launchOpts.headless !== false,
     });
+    prepared.webrtcPolicy = webrtcPolicy;
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }

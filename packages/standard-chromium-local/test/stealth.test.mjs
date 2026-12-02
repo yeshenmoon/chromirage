@@ -24,6 +24,13 @@ afterEach(() => mock.restoreAll());
 function startPage() {
   return new Promise(resolve => {
     const server = http.createServer((req, res) => {
+      if (req.url.endsWith(".mjs")) {
+        res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+        res.end(
+          "self.onmessage=function(){self.postMessage({webdriver:navigator.webdriver,cores:navigator.hardwareConcurrency,memory:navigator.deviceMemory,platform:navigator.platform,languages:Array.from(navigator.languages||[]),href:String(self.location.href)});};"
+        );
+        return;
+      }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end("<!doctype html><html><head><title>stealth</title></head><body>ok</body></html>");
     });
@@ -60,6 +67,26 @@ describe("stealth option validation", () => {
     assert.equal(notificationPermissionFrom(["geolocation"]), "default");
     assert.equal(notificationPermissionFrom(["notifications"]), "granted");
     assert.equal(notificationPermissionFrom(["notifications:denied"]), "denied");
+  });
+
+  it("switches WebRTC's native policy on automatically under a proxy, and lets an explicit option win", async () => {
+    const captured = [];
+    mock.method(chromium, "launch", async options => {
+      captured.push(JSON.parse(JSON.stringify(options)));
+      return { on() {}, newContext: async opts => ({ opts, close: async () => {}, on() {} }), close: async () => {} };
+    });
+    const run = async options => (await launch(options)).close();
+    await run({ proxy: "http://127.0.0.1:1", proxyHealthCheck: false, stealth: true });
+    await run({ proxy: "http://127.0.0.1:1", proxyHealthCheck: false, stealth: { webrtc: false } });
+    await run({ proxy: "http://127.0.0.1:1", proxyHealthCheck: false });
+    await run({ proxy: "http://127.0.0.1:1", proxyHealthCheck: false, stealth: true, webrtcLeakPrevention: "default_public_interface_only" });
+
+    const switchOf = index => (captured[index] && captured[index].args ? captured[index].args : []).filter(arg => arg.startsWith("--webrtc-ip-handling-policy="));
+    assert.equal(captured.length, 4, JSON.stringify(captured));
+    assert.deepEqual(switchOf(0), ["--webrtc-ip-handling-policy=disable_non_proxied_udp"]);
+    assert.deepEqual(switchOf(1), [], "stealth.webrtc:false keeps the native policy off as well");
+    assert.deepEqual(switchOf(2), [], "without stealth no Chromium switch is added");
+    assert.deepEqual(switchOf(3), ["--webrtc-ip-handling-policy=default_public_interface_only"], "explicit option wins");
   });
 
   it("compiles one self-contained init script that installs today's flags", () => {
@@ -243,20 +270,25 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
 
   it("fills the headless-only gaps and carries the same identity into Workers", async () => {
     const page = await startPage();
-    const ctx = await launchContext({ proxy: null, headless: true, stealth: true, fingerprint: "worker-seed", locale: "de-DE", region: "DE" });
+    const ctx = await launchContext({
+      proxy: null,
+      headless: true,
+      stealth: true,
+      fingerprint: "worker-seed",
+      locale: "de-DE",
+      region: "DE",
+      permissions: ["camera", "microphone"],
+    });
     try {
       const target = await ctx.newPage();
       await target.goto(page.url, { waitUntil: "domcontentloaded" });
       const info = ctx.fingerprintInfo();
       const out = await target.evaluate(async () => {
-        const workerProbe = async () => {
-          const source =
-            "self.onmessage=function(){self.postMessage({webdriver:navigator.webdriver,cores:navigator.hardwareConcurrency,memory:navigator.deviceMemory,platform:navigator.platform,languages:Array.from(navigator.languages||[]),href:String(self.location.href)});};";
-          const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-          const worker = new Worker(url);
+        const workerProbe = async type => {
+          const worker = new Worker("/worker.mjs", type ? { type } : undefined);
           worker.postMessage(0);
           const data = await new Promise(resolve => {
-            const timer = setTimeout(() => resolve({ timeout: true }), 2000);
+            const timer = setTimeout(() => resolve({ timeout: true }), 3000);
             worker.onmessage = event => {
               clearTimeout(timer);
               resolve(event.data);
@@ -268,6 +300,14 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
           });
           worker.terminate();
           return data;
+        };
+        const capture = async () => {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+            return { tracks: stream.getTracks().map(track => track.kind), active: stream.active };
+          } catch (error) {
+            return { error: String(error.name || error) };
+          }
         };
         const devices = await navigator.mediaDevices.enumerateDevices();
         const gl = document.createElement("canvas").getContext("webgl");
@@ -284,7 +324,16 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
           leftovers: [window.callPhantom, window._phantom, window.__nightmare].filter(value => value !== undefined),
           extension: extension ? gl.getParameter(extension.UNMASKED_VENDOR_WEBGL) : null,
           supported: gl ? gl.getSupportedExtensions().includes("WEBGL_debug_renderer_info") : false,
-          worker: await workerProbe(),
+          worker: await workerProbe(null),
+          moduleWorker: await workerProbe("module"),
+          capture: await capture(),
+          uaData: navigator.userAgentData
+            ? {
+                platform: navigator.userAgentData.platform,
+                brands: navigator.userAgentData.brands.map(entry => entry.brand),
+                highEntropy: await navigator.userAgentData.getHighEntropyValues(["platformVersion"]).then(values => values.platformVersion),
+              }
+            : null,
         };
       });
       assert.ok(out.frameChrome >= 40, "outerHeight should leave room for browser chrome");
@@ -305,6 +354,19 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
       assert.equal(out.worker.memory, info.deviceMemory);
       assert.equal(out.worker.platform, info.platform);
       assert.deepEqual(out.worker.languages, ["de-DE", "de", "en"]);
+      // Module workers are patched too, and neither flavour leaks the injection blob URL.
+      assert.equal(out.moduleWorker.webdriver, false);
+      assert.deepEqual(out.moduleWorker.languages, ["de-DE", "de", "en"]);
+      assert.match(out.worker.href, /\/worker\.mjs$/);
+      assert.match(out.moduleWorker.href, /\/worker\.mjs$/);
+      // Granted camera/microphone plus no capture hardware must not leave getUserMedia pending.
+      assert.deepEqual(out.capture.tracks, ["audioinput", "videoinput"]);
+      assert.equal(out.capture.active, true);
+      // userAgentData is synthesised in a secure context when the build lacks it.
+      assert.ok(out.uaData, "userAgentData should be present");
+      assert.equal(out.uaData.platform, "macOS");
+      assert.ok(out.uaData.brands.includes("Chromium"));
+      assert.equal(typeof out.uaData.highEntropy, "string");
     } finally {
       await ctx.close();
       page.server.close();

@@ -386,7 +386,7 @@ async function main() {
       region: opts.region,
       geoip: geoipOption,
       xvfb: opts.xvfb,
-      ...(opts.stealth ? { stealth: true, fingerprint: true } : {}),
+      ...(opts.stealth ? { stealth: true, fingerprint: true, permissions: ["camera", "microphone"] } : {}),
       ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
       ...(opts.webrtc ? { webrtcLeakPrevention: opts.webrtc } : {}),
       ...(opts.locale ? { locale: opts.locale } : {}),
@@ -409,7 +409,11 @@ async function main() {
     report.browser = ctx.browser?.()?.version?.() ?? null;
     const fingerprintInfo = typeof ctx.fingerprintInfo === "function" ? ctx.fingerprintInfo() : null;
     const probeFonts = fingerprintInfo && Array.isArray(fingerprintInfo.fonts) ? fingerprintInfo.fonts : [];
-    const raw = await collectPageSnapshot(page, { timezone: expected.timezoneId, probeFonts });
+    const raw = await collectPageSnapshot(page, {
+      timezone: expected.timezoneId,
+      probeFonts,
+      capture: Boolean(opts.stealth),
+    });
     const request = headerServer.seen.find(item => item.url === "/") || headerServer.seen[0];
     const built = buildReport({
       raw,

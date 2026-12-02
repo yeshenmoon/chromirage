@@ -74,6 +74,7 @@ async function collectSnapshot(options) {
   const settings = typeof options === "string" || options === null || options === undefined ? { timezone: options } : options;
   const expectedTimezone = settings.timezone ?? null;
   const probeFonts = Array.isArray(settings.probeFonts) ? settings.probeFonts : [];
+  const probeCapture = settings.capture === true;
   const out = {};
   const read = (key, fn) => {
     try {
@@ -326,6 +327,7 @@ async function collectSnapshot(options) {
     performance.memory ? { present: true, jsHeapSizeLimit: performance.memory.jsHeapSizeLimit } : { present: false }
   );
   read("navigator.mediaDevices", () => (navigator.mediaDevices ? { available: true } : { available: false }));
+  read("window.isSecureContext", () => window.isSecureContext === true);
   read("artifacts", () => {
     const names = [
       "callPhantom",
@@ -399,6 +401,22 @@ async function collectSnapshot(options) {
     out["mediaDevices.devices"] = null;
   }
 
+  if (probeCapture && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function") {
+    try {
+      const stream = await Promise.race([
+        navigator.mediaDevices.getUserMedia({ audio: true, video: true }),
+        new Promise(resolve => setTimeout(() => resolve(null), 6000)),
+      ]);
+      out["mediaDevices.capture"] = stream
+        ? { resolved: true, tracks: stream.getTracks().map(track => track.kind), active: stream.active }
+        : { resolved: false, reason: "getUserMedia did not settle in 6s" };
+    } catch (error) {
+      out["mediaDevices.capture"] = { resolved: false, reason: String(error && (error.name || error.message)) };
+    }
+  } else {
+    out["mediaDevices.capture"] = null;
+  }
+
   // ---- the same concealment inside a Worker
   if (typeof Worker === "function" && typeof Blob === "function") {
     try {
@@ -431,13 +449,14 @@ async function collectSnapshot(options) {
 }
 
 /** Run the page-side reader against a Playwright page. */
-export async function collectPageSnapshot(page, { timezone, probeFonts } = {}) {
+export async function collectPageSnapshot(page, { timezone, probeFonts, capture } = {}) {
   if (!page || typeof page.evaluate !== "function") {
     throw new TypeError("collectPageSnapshot requires a Playwright Page");
   }
   return page.evaluate(collectSnapshot, {
     timezone: timezone ?? null,
     probeFonts: Array.isArray(probeFonts) ? probeFonts : [],
+    capture: capture === true,
   });
 }
 
@@ -1054,6 +1073,41 @@ export function assertFingerprintCoherence(raw, options = {}) {
       "audio and video devices are listed with stable ids",
       deviceProblems.length === 0 ? true : false,
       deviceProblems.length === 0 ? "media devices are listed with ids" : deviceProblems.join("; "),
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const capture = get("mediaDevices.capture");
+  if (capture) {
+    const captureProblems = [];
+    if (capture.resolved !== true) captureProblems.push(capture.reason || "getUserMedia did not resolve");
+    if (Array.isArray(capture.tracks) && capture.tracks.length === 0) captureProblems.push("the stream has no track");
+    checks.push(
+      check(
+        "media.capture",
+        "navigator.mediaDevices.getUserMedia",
+        capture,
+        "a granted capture request resolves to a live stream",
+        captureProblems.length === 0 ? true : false,
+        captureProblems.length === 0 ? "getUserMedia resolves to a live stream" : captureProblems.join("; "),
+        "assert"
+      )
+    );
+  }
+
+  const secureContext = get("window.isSecureContext");
+  checks.push(
+    check(
+      "uaData.exposed",
+      "navigator.userAgentData",
+      Boolean(get("userAgentData") && get("userAgentData").present),
+      "userAgentData is exposed in a secure context",
+      secureContext === false ? null : Boolean(get("userAgentData") && get("userAgentData").present),
+      secureContext === false
+        ? "not a secure context, so userAgentData is legitimately absent"
+        : get("userAgentData") && get("userAgentData").present
+          ? "navigator.userAgentData is exposed"
+          : "navigator.userAgentData is missing in a secure context",
       stealth ? "assert" : "info"
     )
   );

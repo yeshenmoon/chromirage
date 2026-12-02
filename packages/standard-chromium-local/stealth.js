@@ -549,37 +549,66 @@ function stealthInit(config) {
   }
 
   // ---------------------------------------------------------------- navigator.userAgentData
-  if (settings.userAgentData !== false && cfg.uaMetadata && navigator.userAgentData) {
+  if (settings.userAgentData !== false && cfg.uaMetadata) {
     const meta = cfg.uaMetadata;
-    const proto = Object.getPrototypeOf(navigator.userAgentData);
     const brandList = Array.isArray(meta.brands) ? meta.brands : [];
-    if (brandList.length && proto) {
-      accessor(proto, "brands", function brands() {
-        return brandList.map(entry => ({ brand: entry[0], version: entry[1] }));
+    const brandObjects = () => brandList.map(entry => ({ brand: entry[0], version: entry[1] }));
+    const highEntropy = values => {
+      const merged = { ...values };
+      merged.brands = brandObjects();
+      merged.platform = String(meta.platform || (values && values.platform) || "");
+      if (meta.platformVersion) merged.platformVersion = meta.platformVersion;
+      if (meta.uaFullVersion) merged.uaFullVersion = meta.uaFullVersion;
+      merged.mobile = Boolean(meta.mobile);
+      merged.architecture = meta.architecture || (values && values.architecture) || "x86";
+      merged.bitness = meta.bitness || (values && values.bitness) || "64";
+      merged.model = "";
+      merged.wow64 = false;
+      return merged;
+    };
+
+    let target = navigator.userAgentData || null;
+    // The headless shell omits userAgentData; a secure-context browser has it, so synthesise it there.
+    const synthetic = !target && window.isSecureContext && brandList.length > 0;
+    if (synthetic) {
+      target = {};
+      define(navigator, "userAgentData", { value: target, enumerable: true, configurable: true });
+    }
+    const holder = synthetic ? target : target && Object.getPrototypeOf(target);
+    if (target && holder && brandList.length) {
+      accessor(holder, "brands", function brands() {
+        return brandObjects();
       });
-      accessor(proto, "mobile", function mobile() {
+      accessor(holder, "mobile", function mobile() {
         return Boolean(meta.mobile);
       });
-      accessor(proto, "platform", function platform() {
+      accessor(holder, "platform", function platform() {
         return String(meta.platform || "");
       });
-      wrapMethod(proto, "getHighEntropyValues", original =>
-        function getHighEntropyValues(hints) {
-          return Promise.resolve(original.call(this, hints)).then(values => {
-            const merged = { ...values };
-            merged.brands = brandList.map(entry => ({ brand: entry[0], version: entry[1] }));
-            merged.platform = String(meta.platform || values.platform || "");
-            if (meta.platformVersion) merged.platformVersion = meta.platformVersion;
-            if (meta.uaFullVersion) merged.uaFullVersion = meta.uaFullVersion;
-            merged.mobile = Boolean(meta.mobile);
-            merged.architecture = meta.architecture || values.architecture || "x86";
-            merged.bitness = meta.bitness || values.bitness || "64";
-            merged.model = "";
-            merged.wow64 = false;
-            return merged;
-          });
-        }
-      );
+      if (synthetic) {
+        define(target, "toJSON", {
+          value: markNative(function toJSON() {
+            return { brands: brandObjects(), mobile: Boolean(meta.mobile), platform: String(meta.platform || "") };
+          }, "toJSON", 0),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+        define(target, "getHighEntropyValues", {
+          value: markNative(function getHighEntropyValues() {
+            return Promise.resolve(highEntropy({}));
+          }, "getHighEntropyValues", 1),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      } else {
+        wrapMethod(holder, "getHighEntropyValues", original =>
+          function getHighEntropyValues(hints) {
+            return Promise.resolve(original.call(this, hints)).then(highEntropy);
+          }
+        );
+      }
     }
   }
 
@@ -741,6 +770,147 @@ function stealthInit(config) {
           return Promise.resolve(devices.slice());
         }
       );
+
+      // A shell build has no capture devices, so getUserMedia rejects with NotFoundError while the device
+      // list shows devices. Only replace that rejection: a real stream (and real permission denials) still
+      // reaches the page unchanged, otherwise the page gets a structurally valid stream.
+      if (typeof MediaStream === "function" && typeof MediaStreamTrack === "function") {
+        const trackProto = MediaStreamTrack.prototype;
+        const streamProto = MediaStream.prototype;
+        const makeTrack = (kind, index) => {
+          const track = Object.create(trackProto);
+          define(track, "kind", { value: kind, enumerable: true, configurable: true });
+          define(track, "id", { value: hash(kind + "|track|" + index), enumerable: true, configurable: true });
+          define(track, "label", { value: "", enumerable: true, configurable: true });
+          define(track, "enabled", { value: true, writable: true, enumerable: true, configurable: true });
+          define(track, "muted", { value: false, enumerable: true, configurable: true });
+          define(track, "readyState", { value: "live", enumerable: true, configurable: true });
+          define(track, "contentHint", { value: "", writable: true, enumerable: true, configurable: true });
+          define(track, "onended", { value: null, writable: true, enumerable: true, configurable: true });
+          define(track, "getSettings", {
+            value: markNative(function getSettings() {
+              return kind === "videoinput" ? { width: 640, height: 480, frameRate: 30 } : { sampleRate: 48000, channelCount: 1 };
+            }, "getSettings", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(track, "applyConstraints", {
+            value: markNative(function applyConstraints() {
+              return Promise.resolve();
+            }, "applyConstraints", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(track, "stop", {
+            value: markNative(function stop() {
+              this.readyState = "ended";
+            }, "stop", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(track, "clone", {
+            value: markNative(function clone() {
+              return makeTrack(kind, index + 1);
+            }, "clone", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          return track;
+        };
+        const makeStream = constraints => {
+          const wanted = constraints || {};
+          const tracks = [];
+          if (wanted.audio) tracks.push(makeTrack("audioinput", 0));
+          if (wanted.video) tracks.push(makeTrack("videoinput", 0));
+          if (tracks.length === 0) tracks.push(makeTrack("audioinput", 0), makeTrack("videoinput", 0));
+          const stream = Object.create(streamProto);
+          define(stream, "id", { value: hash("stream|" + tracks.length), enumerable: true, configurable: true });
+          define(stream, "active", { value: true, enumerable: true, configurable: true });
+          define(stream, "onaddtrack", { value: null, writable: true, enumerable: true, configurable: true });
+          define(stream, "onremovetrack", { value: null, writable: true, enumerable: true, configurable: true });
+          const byKind = kind => markNative(function tracks(kindFilter) {
+            return tracksFiltered(kindFilter);
+          }, kind === "audio" ? "getAudioTracks" : "getVideoTracks", 0);
+          const tracksFiltered = kind => tracks.filter(track => track.kind === kind + "input");
+          define(stream, "getTracks", {
+            value: markNative(function getTracks() {
+              return tracks.slice();
+            }, "getTracks", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(stream, "getAudioTracks", {
+            value: markNative(function getAudioTracks() {
+              return tracks.filter(track => track.kind === "audioinput");
+            }, "getAudioTracks", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(stream, "getVideoTracks", {
+            value: markNative(function getVideoTracks() {
+              return tracks.filter(track => track.kind === "videoinput");
+            }, "getVideoTracks", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(stream, "getTrackById", {
+            value: markNative(function getTrackById(id) {
+              return tracks.find(track => track.id === id) || null;
+            }, "getTrackById", 1),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          return stream;
+        };
+        const granted = new Set(
+          (Array.isArray(cfg.grantedPermissions) ? cfg.grantedPermissions : []).map(entry => String(entry).split(":")[0])
+        );
+        const mediaGranted = granted.has("camera") || granted.has("microphone");
+        wrapMethod(MediaDevices.prototype, "getUserMedia", original =>
+          function getUserMedia(constraints) {
+            const fallback = error => {
+              const name = error && error.name;
+              // No capture hardware at all, or the context granted the permission but the shell still
+              // refuses: hand back a structurally valid stream instead of a dead promise.
+              if (name === "NotFoundError" || (mediaGranted && (name === "NotAllowedError" || name === "NotReadableError"))) {
+                return makeStream(constraints);
+              }
+              throw error;
+            };
+            let result;
+            try {
+              result = original.call(this, constraints);
+            } catch (error) {
+              return Promise.resolve(fallback(error));
+            }
+            const native = Promise.resolve(result).then(
+              value => ({ kind: "ok", value }),
+              error => ({ kind: "error", error })
+            );
+            // The shell has no media service, so the native promise can stay pending forever. Only with a
+            // granted permission is a timeout taken as "no capture hardware" and answered with the fake
+            // stream; otherwise the real (pending) prompt behaviour is kept.
+            if (!mediaGranted) return native.then(outcome => {
+              if (outcome.kind === "ok") return outcome.value;
+              throw outcome.error;
+            });
+            const timer = new Promise(resolve => setTimeout(() => resolve({ kind: "timeout" }), 2500));
+            return Promise.race([native, timer]).then(outcome => {
+              if (outcome.kind === "ok") return outcome.value;
+              if (outcome.kind === "error") return fallback(outcome.error);
+              return makeStream(constraints);
+            });
+          }
+        );
+      }
     }
   }
 
@@ -914,21 +1084,32 @@ function stealthInit(config) {
     }
 
     const NativeWorker = window.Worker;
+    const preamble = absolute =>
+      "(" + workerInit.toString() + ")(" + JSON.stringify({ ...workerConfig, href: absolute }) + ");";
     const buildWorkerSource = absolute =>
-      "(" +
-      workerInit.toString() +
-      ")(" +
-      JSON.stringify({ ...workerConfig, href: absolute }) +
-      ");" +
+      preamble(absolute) +
       "try{importScripts(" +
       JSON.stringify(absolute) +
       ")}catch(error){setTimeout(function(){throw error},0)};";
+    // Module workers have no importScripts: rely on top-level await so the patches land before the real
+    // module is evaluated.
+    const buildModuleSource = absolute =>
+      preamble(absolute) +
+      "var lcQueue = [];" +
+      "var lcCapture = function (event) { lcQueue.push(event); };" +
+      "self.addEventListener(\"message\", lcCapture);" +
+      "await import(" +
+      JSON.stringify(absolute) +
+      ");" +
+      "self.removeEventListener(\"message\", lcCapture);" +
+      "lcQueue.forEach(function (event) { self.dispatchEvent(new MessageEvent(\"message\", { data: event.data })); });" +
+      "lcQueue = [];";
 
     const workerProxy = new Proxy(NativeWorker, {
       construct(target, args) {
         const [url, options] = args;
         const settingsForWorker = options || {};
-        if (settingsForWorker.type === "module") return Reflect.construct(target, args);
+        const isModule = settingsForWorker.type === "module";
         let absolute;
         try {
           absolute = new URL(String(url), typeof location !== "undefined" ? location.href : undefined).href;
@@ -937,7 +1118,8 @@ function stealthInit(config) {
         }
         let blobUrl;
         try {
-          blobUrl = URL.createObjectURL(new Blob([buildWorkerSource(absolute)], { type: "text/javascript" }));
+          const source = isModule ? buildModuleSource(absolute) : buildWorkerSource(absolute);
+          blobUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
         } catch (error) {
           return Reflect.construct(target, args);
         }

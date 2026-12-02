@@ -76,7 +76,22 @@ Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a
 7. **Self-check coverage** — nine new assertions: window frame, pdf/plugins agreement, connection/battery/heap
    presence, media device ids, worker identity (webdriver, cores, memory, language), leftover globals and the
    debug extension. Assertion total is now 30.
-8. **Correctness fixes found by the above** — `Screen.prototype.availLeft` (and
+8. **getUserMedia fallback** — when the context granted camera/microphone but the shell has no capture
+   device, the request is answered with a structurally valid stream (tracks with kind/id/readyState/
+   getSettings) after 2.5s, or immediately on `NotFoundError`/`NotAllowedError`; a real stream and a real
+   permission denial still pass through unchanged. Without a grant the native (pending) prompt behaviour stays.
+9. **Module workers too** — `new Worker(url, { type: "module" })` now gets the same preamble through
+   `await import()`, with early messages buffered and re-dispatched after the import so a page that posts
+   immediately does not lose the message.
+10. **`navigator.userAgentData` synthesis** — the shell omits it even in secure contexts; the object (brands,
+    platform, mobile, toJSON, getHighEntropyValues) is now synthesised from the same User-Agent metadata.
+11. **WebRTC policy is automatic under a proxy** — with `stealth` on and a proxy bridge active, Chromium's
+    `--webrtc-ip-handling-policy=disable_non_proxied_udp` is switched on alongside the page-level candidate
+    filter; an explicit `webrtcLeakPrevention` wins and `stealth.webrtc: false` turns both off.
+12. **Two more assertions** (total 32) — `getUserMedia` must resolve to a live stream when probed, and
+    `navigator.userAgentData` must exist in a secure context. `doctor.sh --fingerprint --stealth` grants
+    camera/microphone so the capture path is exercised.
+13. **Correctness fixes found by the above** — `Screen.prototype.availLeft` (and
    `Window.prototype.devicePixelRatio`) are read through descriptors, because reading a native accessor on the
    prototype itself throws `Illegal invocation`; `mediaDevices` is injected only in secure contexts.
 
@@ -86,6 +101,8 @@ Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a
   solving: the click path is local, the challenge is still judged by the site.
 - No IPv6 rewrite of the User-Agent beyond the platform-native one, no mobile/device emulation profiles, and
   no timezone/IP database beyond the existing `region` presets and `geoip` lookup.
+- The fake MediaStream has no frames (`video.srcObject` renders black) and is only used for structure and
+  enumeration probes; Worker script URLs remain blob URLs (only `self.location` is restored).
 - Python SDK does not expose the new options yet (documented in `python/README.md`); the doctor scripts still
   check the same browser for Python users.
 
@@ -111,7 +128,7 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | Notifications | granted → `granted`/`granted`; unset → `default`/`prompt`; never disagree |
 | Challenge flow | local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok`; no-click run times out as `interstitial_timeout` |
 | Bundle build + unpacked smoke | `scripts/package-linux.py` → 210 files, all five new modules present; unpacked copy runs `node fingerprint-check.mjs --stealth --region JP` → exit 0, 21/21, `navigator.webdriver: false` |
-| Hardening pass | 120 tests (119 pass, 1 skipped, 0 fail); self-check now **30/30**; sannysoft A/B with layers on: **3 runs, 0 fail, 0 warn** (off: 4 failed); worker probe reports `webdriver: false` with the page's cores/memory/language, 3 media devices with 64-hex ids, no leftover globals |
+| Hardening pass | 121 tests (120 pass, 1 skipped, 0 fail); self-check now **32/32**; sannysoft A/B with layers on: **3 runs, 0 fail, 0 warn** (off: 4 failed); worker probe reports `webdriver: false` with the page's cores/memory/language, 3 media devices with 64-hex ids, no leftover globals |
 
 ### Known limits
 

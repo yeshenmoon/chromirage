@@ -88,6 +88,8 @@ function coherentRaw(overrides = {}) {
     },
     artifacts: { present: [] },
     "webgl.debugExtension": { available: true, supported: true, extension: true, vendor: "Google Inc. (Apple)" },
+    "window.isSecureContext": true,
+    "mediaDevices.capture": { resolved: true, tracks: ["audioinput", "videoinput"], active: true },
   };
   return { ...base, ...overrides };
 }
@@ -134,6 +136,8 @@ describe("cross-field consistency engine", () => {
       "worker.identity",
       "artifacts.clean",
       "webgl.debugExtension",
+      "media.capture",
+      "uaData.exposed",
     ]) {
       assert.ok(checkById(report, id), "missing check " + id);
     }
@@ -282,6 +286,23 @@ describe("cross-field consistency engine", () => {
 
     const leftovers = assertFingerprintCoherence(coherentRaw({ artifacts: { present: ["callPhantom"] } }), options());
     assert.equal(checkById(leftovers, "artifacts.clean").consistent, false);
+
+    const capture = assertFingerprintCoherence(
+      coherentRaw({ "mediaDevices.capture": { resolved: false, reason: "NotAllowedError" } }),
+      options()
+    );
+    assert.equal(checkById(capture, "media.capture").consistent, false);
+    const noTracks = assertFingerprintCoherence(
+      coherentRaw({ "mediaDevices.capture": { resolved: true, tracks: [], active: true } }),
+      options()
+    );
+    assert.equal(checkById(noTracks, "media.capture").consistent, false);
+
+    const noUaData = assertFingerprintCoherence(
+      coherentRaw({ userAgentData: { present: false }, "window.isSecureContext": true }),
+      options()
+    );
+    assert.equal(checkById(noUaData, "uaData.exposed").consistent, false);
 
     const noExtension = assertFingerprintCoherence(
       coherentRaw({ "webgl.debugExtension": { available: true, supported: false, extension: false } }),
