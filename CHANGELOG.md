@@ -109,8 +109,11 @@ asserts the manifest hashes, so drift fails on both sides.
   `scripts/gen_fingerprint_fixtures.py` and asserted by **both** suites, so a divergent fingerprint fails
   immediately.
 - Region/time-zone data is exported to `_page_scripts/regions.json` instead of being duplicated.
-- `challenge_preset()` is available in Python; the page-level behaviour engine (human mouse, Turnstile click,
-  clearance polling) stays JS-only for now.
+- `_behavior.py` / `_challenge.py` port the whole page flow with the same numbers and order: Bezier
+  pointer paths with jitter and Fitts timing, wheel bursts, clearance polling with the reload assist and
+  title heuristic, Turnstile locating (checkbox first, then the challenge iframe at the left gutter), one
+  humanised click, home-page warm-up, and `reuse_clearance`/`remember_clearance`/`current_exit_ip`.
+  Every entry point exists in sync and `*_async` form; `challenge_preset()` moves to `_challenge.py`.
 - Tests cover the real browser (webdriver, plugins, permissions, device gaps, media devices, workers,
   artifacts), deterministic fingerprints and persistence across launches.
 
@@ -147,8 +150,9 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | Notifications | granted → `granted`/`granted`; unset → `default`/`prompt`; never disagree |
 | Challenge flow | local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok`; no-click run times out as `interstitial_timeout` |
 | Bundle build + unpacked smoke | `scripts/package-linux.py` → 210 files, all five new modules present; unpacked copy runs `node fingerprint-check.mjs --stealth --region JP` → exit 0, 21/21, `navigator.webdriver: false` |
-| Python SDK | `PYTHONPATH=python/src python -m unittest discover -s python/tests` → **101 tests, 0 failures, 2 skipped** (venv with playwright 1.65.2) |
+| Python SDK | `PYTHONPATH=python/src python -m unittest discover -s python/tests` → **109 tests, 0 failures, 2 skipped** (venv with playwright 1.65.2) |
 | Python parity | 5 fingerprint cases byte-identical to the JS implementation; vendored page scripts byte-identical and asserted from both suites; a real-browser test covers webdriver, plugins, worker identity and media-device ids |
+| Python challenge flow | Local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok` — sync **and** async; the timeout path reports `interstitial_timeout`; wheel-burst scrolling verified |
 | Hardening pass | 121 tests (120 pass, 1 skipped, 0 fail); self-check now **32/32**; sannysoft A/B with layers on: **3 runs, 0 fail, 0 warn** (off: 4 failed); worker probe reports `webdriver: false` with the page's cores/memory/language, 3 media devices with 64-hex ids, no leftover globals |
 
 ### Known limits

@@ -64,6 +64,37 @@ from ._fingerprint import (
     summarize_fingerprint,
     user_agent_for,
 )
+from ._behavior import (
+    bezier_path,
+    challenge_layer,
+    create_rng,
+    human_hover_jitter,
+    human_hover_jitter_async,
+    human_mouse_move,
+    human_mouse_move_async,
+    human_pause,
+    human_pause_async,
+    human_scroll,
+    human_scroll_async,
+    is_challenge_status,
+    locate_turnstile,
+    locate_turnstile_async,
+    pointer_duration_ms,
+    scroll_plan,
+    solve_turnstile,
+    solve_turnstile_async,
+    wait_for_clearance,
+    wait_for_clearance_async,
+)
+from ._challenge import (
+    challenge_preset,
+    current_exit_ip,
+    current_exit_ip_async,
+    remember_clearance,
+    reuse_clearance,
+    visit_with_challenge,
+    visit_with_challenge_async,
+)
 from ._webrtc import chromium_webrtc_args, resolve_webrtc_policy
 
 __all__ = [
@@ -79,7 +110,13 @@ __all__ = [
     "resolve_stealth_option", "resolve_fingerprint_option", "derive_fingerprint", "summarize_fingerprint",
     "build_stealth_script", "build_fingerprint_script", "notification_permission_from",
     "seed_for_profile", "fingerprint_file_path", "load_fingerprint", "save_fingerprint", "user_agent_for",
-    "challenge_preset",
+    # behaviour engine + challenge flow
+    "challenge_preset", "challenge_layer", "create_rng", "bezier_path", "pointer_duration_ms", "scroll_plan",
+    "human_mouse_move", "human_mouse_move_async", "human_hover_jitter", "human_hover_jitter_async",
+    "human_scroll", "human_scroll_async", "human_pause", "human_pause_async", "is_challenge_status",
+    "wait_for_clearance", "wait_for_clearance_async", "locate_turnstile", "locate_turnstile_async",
+    "solve_turnstile", "solve_turnstile_async", "visit_with_challenge", "visit_with_challenge_async",
+    "reuse_clearance", "remember_clearance", "current_exit_ip", "current_exit_ip_async",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]
@@ -995,19 +1032,6 @@ def _attach_identity(target: Any, prepared: dict[str, Any] | None) -> None:
             target.fingerprint_info = fingerprint_info
         except BaseException:
             pass
-
-
-def challenge_preset(**overrides: Any) -> dict[str, Any]:
-    """Launch defaults for a challenged site: headful + Xvfb + stealth + fingerprint + WebRTC policy."""
-    preset: dict[str, Any] = {
-        "headless": False,
-        "xvfb": "auto",
-        "stealth": True,
-        "fingerprint": True,
-        "webrtc_leak_prevention": True,
-    }
-    preset.update(overrides)
-    return preset
 
 
 def launch(

@@ -85,7 +85,7 @@ asyncio.run(main())
 - 不生成合成的人类鼠标 / 滚动输入；不点击、求解或绕过 Cloudflare Turnstile、验证码或 WAF 挑战，不使用第三方求解服务。
 - 因此它**与打过补丁的 Chromium 类反检测工具不对等，也不宣称对等**：被站点识别为自动化流量、遇到挑战页都是可能且正常的结果。包内只做被动观测与诚实报告。
 
-**版本说明**：1.2 起 JavaScript 与 Python 两个 SDK 都提供 stealth / 指纹层，且**执行同一份页面补丁**——Python 侧把 JS 的页面函数源码原样内置（`scripts/sync_page_scripts.py` 生成，JS 测试会断言两边逐字节一致），指纹算法也逐位对齐并有跨语言 fixture 互测。挑战页行为引擎（`visit_with_challenge` 等）目前只在 JS 侧；Python 有 `challenge_preset()`。下表逐项说明各表面如何处理，两个 SDK 结论相同。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
+**版本说明**：1.2 起 JavaScript 与 Python 两个 SDK 都提供 stealth / 指纹层，且**执行同一份页面补丁**——Python 侧把 JS 的页面函数源码原样内置（`scripts/sync_page_scripts.py` 生成，JS 测试会断言两边逐字节一致），指纹算法也逐位对齐并有跨语言 fixture 互测。挑战页行为引擎在两侧都提供（同步与 async 各一套函数），语义与 JS 一致。下表逐项说明各表面如何处理，两个 SDK 结论相同。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
 
 | 表面 | 本包的处理方式 | 说明 |
 | --- | --- | --- |
@@ -120,7 +120,16 @@ asyncio.run(main())
   )
   print(ctx.fingerprint_info()["seed"])   # 该 profile 的固定身份
   ```
-- **挑战预设**：`challenge_preset()` 返回 `{"headless": False, "xvfb": "auto", "stealth": True, "fingerprint": True, "webrtc_leak_prevention": True}`，用 `launch_persistent_context(dir, **challenge_preset())` 即可。代理下 stealth 会自动追加 Chromium 的原生 WebRTC 策略（显式 `webrtc_leak_prevention` 优先）。
+- **挑战预设与流程**：`challenge_preset()` 返回 `{"headless": False, "xvfb": "auto", "stealth": True, "fingerprint": True, "webrtc_leak_prevention": True}`。`visit_with_challenge(page, url)` 先访问站点首页预热（滚动 + 停顿），再进目标页；遇过渡页就轮询 `cf_clearance`，看到 Turnstile 复选框时用拟人轨迹移过去点一次，然后等到放行或超时，返回逐步 steps 与 `layer`。续用 clearance 用 `remember_clearance()` / `reuse_clearance()`（出口或 UA 变了自动 purge），`current_exit_ip(page)` 经当前代理读出口。async 版本为 `visit_with_challenge_async` 等。
+  ```python
+  from local_chromium import launch_persistent_context, visit_with_challenge
+
+  ctx = launch_persistent_context("/path/to/profile", **challenge_preset())
+  page = ctx.pages[0] if ctx.pages else ctx.new_page()
+  result = visit_with_challenge(page, "https://target.example/")
+  print(result["layer"], result["challenge"]["cleared"])   # ok / challenge
+  ```
+  代理下 stealth 会自动追加 Chromium 的原生 WebRTC 策略（显式 `webrtc_leak_prevention` 优先）。
 - **指纹自检**：随 Linux 包提供 `bash doctor.sh --fingerprint --stealth`（Node 脚本，同样适用于 Python 使用者检查同一个标准 Chromium），产出 32 条跨字段断言，详见 Linux 包的 `README-MUSE.md`。
 
 
