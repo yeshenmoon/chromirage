@@ -55,12 +55,15 @@ describe("standard-chromium-local concurrency and lifecycle", () => {
       viewport: { width: 1280, height: 720 },
     });
 
-    assert.deepEqual(await browser.newContext(), {
+    // The mocked context is the options object itself, so the proxy adapter can attach helper
+    // functions to it; only the data fields are the contract under test.
+    const dataOnly = options => Object.fromEntries(Object.entries(options).filter(([, value]) => typeof value !== "function"));
+    assert.deepEqual(dataOnly(await browser.newContext()), {
       locale: "zh-TW",
       timezoneId: "Asia/Taipei",
       viewport: { width: 1280, height: 720 },
     });
-    assert.deepEqual(await browser.newPage({ viewport: null, timezoneId: "Europe/Paris" }), {
+    assert.deepEqual(dataOnly(await browser.newPage({ viewport: null, timezoneId: "Europe/Paris" })), {
       locale: "zh-TW",
       timezoneId: "Europe/Paris",
       viewport: null,
