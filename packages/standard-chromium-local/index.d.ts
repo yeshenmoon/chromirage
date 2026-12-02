@@ -209,7 +209,7 @@ export type StealthOption = false | true | StealthSettings;
 /** Validates a `stealth` value; returns `null` when the layer is off. */
 export function resolveStealthOption(value?: StealthOption | null): {
   enabled: true;
-  settings: Required<Omit<StealthSettings, "plugins">>;
+  settings: Required<Omit<StealthSettings, "plugins">> & { plugins: boolean };
   plugins: string[];
 } | null;
 
@@ -219,7 +219,17 @@ export function notificationPermissionFrom(permissions?: string[]): "default" | 
 /** Compiles the stealth init script for one launch (internal, exposed for tests). */
 export function buildStealthScript(
   option: ReturnType<typeof resolveStealthOption>,
-  context?: { permissions?: string[]; userAgentData?: Record<string, unknown> | null }
+  context?: {
+    permissions?: string[];
+    userAgentData?: Record<string, unknown> | null;
+    headless?: boolean;
+    hardwareConcurrency?: number;
+    deviceMemory?: number;
+    deviceSeed?: number;
+    platform?: string;
+    languages?: string[];
+    userAgent?: string;
+  }
 ): string | null;
 
 /**
@@ -381,7 +391,9 @@ export interface LaunchOptions {
   /**
    * Opt-in automation-signal concealment (default `false`): `navigator.webdriver`, `window.chrome`, plugins,
    * permission surfaces, WebRTC candidate filtering, native-shaped patches, a non-headless User-Agent and an
-   * aligned `navigator.userAgentData`. Never adds Chromium switches, so disabling it restores 1.1.0 behaviour.
+   * aligned `navigator.userAgentData`. With a proxy active it also enables Chromium's native
+   * `--webrtc-ip-handling-policy=disable_non_proxied_udp` unless `webrtcLeakPrevention` is explicitly set
+   * (`false` included) or `stealth.webrtc` is `false`. Disabling the layer restores 1.1.0 behaviour.
    */
   stealth?: StealthOption;
   /**
@@ -864,7 +876,7 @@ export function humanPause(rng?: RngSource, options?: { minMs?: number; maxMs?: 
 export function isChallengeStatus(status: string): boolean;
 export function waitForClearance(page: Page, options?: { url?: string; timeoutMs?: number; pollIntervalMs?: number; requireCookie?: boolean }): Promise<ClearanceWaitResult>;
 export function locateTurnstile(page: Page): Promise<TurnstileLocation>;
-export function solveTurnstile(page: Page, options?: { url?: string; timeoutMs?: number; pollIntervalMs?: number; rng?: RngSource }): Promise<SolveTurnstileResult>;
+export function solveTurnstile(page: Page, options?: { url?: string; timeoutMs?: number; pollIntervalMs?: number; requireCookie?: boolean; rng?: RngSource }): Promise<SolveTurnstileResult>;
 
 // ---------------------------------------------------------------- challenge preset
 
@@ -898,7 +910,8 @@ export function visitWithChallenge(
 export interface ClearanceReuseResult {
   profile: string;
   bound: boolean;
-  matches: boolean;
+  /** `null` when neither exitIp nor userAgent was supplied: nothing was compared and nothing is purged. */
+  matches: boolean | null;
   purged: boolean;
   purgedCookies?: number;
   reason: string;

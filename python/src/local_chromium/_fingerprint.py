@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -298,23 +299,17 @@ def derive_fingerprint(
         user_agent.strip() if isinstance(user_agent, str) and user_agent.strip() else UA_TEMPLATES[host].replace("{version}", chrome_version)
     )
     major_version = chrome_version.split(".")[0]
-    if "Chrome/" in resolved_user_agent:
-        tail = resolved_user_agent.split("Chrome/", 1)[1]
-        digits = ""
-        for char in tail:
-            if char.isdigit():
-                digits += char
-            else:
-                break
-        if digits:
-            major_version = digits
+    # Mirror fingerprint.js: /Chrome\/(\d+)/ — ASCII digits only, first match anywhere in the UA.
+    version_match = re.search(r"Chrome/([0-9]+)", resolved_user_agent)
+    if version_match:
+        major_version = version_match.group(1)
     brand_brand = "Google Chrome"
 
     languages = _languages_from_accept_language(accept_language, locale)
-    locale_region = ""
-    parts = str(locale or "").strip().replace("_", "-").split("-")
-    if len(parts) >= 2 and len(parts[1]) == 2:
-        locale_region = parts[1].upper()
+    # Mirror fingerprint.js: ^[A-Za-z]{2,3}[-_]([A-Za-z]{2})$ — fully anchored, so "x-TW" or
+    # "en-US-x-foo" yield no region (and fall back to UTC) exactly like the JS side.
+    region_match = re.fullmatch(r"[A-Za-z]{2,3}[-_]([A-Za-z]{2})", str(locale or "").strip())
+    locale_region = region_match.group(1).upper() if region_match else ""
     timezone_options = _region_timezones().get(locale_region) or ["UTC"]
     timezone_id = timezone_options[int(rng() * len(timezone_options)) % len(timezone_options)]
 

@@ -13,6 +13,7 @@ import {
   humanPause,
   humanScroll,
   isChallengeStatus,
+  looksCleared,
   solveTurnstile,
 } from "./behavior.js";
 
@@ -164,6 +165,7 @@ export async function visitWithChallenge(page, url, options = {}) {
         url,
         timeoutMs: challengeTimeoutMs,
         pollIntervalMs,
+        requireCookie: expectClearance,
         rng,
       });
       challenge = {
@@ -195,7 +197,12 @@ export async function visitWithChallenge(page, url, options = {}) {
     }
   })();
 
-  const cleared = challenge.cleared || finalState.status === "ok";
+  // A detected challenge is cleared only when the final page itself is usable and the configured
+  // cookie requirement is satisfied. A stale cookie on an Access denied page is not a pass.
+  const hasClearanceCookie = finalCookies.some(cookie => cookie.name === "cf_clearance");
+  const cleared = challenge.detected
+    ? challenge.cleared && looksCleared(finalState) && (hasClearanceCookie || !expectClearance)
+    : finalState.status === "ok";
   return {
     url,
     elapsedMs: Date.now() - startedAt,
@@ -222,6 +229,19 @@ export function reuseClearance(manager, profileName, { exitIp, userAgent, autoPu
   if (!binding) {
     return { profile: profileName, bound: false, matches: false, purged: false, reason: "no clearance binding recorded" };
   }
+  const hasIp = exitIp !== undefined && exitIp !== null;
+  const hasUa = userAgent !== undefined && userAgent !== null;
+  // "Only the fields supplied are compared": with nothing supplied there is no evidence of a changed
+  // exit, so the stored clearance must be kept, not purged.
+  if (!hasIp && !hasUa) {
+    return {
+      profile: profileName,
+      bound: true,
+      matches: null,
+      purged: false,
+      reason: "no current exitIp/userAgent provided; keeping the stored clearance (nothing to compare)",
+    };
+  }
   const check = manager.checkClearanceBinding(profileName, { exitIp, userAgent });
   if (check.matches) {
     return { profile: profileName, bound: true, matches: true, purged: false, reason: check.reason };
@@ -229,7 +249,23 @@ export function reuseClearance(manager, profileName, { exitIp, userAgent, autoPu
   if (!autoPurge || !check.bound) {
     return { profile: profileName, bound: Boolean(check.bound), matches: Boolean(check.matches), purged: false, reason: check.reason };
   }
-  const purge = manager.purgeClearance(profileName);
+  let purge;
+  try {
+    purge = manager.purgeClearance(profileName);
+  } catch (error) {
+    // A running (locked) profile owns its Cookies store; report the mismatch instead of throwing so
+    // the caller can decide to close the profile first and retry.
+    if (error && (error.code === "PROFILE_LOCKED" || error.name === "ProfileLockedError")) {
+      return {
+        profile: profileName,
+        bound: true,
+        matches: false,
+        purged: false,
+        reason: `${check.reason}; profile is locked (running), clearance kept until it is closed`,
+      };
+    }
+    throw error;
+  }
   return {
     profile: profileName,
     bound: true,
@@ -266,11 +302,27 @@ export async function currentExitIp(page, { geoip, timeoutMs = 5000 } = {}) {
             const res = await fetch(url, { signal: controller.signal, credentials: "omit" });
             if (!res.ok) return null;
             const text = await res.text();
+            // Only accept something that actually looks like an IP address: an HTML error page or a
+            // captive-portal redirect must never be stored as the exit binding.
+            const looksLikeIp = value => {
+              if (typeof value !== "string" || value.length >= 64) return false;
+              if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) {
+                return value.split(".").every(part => Number(part) >= 0 && Number(part) <= 255);
+              }
+              if (!value.includes(":") || !/^[0-9a-f:.]+$/i.test(value)) return false;
+              try {
+                new URL(`http://[${value}]/`);
+                return true;
+              } catch {
+                return false;
+              }
+            };
             try {
               const parsed = JSON.parse(text);
-              return parsed && typeof parsed.ip === "string" ? parsed.ip : null;
+              return parsed && looksLikeIp(parsed.ip) ? parsed.ip : null;
             } catch {
-              return text.trim() || null;
+              const trimmed = text.trim();
+              return looksLikeIp(trimmed) ? trimmed : null;
             }
           } finally {
             clearTimeout(timer);

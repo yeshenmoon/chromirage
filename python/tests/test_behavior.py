@@ -18,7 +18,7 @@ from local_chromium._behavior import (
     solve_turnstile,
     wait_for_clearance,
 )
-from local_chromium._challenge import remember_clearance, reuse_clearance, visit_with_challenge
+from local_chromium._challenge import _looks_like_ip, _origin_of, remember_clearance, reuse_clearance, visit_with_challenge
 from local_chromium._profiles import ProfileManager
 
 
@@ -85,6 +85,36 @@ class ClearanceReuseTests(unittest.TestCase):
             unbound = reuse_clearance(manager, "profile-a", exit_ip="198.51.100.9")
             self.assertFalse(unbound["bound"])
             self.assertFalse(unbound["purged"])
+
+
+class ClearanceStateTests(unittest.TestCase):
+    def test_blocked_page_with_stale_cookie_is_not_cleared(self):
+        class BlockedPage:
+            url = "https://example.com/"
+
+            def title(self):
+                return "Access denied"
+
+            def content(self):
+                return "<!doctype html><title>Access denied</title>"
+
+            def context(self):
+                return self
+
+            def cookies(self, urls=None):
+                return [{"name": "cf_clearance"}]
+
+        result = wait_for_clearance(BlockedPage(), url="https://example.com/", timeout_ms=5, poll_interval_ms=1)
+        self.assertFalse(result["cleared"])
+        self.assertEqual(result["status"], "blocked")
+
+    def test_ipv6_origins_and_ip_payloads_are_validated(self):
+        self.assertEqual(_origin_of("http://[::1]:8080/a"), "http://[::1]:8080/")
+        self.assertEqual(_origin_of("https://Example.COM:443/a"), "https://example.com/")
+        self.assertTrue(_looks_like_ip("203.0.113.7"))
+        self.assertTrue(_looks_like_ip("2001:db8::1"))
+        self.assertFalse(_looks_like_ip("999.999.999.999"))
+        self.assertFalse(_looks_like_ip(":"))
 
 
 class _ChallengeSite:

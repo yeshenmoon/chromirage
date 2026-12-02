@@ -5,6 +5,7 @@ function stealthInit(config) {
   const ORIGINAL_TO_STRING = Function.prototype.toString;
 
   function markNative(fn, label, arity) {
+    fn = nativeShape(fn);
     const name = label || "anonymous";
     PATCHED.set(fn, "function " + name + "() { [native code] }");
     try {
@@ -45,13 +46,61 @@ function stealthInit(config) {
     if (typeof original !== "function") return false;
     const wrapper = factory(original);
     if (typeof wrapper !== "function") return false;
-    markNative(wrapper, prop, original.length);
+    const shaped = markNative(wrapper, prop, original.length);
     return define(target, prop, {
-      value: wrapper,
+      value: shaped,
       writable: true,
       enumerable: true,
       configurable: true,
     });
+  }
+
+  // A `function(){}` declaration carries an own, non-configurable `prototype` property that native
+  // IDL methods do not have; `getOwnPropertyNames(fn)` would flag every wrapper at once. Wrap it in
+  // a Proxy whose target is an arrow function (no own `prototype`): ownKeys drops "prototype", the
+  // apply trap forwards with the caller's `this`, and the original closure stays intact. name/length
+  // are re-applied by markNative on the proxy (configurable on the arrow target).
+  function nativeShape(fn) {
+    if (!fn || !Object.prototype.hasOwnProperty.call(fn, "prototype")) return fn;
+    try {
+      // The shorthand-method target has no own `prototype` and is non-constructable, exactly like a
+      // native IDL method; hiding the wrapped function's non-configurable `prototype` through the
+      // descriptor/ownKeys traps is allowed because the *target* lacks the property.
+      const methodHolder = { lcNative() {} };
+      return new Proxy(methodHolder.lcNative, {
+        apply(target, thisArg, args) {
+          return Reflect.apply(fn, thisArg, args);
+        },
+        get(target, prop, receiver) {
+          if (prop === "prototype") return undefined;
+          return Reflect.get(fn, prop, receiver);
+        },
+        getOwnPropertyDescriptor(target, prop) {
+          if (prop === "prototype") return undefined;
+          const desc = Object.getOwnPropertyDescriptor(fn, prop);
+          if (desc) desc.configurable = true;
+          return desc;
+        },
+        has(target, prop) {
+          if (prop === "prototype") return false;
+          return Reflect.has(fn, prop);
+        },
+        ownKeys() {
+          return Reflect.ownKeys(fn).filter(key => key !== "prototype");
+        },
+        defineProperty(target, prop, desc) {
+          return Reflect.defineProperty(fn, prop, desc);
+        },
+        deleteProperty(target, prop) {
+          return Reflect.deleteProperty(fn, prop);
+        },
+        getPrototypeOf() {
+          return Function.prototype;
+        },
+      });
+    } catch (error) {
+      return fn;
+    }
   }
 
   // ---------------------------------------------------------------- patch integrity
@@ -148,7 +197,12 @@ function stealthInit(config) {
       });
     }
     if (settings.chromeRuntime !== false && !chromeObject.runtime) {
-      const noopEvent = () => ({ addListener() {}, removeListener() {}, hasListener() { return false; }, hasListeners() { return false; } });
+      const noopEvent = () => ({
+        addListener: markNative(function addListener() {}, "addListener", 1),
+        removeListener: markNative(function removeListener() {}, "removeListener", 1),
+        hasListener: markNative(function hasListener() { return false; }, "hasListener", 1),
+        hasListeners: markNative(function hasListeners() { return false; }, "hasListeners", 0),
+      });
       const runtime = {
         OnInstalledReason: { CHROME_UPDATE: "chrome_update", INSTALL: "install", SHARED_MODULE_UPDATE: "shared_module_update", UPDATE: "update" },
         OnRestartRequiredReason: { APP_UPDATE: "app_update", OS_UPDATE: "os_update", PERIODIC: "periodic" },
@@ -380,6 +434,49 @@ function stealthInit(config) {
     };
 
     if (typeof RTC === "function") {
+      // Keep the native EventTarget descriptor placement. Only RTC receivers are filtered; every other
+      // EventTarget follows the original call unchanged.
+      const NativeRTC = RTC;
+      const iceWrappers = new WeakMap();
+      const iceOriginals = new WeakMap();
+      const wrapListener = listener => {
+        const callable = typeof listener === "function";
+        if (!callable && (!listener || typeof listener !== "object")) return listener;
+        const existing = iceWrappers.get(listener);
+        if (existing) return existing;
+        const wrapped = markNative(function icecandidate(event) {
+          if (event && event.candidate && scrubCandidate(event.candidate.candidate) === null) return undefined;
+          if (callable) return listener.call(this, event);
+          return typeof listener.handleEvent === "function" ? listener.handleEvent.call(listener, event) : undefined;
+        }, "icecandidate", 1);
+        iceWrappers.set(listener, wrapped);
+        iceOriginals.set(wrapped, listener);
+        return wrapped;
+      };
+      const nativeAdd = EventTarget.prototype.addEventListener;
+      const nativeRemove = EventTarget.prototype.removeEventListener;
+      const isRtc = instance => {
+        try { return instance instanceof NativeRTC; } catch (error) { return false; }
+      };
+      define(EventTarget.prototype, "addEventListener", {
+        value: markNative(function addEventListener(type, listener, ...rest) {
+          if (type === "icecandidate" && isRtc(this)) return nativeAdd.call(this, type, wrapListener(listener), ...rest);
+          return nativeAdd.call(this, type, listener, ...rest);
+        }, "addEventListener", nativeAdd.length),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      define(EventTarget.prototype, "removeEventListener", {
+        value: markNative(function removeEventListener(type, listener, ...rest) {
+          const canMap = typeof listener === "function" || (listener && typeof listener === "object");
+          const mapped = type === "icecandidate" && isRtc(this) && canMap ? iceWrappers.get(listener) || listener : listener;
+          return nativeRemove.call(this, type, mapped, ...rest);
+        }, "removeEventListener", nativeRemove.length),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
       for (const method of ["createOffer", "createAnswer"]) {
         wrapMethod(RTC.prototype, method, original =>
           function patched(description, ...rest) {
@@ -401,41 +498,51 @@ function stealthInit(config) {
           return original.call(this, description, ...rest);
         }
       );
-
-      const wrapListener = listener => {
-        if (typeof listener !== "function") return listener;
-        if (listener.__lcIceWrap) return listener.__lcIceWrap;
-        const wrapped = markNative(function icecandidate(event) {
-          if (!event || !event.candidate) return listener.call(this, event);
-          if (scrubCandidate(event.candidate.candidate) === null) return undefined;
-          return listener.call(this, event);
-        }, "icecandidate", 1);
-        try {
-          Object.defineProperty(listener, "__lcIceWrap", { value: wrapped, configurable: true });
-        } catch (error) {
-          /* frozen listener */
-        }
-        return wrapped;
-      };
-      wrapMethod(RTC.prototype, "addEventListener", original =>
-        function addEventListener(type, listener, ...rest) {
-          if (type === "icecandidate") return original.call(this, type, wrapListener(listener), ...rest);
-          return original.call(this, type, listener, ...rest);
-        }
-      );
       const descriptor = Object.getOwnPropertyDescriptor(RTC.prototype, "onicecandidate");
       if (descriptor && descriptor.get && descriptor.set) {
         define(RTC.prototype, "onicecandidate", {
-          get: markNative(descriptor.get, "get onicecandidate"),
+          get: markNative(function onicecandidate() {
+            const current = descriptor.get.call(this);
+            return iceOriginals.get(current) || current;
+          }, "get onicecandidate"),
           set: markNative(function onicecandidate(listener) {
             if (typeof listener !== "function") return descriptor.set.call(this, listener);
-            const wrapped = wrapListener(listener);
-            return descriptor.set.call(this, wrapped);
+            return descriptor.set.call(this, wrapListener(listener));
           }, "set onicecandidate"),
           enumerable: true,
           configurable: true,
         });
       }
+      // The proxy keeps the constructor shape (own `prototype`, statics, prototype.constructor).
+      const rtcProtoPatched = new WeakSet();
+      const rtcProxy = new Proxy(NativeRTC, {
+        construct(target, args, newTarget) {
+          return Reflect.construct(target, args, newTarget === rtcProxy ? target : newTarget);
+        },
+        get(target, prop, receiver) {
+          if (prop === "prototype") {
+            const proto = Reflect.get(target, prop, receiver);
+            if (proto && typeof proto === "object" && !rtcProtoPatched.has(proto)) {
+              rtcProtoPatched.add(proto);
+              try {
+                Object.defineProperty(proto, "constructor", { value: rtcProxy, writable: true, enumerable: false, configurable: true });
+              } catch (error) {
+                /* frozen prototype */
+              }
+            }
+            return proto;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      PATCHED.set(rtcProxy, "function RTCPeerConnection() { [native code] }");
+      try {
+        Object.defineProperty(rtcProxy, "name", { value: "RTCPeerConnection", configurable: true });
+        Object.defineProperty(rtcProxy, "length", { value: NativeRTC.length, configurable: true });
+      } catch (error) {
+        /* frozen */
+      }
+      define(window, "RTCPeerConnection", { value: rtcProxy, writable: true, enumerable: false, configurable: true });
     }
   }
 
@@ -521,21 +628,52 @@ function stealthInit(config) {
         return true;
       });
     }
+    // Native NetworkInformation/BatteryManager/MemoryInfo expose prototype accessors and keep the
+    // instance's own property list empty; mirror that shape instead of own data properties.
+    const prototypeAccessors = (proto, values) => {
+      for (const key of Object.keys(values)) {
+        const value = values[key];
+        if (!Object.getOwnPropertyDescriptor(proto, key)) {
+          accessor(proto, key, function getter() {
+            return value;
+          });
+        }
+      }
+    };
+    const eventHandlers = new WeakMap();
+    const prototypeEventHandlers = (proto, keys) => {
+      for (const key of keys) {
+        if (Object.getOwnPropertyDescriptor(proto, key)) continue;
+        define(proto, key, {
+          get: markNative(function getter() {
+            const state = eventHandlers.get(this);
+            return state && typeof state[key] === "function" ? state[key] : null;
+          }, "get " + key),
+          set: markNative(function setter(value) {
+            const state = eventHandlers.get(this) || {};
+            state[key] = typeof value === "function" ? value : null;
+            eventHandlers.set(this, state);
+          }, "set " + key),
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    };
     if (!("connection" in Navigator.prototype) || navigator.connection == null) {
       const connectionProto =
         typeof NetworkInformation === "function"
           ? NetworkInformation.prototype
-          : typeof EventTarget === "function"
-            ? EventTarget.prototype
-            : Object.prototype;
+          : Object.create(typeof EventTarget === "function" ? EventTarget.prototype : Object.prototype);
       const networkInformation = Object.create(connectionProto);
-      define(networkInformation, "effectiveType", { value: "4g", enumerable: true, configurable: true });
-      define(networkInformation, "rtt", { value: 50, enumerable: true, configurable: true });
-      define(networkInformation, "downlink", { value: 10, enumerable: true, configurable: true });
-      define(networkInformation, "downlinkMax", { value: Infinity, enumerable: true, configurable: true });
-      define(networkInformation, "saveData", { value: false, enumerable: true, configurable: true });
-      define(networkInformation, "type", { value: "wifi", enumerable: true, configurable: true });
-      define(networkInformation, "onchange", { value: null, writable: true, enumerable: true, configurable: true });
+      prototypeAccessors(connectionProto, {
+        effectiveType: "4g",
+        rtt: 50,
+        downlink: 10,
+        downlinkMax: Infinity,
+        saveData: false,
+        type: "wifi",
+      });
+      prototypeEventHandlers(connectionProto, ["onchange"]);
       accessor(Navigator.prototype, "connection", function connection() {
         return networkInformation;
       });
@@ -544,16 +682,15 @@ function stealthInit(config) {
       const batteryProto =
         typeof BatteryManager === "function"
           ? BatteryManager.prototype
-          : typeof EventTarget === "function"
-            ? EventTarget.prototype
-            : Object.prototype;
+          : Object.create(typeof EventTarget === "function" ? EventTarget.prototype : Object.prototype);
       const battery = Object.create(batteryProto);
-      define(battery, "charging", { value: true, enumerable: true, configurable: true });
-      define(battery, "chargingTime", { value: 0, enumerable: true, configurable: true });
-      define(battery, "dischargingTime", { value: Infinity, enumerable: true, configurable: true });
-      define(battery, "level", { value: 1, enumerable: true, configurable: true });
-      define(battery, "onchargingchange", { value: null, writable: true, enumerable: true, configurable: true });
-      define(battery, "onlevelchange", { value: null, writable: true, enumerable: true, configurable: true });
+      prototypeAccessors(batteryProto, {
+        charging: true,
+        chargingTime: 0,
+        dischargingTime: Infinity,
+        level: 1,
+      });
+      prototypeEventHandlers(batteryProto, ["onchargingchange", "onlevelchange"]);
       define(Navigator.prototype, "getBattery", {
         value: markNative(function getBattery() {
           return Promise.resolve(battery);
@@ -565,17 +702,28 @@ function stealthInit(config) {
     }
     if (typeof performance !== "undefined" && performance.memory === undefined) {
       const heapLimit = 4294705152;
-      define(performance, "memory", {
-        value: {
-          jsHeapSizeLimit: heapLimit,
-          totalJSHeapSize: 35651584,
-          usedJSHeapSize: 23068672,
-        },
+      const memoryProto = typeof MemoryInfo === "function" ? MemoryInfo.prototype : Object.create(Object.prototype);
+      const memoryInfo = Object.create(memoryProto);
+      prototypeAccessors(memoryProto, {
+        jsHeapSizeLimit: heapLimit,
+        totalJSHeapSize: 35651584,
+        usedJSHeapSize: 23068672,
+      });
+      const memoryTarget =
+        typeof Performance !== "undefined" && Object.getOwnPropertyDescriptor(Performance.prototype, "memory")
+          ? Performance.prototype
+          : performance;
+      define(memoryTarget, "memory", {
+        get: markNative(function memory() {
+          return memoryInfo;
+        }, "get memory"),
         enumerable: true,
         configurable: true,
       });
     }
     // A real window has browser chrome around the viewport; the headless shell reports outer === inner.
+    // Native outerWidth/outerHeight are own window accessors (not on Window.prototype); keep that shape
+    // and share one getter pair so both descriptor probes agree.
     if (cfg.headless) {
       const chromeHeight = 87;
       accessor(window, "outerWidth", function outerWidth() {
@@ -642,10 +790,16 @@ function stealthInit(config) {
       const infoProto = typeof MediaDeviceInfo === "function" ? MediaDeviceInfo.prototype : Object.prototype;
       const devices = ["audioinput", "audiooutput", "videoinput"].map(kind => {
         const device = Object.create(infoProto);
-        define(device, "deviceId", { value: hash(kind), enumerable: true, configurable: true });
-        define(device, "groupId", { value: hash(kind + "|group"), enumerable: true, configurable: true });
-        define(device, "kind", { value: kind, enumerable: true, configurable: true });
-        define(device, "label", { value: "", enumerable: true, configurable: true });
+        // The native prototype getters read internal slots and throw on a synthetic receiver, so the
+        // values must live on the instance; use own accessors (not data properties) to keep the
+        // descriptor kind aligned with the IDL.
+        const deviceValues = { deviceId: hash(kind), groupId: hash(kind + "|group"), kind, label: "" };
+        for (const key of Object.keys(deviceValues)) {
+          const value = deviceValues[key];
+          accessor(device, key, function getter() {
+            return value;
+          });
+        }
         define(device, "toJSON", {
           value: markNative(function toJSON() {
             return { deviceId: this.deviceId, groupId: this.groupId, kind: this.kind, label: this.label };
@@ -668,20 +822,74 @@ function stealthInit(config) {
       if (typeof MediaStream === "function" && typeof MediaStreamTrack === "function") {
         const trackProto = MediaStreamTrack.prototype;
         const streamProto = MediaStream.prototype;
+        // Track state lives in a closure, not in writable own properties. stop() ends the track and
+        // updates the owning stream; per the Media Capture spec it deliberately does not fire "ended".
+        const trackStates = new WeakMap();
+        const streamStates = new WeakMap();
+        // Object.create(MediaStreamTrack.prototype) has the IDL shape but no EventTarget internal
+        // slots, so native addEventListener/dispatchEvent throw "Illegal invocation". Back each
+        // synthetic object with a real EventTarget and forward the three event methods to it.
+        const eventBackers = new WeakMap();
+        const installEventTarget = object => {
+          const backing = typeof EventTarget === "function" ? new EventTarget() : null;
+          if (!backing) return;
+          eventBackers.set(object, backing);
+          for (const method of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
+            const native = EventTarget.prototype[method];
+            define(object, method, {
+              value: markNative(function eventMethod(...args) {
+                const target = eventBackers.get(this);
+                if (!target) return undefined;
+                return native.apply(target, args);
+              }, method, native.length),
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            });
+          }
+        };
+        let cloneCounter = 0;
         const makeTrack = (kind, index) => {
           const track = Object.create(trackProto);
-          define(track, "kind", { value: kind, enumerable: true, configurable: true });
-          define(track, "id", { value: hash(kind + "|track|" + index), enumerable: true, configurable: true });
-          define(track, "label", { value: "", enumerable: true, configurable: true });
-          define(track, "enabled", { value: true, writable: true, enumerable: true, configurable: true });
-          define(track, "muted", { value: false, enumerable: true, configurable: true });
-          define(track, "readyState", { value: "live", enumerable: true, configurable: true });
-          define(track, "contentHint", { value: "", writable: true, enumerable: true, configurable: true });
-          define(track, "onended", { value: null, writable: true, enumerable: true, configurable: true });
+          installEventTarget(track);
+          const state = { readyState: "live", enabled: true, contentHint: "", onended: null, stream: null };
+          trackStates.set(track, state);
+          const trackAccessor = (prop, read, write) => {
+            define(track, prop, {
+              get: markNative(function getter() {
+                return read(trackStates.get(this) || state);
+              }, "get " + prop),
+              set: write
+                ? markNative(function setter(value) {
+                    write(trackStates.get(this) || state, value);
+                  }, "set " + prop)
+                : undefined,
+              enumerable: true,
+              configurable: true,
+            });
+          };
+          // MediaStreamTrack.kind is "audio"/"video" (the device-list "audioinput"/"videoinput"
+          // vocabulary belongs to MediaDeviceInfo, not to tracks).
+          trackAccessor("kind", () => kind);
+          trackAccessor("id", () => hash(kind + "|track|" + index));
+          trackAccessor("label", () => "");
+          trackAccessor("muted", () => false);
+          trackAccessor("readyState", s => s.readyState);
+          trackAccessor("enabled", s => s.enabled, (s, v) => { s.enabled = Boolean(v); });
+          trackAccessor("contentHint", s => s.contentHint, (s, v) => { s.contentHint = String(v); });
+          trackAccessor("onended", s => s.onended, (s, v) => { s.onended = typeof v === "function" ? v : null; });
           define(track, "getSettings", {
             value: markNative(function getSettings() {
-              return kind === "videoinput" ? { width: 640, height: 480, frameRate: 30 } : { sampleRate: 48000, channelCount: 1 };
+              return kind === "video" ? { width: 640, height: 480, frameRate: 30 } : { sampleRate: 48000, channelCount: 1 };
             }, "getSettings", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(track, "getConstraints", {
+            value: markNative(function getConstraints() {
+              return {};
+            }, "getConstraints", 0),
             writable: true,
             enumerable: true,
             configurable: true,
@@ -696,7 +904,17 @@ function stealthInit(config) {
           });
           define(track, "stop", {
             value: markNative(function stop() {
-              this.readyState = "ended";
+              const own = trackStates.get(this);
+              if (!own || own.readyState === "ended") return;
+              own.readyState = "ended";
+              const owner = own.stream;
+              if (owner) {
+                const ownerState = streamStates.get(owner);
+                if (ownerState && ownerState.tracks.every(entry => (trackStates.get(entry) || {}).readyState === "ended")) {
+                  ownerState.active = false;
+                  try { owner.dispatchEvent(typeof Event === "function" ? new Event("inactive") : { type: "inactive" }); } catch (error) { /* synthetic */ }
+                }
+              }
             }, "stop", 0),
             writable: true,
             enumerable: true,
@@ -704,7 +922,11 @@ function stealthInit(config) {
           });
           define(track, "clone", {
             value: markNative(function clone() {
-              return makeTrack(kind, index + 1);
+              const own = trackStates.get(this);
+              if (own && own.readyState === "ended") {
+                throw typeof DOMException === "function" ? new DOMException("The track is ended.", "InvalidStateError") : new Error("The track is ended.");
+              }
+              return makeTrack(kind, "track-clone|" + (cloneCounter += 1));
             }, "clone", 0),
             writable: true,
             enumerable: true,
@@ -712,21 +934,42 @@ function stealthInit(config) {
           });
           return track;
         };
-        const makeStream = constraints => {
+        let streamCounter = 0;
+        const makeStream = (constraints, initialTracks = null) => {
           const wanted = constraints || {};
-          const tracks = [];
-          if (wanted.audio) tracks.push(makeTrack("audioinput", 0));
-          if (wanted.video) tracks.push(makeTrack("videoinput", 0));
-          if (tracks.length === 0) tracks.push(makeTrack("audioinput", 0), makeTrack("videoinput", 0));
+          const tracks = initialTracks ? initialTracks.slice() : [];
+          if (!initialTracks) {
+            if (wanted.audio) tracks.push(makeTrack("audio", 0));
+            if (wanted.video) tracks.push(makeTrack("video", 0));
+            if (tracks.length === 0) tracks.push(makeTrack("audio", 0), makeTrack("video", 0));
+          }
           const stream = Object.create(streamProto);
-          define(stream, "id", { value: hash("stream|" + tracks.length), enumerable: true, configurable: true });
-          define(stream, "active", { value: true, enumerable: true, configurable: true });
-          define(stream, "onaddtrack", { value: null, writable: true, enumerable: true, configurable: true });
-          define(stream, "onremovetrack", { value: null, writable: true, enumerable: true, configurable: true });
-          const byKind = kind => markNative(function tracks(kindFilter) {
-            return tracksFiltered(kindFilter);
-          }, kind === "audio" ? "getAudioTracks" : "getVideoTracks", 0);
-          const tracksFiltered = kind => tracks.filter(track => track.kind === kind + "input");
+          installEventTarget(stream);
+          const streamState = { active: true, tracks, onaddtrack: null, onremovetrack: null };
+          streamStates.set(stream, streamState);
+          for (const track of tracks) {
+            const state = trackStates.get(track);
+            if (state) state.stream = stream;
+          }
+          const streamId = hash("stream|" + (streamCounter += 1));
+          const streamAccessor = (prop, read, write) => {
+            define(stream, prop, {
+              get: markNative(function getter() {
+                return read(streamStates.get(this) || streamState);
+              }, "get " + prop),
+              set: write
+                ? markNative(function setter(value) {
+                    write(streamStates.get(this) || streamState, value);
+                  }, "set " + prop)
+                : undefined,
+              enumerable: true,
+              configurable: true,
+            });
+          };
+          streamAccessor("id", () => streamId);
+          streamAccessor("active", s => s.active);
+          streamAccessor("onaddtrack", s => s.onaddtrack, (s, v) => { s.onaddtrack = typeof v === "function" ? v : null; });
+          streamAccessor("onremovetrack", s => s.onremovetrack, (s, v) => { s.onremovetrack = typeof v === "function" ? v : null; });
           define(stream, "getTracks", {
             value: markNative(function getTracks() {
               return tracks.slice();
@@ -737,7 +980,7 @@ function stealthInit(config) {
           });
           define(stream, "getAudioTracks", {
             value: markNative(function getAudioTracks() {
-              return tracks.filter(track => track.kind === "audioinput");
+              return tracks.filter(track => track.kind === "audio");
             }, "getAudioTracks", 0),
             writable: true,
             enumerable: true,
@@ -745,7 +988,7 @@ function stealthInit(config) {
           });
           define(stream, "getVideoTracks", {
             value: markNative(function getVideoTracks() {
-              return tracks.filter(track => track.kind === "videoinput");
+              return tracks.filter(track => track.kind === "video");
             }, "getVideoTracks", 0),
             writable: true,
             enumerable: true,
@@ -759,19 +1002,71 @@ function stealthInit(config) {
             enumerable: true,
             configurable: true,
           });
+          define(stream, "addTrack", {
+            value: markNative(function addTrack(track) {
+              if (!tracks.includes(track)) {
+                tracks.push(track);
+                const state = trackStates.get(track);
+                if (state) state.stream = this;
+                (streamStates.get(this) || streamState).active = tracks.some(
+                  entry => (trackStates.get(entry) || {}).readyState !== "ended"
+                );
+              }
+            }, "addTrack", 1),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(stream, "removeTrack", {
+            value: markNative(function removeTrack(track) {
+              const at = tracks.indexOf(track);
+              if (at < 0) return;
+              tracks.splice(at, 1);
+              const state = trackStates.get(track);
+              if (state && state.stream === this) state.stream = null;
+              (streamStates.get(this) || streamState).active = tracks.some(
+                entry => (trackStates.get(entry) || {}).readyState !== "ended"
+              );
+            }, "removeTrack", 1),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          define(stream, "clone", {
+            value: markNative(function clone() {
+              const copiedTracks = tracks.map(track => makeTrack(track.kind, "stream-clone|" + (cloneCounter += 1)));
+              return makeStream(null, copiedTracks);
+            }, "clone", 0),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
           return stream;
         };
         const granted = new Set(
           (Array.isArray(cfg.grantedPermissions) ? cfg.grantedPermissions : []).map(entry => String(entry).split(":")[0])
         );
-        const mediaGranted = granted.has("camera") || granted.has("microphone");
+        // Decide per requested kind: granting the microphone must not turn a real camera denial into
+        // a fake video stream. NotFoundError (no capture hardware in the shell) always falls back;
+        // NotAllowedError/NotReadableError only when every requested kind was actually granted.
+        const requestedKinds = constraints => {
+          const wanted = constraints || {};
+          const kinds = [];
+          if (wanted.audio) kinds.push("microphone");
+          if (wanted.video) kinds.push("camera");
+          if (kinds.length === 0) kinds.push("microphone", "camera");
+          return kinds;
+        };
         wrapMethod(MediaDevices.prototype, "getUserMedia", original =>
           function getUserMedia(constraints) {
+            const kinds = requestedKinds(constraints);
+            const allGranted = kinds.every(kind => granted.has(kind));
             const fallback = error => {
               const name = error && error.name;
-              // No capture hardware at all, or the context granted the permission but the shell still
-              // refuses: hand back a structurally valid stream instead of a dead promise.
-              if (name === "NotFoundError" || (mediaGranted && (name === "NotAllowedError" || name === "NotReadableError"))) {
+              // No capture hardware at all, or the context granted every requested kind but the shell
+              // still refuses: hand back a structurally valid stream instead of a dead promise. A real
+              // denial for an ungranted kind reaches the page unchanged.
+              if (name === "NotFoundError" || (allGranted && (name === "NotAllowedError" || name === "NotReadableError"))) {
                 return makeStream(constraints);
               }
               throw error;
@@ -786,11 +1081,13 @@ function stealthInit(config) {
               value => ({ kind: "ok", value }),
               error => ({ kind: "error", error })
             );
-            // The shell has no media service, so the native promise can stay pending forever. Only with a
-            // granted permission is a timeout taken as "no capture hardware" and answered with the fake
-            // stream; otherwise the real (pending) prompt behaviour is kept.
-            if (!mediaGranted) return native.then(outcome => {
+            // The shell has no media service, so the native promise can stay pending forever. Only with
+            // every requested kind granted is a timeout taken as "no capture hardware" and answered with
+            // the fake stream; otherwise the real (pending) prompt behaviour is kept. NotFoundError still
+            // falls back on the ungranted path so the device list and getUserMedia stay consistent.
+            if (!allGranted) return native.then(outcome => {
               if (outcome.kind === "ok") return outcome.value;
+              if (outcome.error && outcome.error.name === "NotFoundError") return makeStream(constraints);
               throw outcome.error;
             });
             const timer = new Promise(resolve => setTimeout(() => resolve({ kind: "timeout" }), 2500));
@@ -870,7 +1167,47 @@ function stealthInit(config) {
     function workerInit(workerCfg) {
       const PATCHED = new WeakMap();
       const ORIGINAL_TO_STRING = Function.prototype.toString;
+      function nativeShape(fn) {
+        if (!fn || !Object.prototype.hasOwnProperty.call(fn, "prototype")) return fn;
+        try {
+          const methodHolder = { lcNative() {} };
+          return new Proxy(methodHolder.lcNative, {
+            apply(target, thisArg, args) {
+              return Reflect.apply(fn, thisArg, args);
+            },
+            get(target, prop, receiver) {
+              if (prop === "prototype") return undefined;
+              return Reflect.get(fn, prop, receiver);
+            },
+            getOwnPropertyDescriptor(target, prop) {
+              if (prop === "prototype") return undefined;
+              const desc = Object.getOwnPropertyDescriptor(fn, prop);
+              if (desc) desc.configurable = true;
+              return desc;
+            },
+            has(target, prop) {
+              if (prop === "prototype") return false;
+              return Reflect.has(fn, prop);
+            },
+            ownKeys() {
+              return Reflect.ownKeys(fn).filter(key => key !== "prototype");
+            },
+            defineProperty(target, prop, desc) {
+              return Reflect.defineProperty(fn, prop, desc);
+            },
+            deleteProperty(target, prop) {
+              return Reflect.deleteProperty(fn, prop);
+            },
+            getPrototypeOf() {
+              return Function.prototype;
+            },
+          });
+        } catch (error) {
+          return fn;
+        }
+      }
       function mark(fn, label, arity) {
+        fn = nativeShape(fn);
         PATCHED.set(fn, "function " + label + "() { [native code] }");
         try {
           Object.defineProperty(fn, "name", { value: label, configurable: true });
@@ -949,16 +1286,40 @@ function stealthInit(config) {
         }
       }
       // A worker started from a blob would expose blob: in self.location; report the real script URL.
+      // Every WorkerLocation IDL attribute must be overridden: the inherited native getters read
+      // internal slots and throw "Illegal invocation" on a synthetic receiver.
       if (workerCfg.href) {
         try {
+          const parsed = new URL(workerCfg.href);
           const current = self.location;
           const spoof = Object.create(Object.getPrototypeOf(current));
-          define(spoof, "href", { value: workerCfg.href, enumerable: true, configurable: true });
+          const fields = {
+            href: parsed.href,
+            protocol: parsed.protocol,
+            host: parsed.host,
+            hostname: parsed.hostname,
+            port: parsed.port,
+            pathname: parsed.pathname,
+            search: parsed.search,
+            hash: parsed.hash,
+            origin: parsed.origin,
+          };
+          for (const key of Object.keys(fields)) {
+            const value = fields[key];
+            define(spoof, key, {
+              get: mark(function locationField() {
+                return value;
+              }, "get " + key),
+              enumerable: true,
+              configurable: true,
+            });
+          }
           define(spoof, "toString", {
             value: mark(function toString() {
-              return workerCfg.href;
+              return parsed.href;
             }, "toString", 0),
             writable: true,
+            enumerable: false,
             configurable: true,
           });
           define(self, "location", {
@@ -969,7 +1330,7 @@ function stealthInit(config) {
             configurable: true,
           });
         } catch (error) {
-          /* non-configurable location */
+          /* non-configurable location or unparseable href: keep the real one */
         }
       }
     }
@@ -977,27 +1338,48 @@ function stealthInit(config) {
     const NativeWorker = window.Worker;
     const preamble = absolute =>
       "(" + workerInit.toString() + ")(" + JSON.stringify({ ...workerConfig, href: absolute }) + ");";
+    // Surface an import failure through the worker error event, just as a native worker whose source
+    // cannot be loaded would do. Blob URL revocation is delayed below so the import is not cut short.
     const buildWorkerSource = absolute =>
       preamble(absolute) +
       "try{importScripts(" +
       JSON.stringify(absolute) +
       ")}catch(error){setTimeout(function(){throw error},0)};";
     // Module workers have no importScripts: rely on top-level await so the patches land before the real
-    // module is evaluated.
+    // module is evaluated. Queued messages keep their ports/origin so transferables survive the replay.
     const buildModuleSource = absolute =>
       preamble(absolute) +
       "var lcQueue = [];" +
       "var lcCapture = function (event) { lcQueue.push(event); };" +
       "self.addEventListener(\"message\", lcCapture);" +
-      "await import(" +
+      "try{await import(" +
       JSON.stringify(absolute) +
-      ");" +
+      ");}finally{" +
       "self.removeEventListener(\"message\", lcCapture);" +
-      "lcQueue.forEach(function (event) { self.dispatchEvent(new MessageEvent(\"message\", { data: event.data })); });" +
-      "lcQueue = [];";
+      "lcQueue.forEach(function (event) { self.dispatchEvent(new MessageEvent(\"message\", { data: event.data, origin: event.origin, lastEventId: event.lastEventId, source: event.source, ports: event.ports })); });" +
+      "lcQueue = [];}";
 
+    // A page may revoke an original blob URL immediately after `new Worker(url)`. Defer only those
+    // revocations until the wrapper has had time to import the source; unrelated URL cleanup is untouched.
+    const delayedRevokes = new Map();
+    wrapMethod(URL, "revokeObjectURL", original =>
+      function revokeObjectURL(url) {
+        const value = String(url);
+        if (!delayedRevokes.has(value)) return original.call(this, url);
+        if (delayedRevokes.get(value) === null) {
+          const timer = setTimeout(function releaseOriginalWorkerUrl() {
+            delayedRevokes.delete(value);
+            try { original.call(URL, value); } catch (error) { /* already gone */ }
+          }, 30000);
+          delayedRevokes.set(value, timer);
+        }
+        return undefined;
+      }
+    );
+
+    const workerProtoPatched = new WeakSet();
     const workerProxy = new Proxy(NativeWorker, {
-      construct(target, args) {
+      construct(target, args, newTarget) {
         const [url, options] = args;
         const settingsForWorker = options || {};
         const isModule = settingsForWorker.type === "module";
@@ -1005,16 +1387,29 @@ function stealthInit(config) {
         try {
           absolute = new URL(String(url), typeof location !== "undefined" ? location.href : undefined).href;
         } catch (error) {
-          return Reflect.construct(target, args);
+          return Reflect.construct(target, args, newTarget === workerProxy ? target : newTarget);
+        }
+        // These schemes can be imported by the wrapper. Other schemes keep native behavior.
+        if (!/^(?:https?|blob|data):/i.test(absolute)) {
+          return Reflect.construct(target, args, newTarget === workerProxy ? target : newTarget);
         }
         let blobUrl;
         try {
           const source = isModule ? buildModuleSource(absolute) : buildWorkerSource(absolute);
           blobUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
         } catch (error) {
-          return Reflect.construct(target, args);
+          return Reflect.construct(target, args, newTarget === workerProxy ? target : newTarget);
         }
-        const worker = Reflect.construct(target, [blobUrl, settingsForWorker]);
+        let worker;
+        try {
+          if (/^blob:/i.test(absolute) && !delayedRevokes.has(absolute)) delayedRevokes.set(absolute, null);
+          worker = Reflect.construct(target, [blobUrl, settingsForWorker], newTarget === workerProxy ? target : newTarget);
+        } catch (error) {
+          // CSP worker-src restrictions reject the blob: fall back to the original URL so the page
+          // keeps a working (unpatched) worker instead of a dead constructor call.
+          try { URL.revokeObjectURL(blobUrl); } catch (revokeError) { /* already gone */ }
+          return Reflect.construct(target, args, newTarget === workerProxy ? target : newTarget);
+        }
         setTimeout(function releaseWorkerUrl() {
           try {
             URL.revokeObjectURL(blobUrl);
@@ -1024,7 +1419,29 @@ function stealthInit(config) {
         }, 30000);
         return worker;
       },
+      get(target, prop, receiver) {
+        if (prop === "prototype") {
+          const proto = Reflect.get(target, prop, receiver);
+          if (proto && typeof proto === "object" && !workerProtoPatched.has(proto)) {
+            workerProtoPatched.add(proto);
+            try {
+              Object.defineProperty(proto, "constructor", { value: workerProxy, writable: true, enumerable: false, configurable: true });
+            } catch (error) {
+              /* frozen prototype */
+            }
+          }
+          return proto;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
     });
+    PATCHED.set(workerProxy, "function Worker() { [native code] }");
+    try {
+      Object.defineProperty(workerProxy, "name", { value: "Worker", configurable: true });
+      Object.defineProperty(workerProxy, "length", { value: NativeWorker.length, configurable: true });
+    } catch (error) {
+      /* frozen */
+    }
     define(window, "Worker", { value: workerProxy, writable: true, enumerable: false, configurable: true });
   }
 }

@@ -22,10 +22,11 @@ INTERSTITIAL_TITLE = re.compile(
     re.IGNORECASE,
 )
 
+# Challenge-scoped selectors first: a bare input[type="checkbox"] also matches cookie-consent and
+# subscribe boxes elsewhere on the interstitial, which must never be clicked before the real widget.
 CHECKBOX_SELECTORS = (
-    'input[type="checkbox"]',
-    ".cb-lb input[type='checkbox']",
     "#challenge-stage input[type='checkbox']",
+    ".cb-lb input[type='checkbox']",
     "label.cb-lb",
     ".cf-turnstile",
     "#turnstile-wrapper",
@@ -44,7 +45,14 @@ def create_rng(source: Any = None) -> Callable[[], float]:
     """mulberry32; accepts a callable, a number, or nothing."""
     if callable(source):
         return source
-    state = (int(source) if source is not None else int(time.time() * 1000) ^ 0x5DEECE66D) & _MASK
+    if source is None:
+        import random as _random
+
+        # Mirror behavior.js: Date.now() ^ (Math.random() * 0xffffffff) — two default RNGs created in
+        # the same millisecond must not produce identical sequences.
+        state = (int(time.time() * 1000) ^ int(_random.random() * 0xFFFFFFFF)) & _MASK
+    else:
+        state = int(source) & _MASK
 
     def random() -> float:
         nonlocal state
@@ -70,6 +78,8 @@ def bezier_path(
     curvature: float = 0.18,
 ) -> list[dict[str, float]]:
     """Cubic Bezier path with a modest bow, ease-in/out timing and per-step jitter."""
+    if not origin or not target:
+        raise TypeError("bezier_path requires from and to points")
     random = create_rng(rng)
     dx = target["x"] - origin["x"]
     dy = target["y"] - origin["y"]
@@ -146,8 +156,11 @@ def is_challenge_status(status: Any) -> bool:
 
 
 def looks_cleared(state: dict[str, Any]) -> bool:
-    if not is_challenge_status(state.get("status")):
+    status = state.get("status")
+    if status == "ok":
         return True
+    if not is_challenge_status(status):
+        return False
     return not INTERSTITIAL_TITLE.search(str(state.get("title") or ""))
 
 
@@ -540,6 +553,7 @@ def solve_turnstile(
     url: str | None = None,
     timeout_ms: float = 60000,
     poll_interval_ms: float = POLL_DEFAULT_MS,
+    require_cookie: bool = True,
     rng: Any = None,
 ) -> dict[str, Any]:
     """Move to the control, hover, click once, then wait for release or timeout."""
@@ -567,7 +581,7 @@ def solve_turnstile(
     except BaseException as error:
         steps.append({"step": "click-failed", "error": str(error)})
     remaining = max(1000, timeout_ms - (time.monotonic() - started) * 1000)
-    result = wait_for_clearance(page, url=url, timeout_ms=remaining, poll_interval_ms=poll_interval_ms)
+    result = wait_for_clearance(page, url=url, timeout_ms=remaining, poll_interval_ms=poll_interval_ms, require_cookie=require_cookie)
     steps.append({"step": "settled", "cleared": result["cleared"], "reason": result["reason"], "waitedMs": result["waitedMs"]})
     return {
         "attempted": True,
@@ -586,6 +600,7 @@ async def solve_turnstile_async(
     url: str | None = None,
     timeout_ms: float = 60000,
     poll_interval_ms: float = POLL_DEFAULT_MS,
+    require_cookie: bool = True,
     rng: Any = None,
 ) -> dict[str, Any]:
     import asyncio
@@ -614,7 +629,7 @@ async def solve_turnstile_async(
     except BaseException as error:
         steps.append({"step": "click-failed", "error": str(error)})
     remaining = max(1000, timeout_ms - (time.monotonic() - started) * 1000)
-    result = await wait_for_clearance_async(page, url=url, timeout_ms=remaining, poll_interval_ms=poll_interval_ms)
+    result = await wait_for_clearance_async(page, url=url, timeout_ms=remaining, poll_interval_ms=poll_interval_ms, require_cookie=require_cookie)
     steps.append({"step": "settled", "cleared": result["cleared"], "reason": result["reason"], "waitedMs": result["waitedMs"]})
     return {
         "attempted": True,

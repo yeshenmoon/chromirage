@@ -231,6 +231,9 @@ describe("cross-field consistency engine", () => {
 
     const hardware = assertFingerprintCoherence(coherentRaw({ "navigator.hardwareConcurrency": 0, "navigator.deviceMemory": 3 }), options());
     assert.equal(checkById(hardware, "hardware.plausible").consistent, false);
+
+    const partiallyReadable = assertFingerprintCoherence(coherentRaw({ "navigator.deviceMemory": null }), options());
+    assert.equal(checkById(partiallyReadable, "hardware.plausible").consistent, null);
   });
 
   it("flags non-native patches, wrong descriptor shapes, broken prototypes and unstable noise", () => {

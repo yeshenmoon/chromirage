@@ -280,6 +280,103 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
     }
   });
 
+  it("keeps RTC methods on EventTarget.prototype and preserves event-handler assignment", async () => {
+    const page = await startPage();
+    const ctx = await launchContext({ proxy: null, headless: true, stealth: true });
+    try {
+      const target = await ctx.newPage();
+      await target.goto(page.url, { waitUntil: "domcontentloaded" });
+      const out = await target.evaluate(async () => {
+        const plain = new EventTarget();
+        let plainCalls = 0;
+        plain.addEventListener("probe", () => { plainCalls += 1; });
+        plain.dispatchEvent(new Event("probe"));
+        const pc = new RTCPeerConnection();
+        const listener = () => {};
+        pc.onicecandidate = listener;
+        const battery = await navigator.getBattery();
+        const batteryListener = () => {};
+        battery.onchargingchange = batteryListener;
+        const batteryDescriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(battery), "onchargingchange");
+        const result = {
+          ownAdd: Object.hasOwn(pc, "addEventListener"),
+          ownRemove: Object.hasOwn(pc, "removeEventListener"),
+          rtcProtoAdd: Object.hasOwn(RTCPeerConnection.prototype, "addEventListener"),
+          eventTargetAdd: Object.hasOwn(EventTarget.prototype, "addEventListener"),
+          nativeSource: Function.prototype.toString.call(EventTarget.prototype.addEventListener),
+          plainCalls,
+          listenerRoundTrip: pc.onicecandidate === listener,
+          batteryRoundTrip: battery.onchargingchange === batteryListener,
+          batteryHasSetter: Boolean(batteryDescriptor && batteryDescriptor.set),
+          objectHeap: Object.prototype.jsHeapSizeLimit === undefined,
+        };
+        pc.close();
+        return result;
+      });
+      assert.equal(out.ownAdd, false);
+      assert.equal(out.ownRemove, false);
+      assert.equal(out.rtcProtoAdd, false);
+      assert.equal(out.eventTargetAdd, true);
+      assert.match(out.nativeSource, /^function addEventListener\(\) \{ \[native code\] \}$/);
+      assert.equal(out.plainCalls, 1, "non-RTC EventTargets must pass through unchanged");
+      assert.equal(out.listenerRoundTrip, true);
+      assert.equal(out.batteryRoundTrip, true);
+      assert.equal(out.batteryHasSetter, true);
+      assert.equal(out.objectHeap, true, "synthetic memory must not pollute Object.prototype");
+    } finally {
+      await ctx.close();
+      page.server.close();
+    }
+  });
+
+  it("clones synthetic media streams independently and keeps stop() native-compatible", async () => {
+    const page = await startPage();
+    const ctx = await launchContext({ proxy: null, headless: true, stealth: true, permissions: ["camera", "microphone"] });
+    try {
+      const target = await ctx.newPage();
+      await target.goto(page.url, { waitUntil: "domcontentloaded" });
+      const out = await target.evaluate(async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        const copy = stream.clone();
+        const original = stream.getTracks();
+        const cloned = copy.getTracks();
+        let endedCalls = 0;
+        let onendedCalls = 0;
+        original[0].addEventListener("ended", () => { endedCalls += 1; });
+        original[0].onended = () => { onendedCalls += 1; };
+        original[0].stop();
+        const trackCloneA = original[1].clone();
+        const trackCloneB = original[1].clone();
+        const beforeRemove = {
+          distinct: cloned.every((track, index) => track !== original[index]),
+          newIds: cloned.every((track, index) => track.id !== original[index].id),
+          newStreamId: copy.id !== stream.id,
+          active: copy.active,
+          endedCalls,
+          onendedCalls,
+          trackCloneIdsDiffer: trackCloneA.id !== trackCloneB.id,
+        };
+        for (const track of copy.getTracks()) copy.removeTrack(track);
+        const afterRemove = { count: copy.getTracks().length, active: copy.active, originalCount: stream.getTracks().length };
+        for (const track of [...stream.getTracks(), trackCloneA, trackCloneB]) track.stop();
+        return { beforeRemove, afterRemove };
+      });
+      assert.deepEqual(out.beforeRemove, {
+        distinct: true,
+        newIds: true,
+        newStreamId: true,
+        active: true,
+        endedCalls: 0,
+        onendedCalls: 0,
+        trackCloneIdsDiffer: true,
+      });
+      assert.deepEqual(out.afterRemove, { count: 0, active: false, originalCount: 2 });
+    } finally {
+      await ctx.close();
+      page.server.close();
+    }
+  });
+
   it("fills the headless-only gaps and carries the same identity into Workers", async () => {
     const page = await startPage();
     const ctx = await launchContext({
@@ -313,6 +410,32 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
           worker.terminate();
           return data;
         };
+        const blobProbe = async () => {
+          const source = "self.postMessage({webdriver:navigator.webdriver,cores:navigator.hardwareConcurrency,memory:navigator.deviceMemory,platform:navigator.platform,languages:Array.from(navigator.languages||[]),href:String(self.location.href)});";
+          const blobUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+          const worker = new Worker(blobUrl);
+          URL.revokeObjectURL(blobUrl);
+          const data = await new Promise(resolve => {
+            const timer = setTimeout(() => resolve({ timeout: true }), 3000);
+            worker.onmessage = event => {
+              clearTimeout(timer);
+              resolve({ ...event.data, expectedHref: blobUrl });
+            };
+            worker.onerror = event => {
+              clearTimeout(timer);
+              resolve({ error: String(event.message || event) });
+            };
+          });
+          worker.terminate();
+          return data;
+        };
+        const subclassProbe = () => {
+          class ExtendedWorker extends Worker { marker() { return 42; } }
+          const worker = new ExtendedWorker("/worker.mjs");
+          const result = { instanceOf: worker instanceof ExtendedWorker, marker: worker.marker() };
+          worker.terminate();
+          return result;
+        };
         const capture = async () => {
           try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
@@ -338,6 +461,8 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
           supported: gl ? gl.getSupportedExtensions().includes("WEBGL_debug_renderer_info") : false,
           worker: await workerProbe(null),
           moduleWorker: await workerProbe("module"),
+          blobWorker: await blobProbe(),
+          subclass: subclassProbe(),
           capture: await capture(),
           uaData: navigator.userAgentData
             ? {
@@ -369,10 +494,18 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
       // Module workers are patched too, and neither flavour leaks the injection blob URL.
       assert.equal(out.moduleWorker.webdriver, false);
       assert.deepEqual(out.moduleWorker.languages, ["de-DE", "de", "en"]);
+      assert.equal(out.blobWorker.webdriver, false, JSON.stringify(out.blobWorker));
+      assert.equal(out.blobWorker.cores, info.hardwareConcurrency);
+      assert.equal(out.blobWorker.memory, info.deviceMemory);
+      assert.equal(out.blobWorker.platform, info.platform);
+      assert.deepEqual(out.blobWorker.languages, ["de-DE", "de", "en"]);
+      assert.equal(out.blobWorker.href, out.blobWorker.expectedHref, "immediate revoke must not kill the Blob Worker");
+      assert.deepEqual(out.subclass, { instanceOf: true, marker: 42 });
       assert.match(out.worker.href, /\/worker\.mjs$/);
       assert.match(out.moduleWorker.href, /\/worker\.mjs$/);
       // Granted camera/microphone plus no capture hardware must not leave getUserMedia pending.
-      assert.deepEqual(out.capture.tracks, ["audioinput", "videoinput"]);
+      // MediaStreamTrack.kind uses the native "audio"/"video" vocabulary.
+      assert.deepEqual(out.capture.tracks, ["audio", "video"]);
       assert.equal(out.capture.active, true);
       // userAgentData is synthesised in a secure context when the build lacks it.
       assert.ok(out.uaData, "userAgentData should be present");

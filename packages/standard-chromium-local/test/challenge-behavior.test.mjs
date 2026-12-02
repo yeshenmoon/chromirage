@@ -150,6 +150,17 @@ describe("challenge preset", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it("does not treat a hard block with a stale cookie as cleared", async () => {
+    const page = {
+      url: () => "https://example.com/",
+      title: async () => "Access denied",
+      content: async () => "<!doctype html><title>Access denied</title>",
+      context: () => ({ cookies: async () => [{ name: "cf_clearance" }] }),
+    };
+    const result = await waitForClearance(page, { url: "https://example.com/", timeoutMs: 5, pollIntervalMs: 1 });
+    assert.equal(result.cleared, false);
+    assert.equal(result.status, "blocked");
+  });
 });
 
 describe("challenge flow against a local Turnstile-shaped page", { skip: !hasChromium }, () => {

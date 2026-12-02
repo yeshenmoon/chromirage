@@ -153,10 +153,10 @@ export function buildReport({ raw, acceptLanguageHeader, expected, stealth = fal
   fields["webgl.UNMASKED_VENDOR_WEBGL"] = field(raw.webgl?.vendor ?? null, { available: Boolean(raw.webgl?.available) });
   fields["webgl.UNMASKED_RENDERER_WEBGL"] = field(raw.webgl?.renderer ?? null, { available: Boolean(raw.webgl?.available) });
 
-  const perm = raw["permissions.notifications"];
+  const perm = raw["permissions.notifications"] || {};
   const permissionPairs = new Set(["default:prompt", "granted:granted", "denied:denied"]);
   const permissionConsistent =
-    perm.notificationPermission === null || perm.queryState === null
+    perm.notificationPermission == null || perm.queryState == null
       ? null
       : permissionPairs.has(`${perm.notificationPermission}:${perm.queryState}`);
   fields["permissions.notifications"] = field(perm, {

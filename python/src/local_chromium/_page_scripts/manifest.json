@@ -4,14 +4,14 @@
     "stealth_init.js": {
       "module": "stealth.js",
       "export": "STEALTH_INIT_SOURCE",
-      "sha256": "d239cea48c0a56159139a79391fd04200797d2e65d92b2abf8a97ac26fe9cb64",
-      "bytes": 42384
+      "sha256": "41a4bd69aad5f4d4d0e5bddb2573e0ea79adf7cd1779715c6cba0a3b90d1730b",
+      "bytes": 61046
     },
     "fingerprint_init.js": {
       "module": "fingerprint.js",
       "export": "FINGERPRINT_INIT_SOURCE",
-      "sha256": "3615787acdf0c76de90073076696a821e6b11e35bc9f03fd7e8f5dc2093a8560",
-      "bytes": 15085
+      "sha256": "c3584af8e813c8770a364f17064e57c74b1353c800b0128369f8e0827e2b1a50",
+      "bytes": 17795
     },
     "snapshot.js": {
       "module": "consistency.js",
@@ -22,8 +22,8 @@
     "coherence.js": {
       "module": "consistency.js",
       "export": "FINGERPRINT_COHERENCE_SOURCE",
-      "sha256": "e96cc55bc45dd2158597abed3f4ee9b31196201224e20ab2ff1e53374aba4120",
-      "bytes": 31875
+      "sha256": "dc6098291e9b42f96c8b515c3aefaf320e36829a25b3770ceb1d9f22aada7f0e",
+      "bytes": 33797
     }
   },
   "data": {

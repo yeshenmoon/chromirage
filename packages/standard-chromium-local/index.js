@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 import {
   ProxyUnreachableError,
@@ -72,11 +73,13 @@ export {
 
 // Stealth / fingerprint / behaviour surface (opt-in).
 export {
+  FINGERPRINT_VERSION,
   buildFingerprintScript,
   deriveFingerprint,
   fingerprintFilePath,
   loadFingerprint,
   resolveFingerprintOption,
+  saveFingerprint,
   seedForProfile,
   summarizeFingerprint,
   userAgentFor,
@@ -517,6 +520,16 @@ function preparePageIdentity({ settings, stealthOption, fingerprintOption, userD
       ? userAgentMetadataFor(settings.userAgent, host)
       : null;
   const record = fingerprint ? fingerprint.fingerprint : null;
+  // Without a fingerprint record, derive the media-device seed from the profile directory so two
+  // profiles never share one device identity; ephemeral contexts get a fresh random seed.
+  let deviceSeed;
+  if (record) {
+    deviceSeed = record.canvasSeed;
+  } else if (userDataDir) {
+    deviceSeed = parseInt(createHash("sha256").update("device:" + userDataDir).digest("hex").slice(0, 8), 16) >>> 0;
+  } else {
+    deviceSeed = randomBytes(4).readUInt32BE(0) >>> 0;
+  }
   const scripts = [];
   const stealthScript = buildStealthScript(stealthOption, {
     permissions: settings.permissions,
@@ -524,7 +537,7 @@ function preparePageIdentity({ settings, stealthOption, fingerprintOption, userD
     headless: headless !== false,
     hardwareConcurrency: record ? record.hardwareConcurrency : undefined,
     deviceMemory: record ? record.deviceMemory : 8,
-    deviceSeed: record ? record.canvasSeed : undefined,
+    deviceSeed,
     platform: record ? record.platform : navigatorPlatformFor(host),
     languages: record ? record.languages : languagesForWorker(settings),
     userAgent: settings.userAgent,
@@ -565,8 +578,11 @@ function attachPageIdentity(target, prepared) {
  * Under a proxy the page-level candidate filter alone is not enough: also switch on Chromium's own
  * "no non-proxied UDP" policy so ICE never leaves around the tunnel. An explicit option always wins.
  */
-function autoWebrtcPolicy(explicitPolicy, stealthOption, proxyActive) {
+function autoWebrtcPolicy(explicitPolicy, stealthOption, proxyActive, explicitOff = false) {
   if (explicitPolicy) return explicitPolicy;
+  // An explicit `webrtcLeakPrevention: false` must beat the proxy-driven automatic policy; only an
+  // absent option (undefined) lets the automatic switch engage.
+  if (explicitOff) return null;
   const stealthWebrtc = stealthOption && stealthOption.settings.webrtc !== false;
   return proxyActive && stealthWebrtc ? "disable_non_proxied_udp" : null;
 }
@@ -593,7 +609,7 @@ export async function launch(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
-  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge));
+  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
@@ -758,7 +774,7 @@ export async function launchContext(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
-  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge));
+  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;
@@ -868,7 +884,7 @@ export async function launchPersistentContext(options) {
     onProxyError: options.onProxyError,
     caTrust,
   });
-  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge));
+  const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
   let xvfbSession = null;

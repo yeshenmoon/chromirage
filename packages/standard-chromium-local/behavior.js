@@ -207,9 +207,11 @@ export function isChallengeStatus(status) {
  * interstitial forever. Once the clearance cookie is there and the title is no longer a challenge title,
  * the page counts as cleared.
  */
-function looksCleared(state) {
-  if (isChallengeStatus(state.status) === false) return true;
-  return !INTERSTITIAL_TITLE.test(state.title || "");
+export function looksCleared(state) {
+  const status = state && state.status;
+  if (status === "ok") return true;
+  if (!isChallengeStatus(status)) return false;
+  return !INTERSTITIAL_TITLE.test((state && state.title) || "");
 }
 
 /**
@@ -265,10 +267,11 @@ export async function waitForClearance(page, { url, timeoutMs = 60000, pollInter
   };
 }
 
+// Challenge-scoped selectors first: a bare input[type="checkbox"] also matches cookie-consent and
+// subscribe boxes elsewhere on the interstitial, which must never be clicked before the real widget.
 const CHECKBOX_SELECTORS = [
-  'input[type="checkbox"]',
-  ".cb-lb input[type='checkbox']",
   "#challenge-stage input[type='checkbox']",
+  ".cb-lb input[type='checkbox']",
   "label.cb-lb",
   ".cf-turnstile",
   "#turnstile-wrapper",
@@ -347,7 +350,7 @@ export async function locateTurnstile(page) {
  * Move to the Turnstile control, hover, click once, then keep waiting until the challenge resolves
  * or the budget runs out. Returns a step-by-step trace so the doctor can show what happened.
  */
-export async function solveTurnstile(page, { url, timeoutMs = 60000, pollIntervalMs = POLL_DEFAULT_MS, rng: rngSource } = {}) {
+export async function solveTurnstile(page, { url, timeoutMs = 60000, pollIntervalMs = POLL_DEFAULT_MS, requireCookie = true, rng: rngSource } = {}) {
   const rng = createRng(rngSource);
   const steps = [];
   const startedAt = Date.now();
@@ -367,17 +370,29 @@ export async function solveTurnstile(page, { url, timeoutMs = 60000, pollInterva
   await sleep(Math.round(80 + rng() * 200));
 
   let clicked = false;
+  let pressed = false;
   try {
     await page.mouse.down({ button: "left" });
+    pressed = true;
     await sleep(Math.round(55 + rng() * 70));
     await page.mouse.up({ button: "left" });
+    pressed = false;
     clicked = true;
     steps.push({ step: "clicked", point: located.point });
   } catch (error) {
     steps.push({ step: "click-failed", error: String(error && error.message ? error.message : error) });
+  } finally {
+    // Never leave the button held down: a failed up() would keep every later click in drag state.
+    if (pressed) {
+      try {
+        await page.mouse.up({ button: "left" });
+      } catch {
+        /* best effort */
+      }
+    }
   }
 
-  const result = await waitForClearance(page, { url, timeoutMs: Math.max(1000, timeoutMs - (Date.now() - startedAt)), pollIntervalMs });
+  const result = await waitForClearance(page, { url, timeoutMs: Math.max(1000, timeoutMs - (Date.now() - startedAt)), pollIntervalMs, requireCookie });
   steps.push({ step: "settled", cleared: result.cleared, reason: result.reason, waitedMs: result.waitedMs });
   return { attempted: true, clicked, cleared: result.cleared, steps, waitedMs: Date.now() - startedAt, located, result };
 }

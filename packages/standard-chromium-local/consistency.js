@@ -511,8 +511,11 @@ function hostOfUserAgent(userAgent) {
 function hostOfRenderer(renderer) {
   if (typeof renderer !== "string") return null;
   if (/Metal|Apple/i.test(renderer)) return "darwin";
+  // Mesa/llvmpipe are Linux-only ANGLE backends and must win over the GPU-family tokens: the Linux
+  // catalogue's "ANGLE (Intel, Mesa Intel(R) UHD Graphics ...)" also contains "Intel(R) UHD".
+  if (/Mesa|llvmpipe/i.test(renderer)) return "linux";
   if (/Direct3D|D3D11|NVIDIA|Intel\(R\) UHD|Radeon/i.test(renderer)) return "win32";
-  if (/Mesa|OpenGL|llvmpipe/i.test(renderer)) return "linux";
+  if (/OpenGL/i.test(renderer)) return "linux";
   return null;
 }
 
@@ -617,9 +620,11 @@ export function assertFingerprintCoherence(raw, options = {}) {
         rendererHost === null || navHost === null ? null : rendererHost === navHost,
         rendererHost === null
           ? "the WebGL renderer string has no recognisable platform family"
-          : rendererHost === navHost
-            ? "the WebGL renderer family matches the platform (" + navHost + ")"
-            : "the WebGL renderer looks like " + rendererHost + " but the platform is " + navHost
+          : navHost === null
+            ? "the navigator platform is not recognisable, cannot compare with the renderer"
+            : rendererHost === navHost
+              ? "the WebGL renderer family matches the platform (" + navHost + ")"
+              : "the WebGL renderer looks like " + rendererHost + " but the platform is " + navHost
       )
     );
     const vendorInVendor = vendorToken(webgl.vendor);
@@ -657,16 +662,20 @@ export function assertFingerprintCoherence(raw, options = {}) {
   if (dpr !== null && dpr <= 0) screenProblems.push("devicePixelRatio <= 0");
   if (screenWidth !== null && innerWidth !== null && innerWidth > screenWidth) screenProblems.push("innerWidth > screen.width");
   if (screenHeight !== null && innerHeight !== null && innerHeight > screenHeight) screenProblems.push("innerHeight > screen.height");
+  // A read failure must not pass as "consistent": only assert when the core fields were captured.
+  const screenReadable = screenWidth !== null && screenHeight !== null && availWidth !== null && availHeight !== null;
   checks.push(
     check(
       "screen.chain",
       "screen.*",
       { width: screenWidth, height: screenHeight, availWidth, availHeight, colorDepth, pixelDepth, dpr, innerWidth, innerHeight },
       "avail <= full, depth fields equal, viewport inside the screen",
-      screenProblems.length === 0 ? true : false,
-      screenProblems.length === 0
-        ? "the screen, depth and viewport values are internally consistent"
-        : "screen chain is inconsistent: " + screenProblems.join(", ")
+      !screenReadable ? null : screenProblems.length === 0,
+      !screenReadable
+        ? "the screen values could not be read, the chain was not checked"
+        : screenProblems.length === 0
+          ? "the screen, depth and viewport values are internally consistent"
+          : "screen chain is inconsistent: " + screenProblems.join(", ")
     )
   );
 
@@ -723,9 +732,11 @@ export function assertFingerprintCoherence(raw, options = {}) {
 
   // 7. Notification permission surfaces
   const permissions = get("permissions.notifications") || {};
-  const permissionPairs = new Set(["default:prompt", "prompt:prompt", "granted:granted", "denied:denied"]);
+  // Notification.permission only ever reports default/granted/denied; "prompt" is the query
+  // vocabulary. A "prompt:prompt" pair is unreachable in a real browser and must not pass.
+  const permissionPairs = new Set(["default:prompt", "granted:granted", "denied:denied"]);
   const permissionConsistent =
-    permissions.notificationPermission === null || permissions.queryState === null
+    permissions.notificationPermission == null || permissions.queryState == null
       ? null
       : permissionPairs.has(permissions.notificationPermission + ":" + permissions.queryState);
   checks.push(
@@ -876,19 +887,22 @@ export function assertFingerprintCoherence(raw, options = {}) {
       fingerprint ? "assert" : "info"
     )
   );
-  if (canvasSame.sameDataURL === false || canvasSame.sameImageData === false) {
-    checks.push(
-      check(
-        "determinism.canvasRepeat",
-        "canvas",
-        canvasSame,
-        "repeated reads of one canvas stay stable",
-        false,
-        "reading the same canvas twice returned different values",
-        "assert"
-      )
-    );
-  }
+  const canvasRepeatReadable = typeof canvasSame.sameDataURL === "boolean" && typeof canvasSame.sameImageData === "boolean";
+  checks.push(
+    check(
+      "determinism.canvasRepeat",
+      "canvas",
+      canvasSame,
+      "repeated reads of one canvas stay stable",
+      !canvasRepeatReadable ? null : canvasSame.sameDataURL && canvasSame.sameImageData,
+      !canvasRepeatReadable
+        ? "the repeated-read probe could not run"
+        : canvasSame.sameDataURL && canvasSame.sameImageData
+          ? "reading the same canvas twice returned identical values"
+          : "reading the same canvas twice returned different values",
+      fingerprint ? "assert" : "info"
+    )
+  );
   const audioFirst = get("audio.first");
   const audioSecond = get("audio.second");
   if (audioFirst !== null && audioFirst !== undefined) {
@@ -938,9 +952,14 @@ export function assertFingerprintCoherence(raw, options = {}) {
       "navigator.hardwareConcurrency",
       { cores, memory },
       "cores 1..64, memory in {2,4,8,16,32}",
-      hardwareProblems.length === 0 ? true : false,
-      hardwareProblems.length === 0 ? "hardware values are plausible" : hardwareProblems.join("; "),
-      "assert"
+      cores === null || memory === null ? null : hardwareProblems.length === 0,
+      cores === null || memory === null
+        ? "one or both hardware values could not be read, plausibility was not checked"
+        : hardwareProblems.length === 0
+          ? "hardware values are plausible"
+          : hardwareProblems.join("; "),
+      // Without the layers this is a report about the host, not an alignment assertion.
+      stealth || fingerprint ? "assert" : "info"
     )
   );
 
@@ -976,16 +995,20 @@ export function assertFingerprintCoherence(raw, options = {}) {
 
   // 16. Headless UA token
   if (stealth) {
+    const uaValue = get("navigator.userAgent");
+    const uaReadable = typeof uaValue === "string" && uaValue.length > 0;
     checks.push(
       check(
         "ua.headlessToken",
         "navigator.userAgent",
-        get("navigator.userAgent"),
+        uaValue,
         "no HeadlessChrome token",
-        !HEADLESS_UA_TOKEN.test(String(get("navigator.userAgent") || "")),
-        HEADLESS_UA_TOKEN.test(String(get("navigator.userAgent") || ""))
-          ? "the User-Agent still contains the HeadlessChrome token"
-          : "the User-Agent carries no HeadlessChrome token"
+        !uaReadable ? null : !HEADLESS_UA_TOKEN.test(uaValue),
+        !uaReadable
+          ? "the User-Agent could not be read, the token was not checked"
+          : HEADLESS_UA_TOKEN.test(uaValue)
+            ? "the User-Agent still contains the HeadlessChrome token"
+            : "the User-Agent carries no HeadlessChrome token"
       )
     );
   }
@@ -1027,15 +1050,16 @@ export function assertFingerprintCoherence(raw, options = {}) {
   );
 
   const pdfViewer = get("navigator.pdfViewerEnabled");
+  const pdfReadable = typeof pdfViewer === "boolean" && pluginsLength !== null;
   checks.push(
     check(
       "pdf.plugins",
       "navigator.pdfViewerEnabled",
       { pdfViewerEnabled: pdfViewer, plugins: pluginsLength },
       "the PDF viewer flag agrees with the plugin list",
-      pdfViewer === null ? null : (pluginsLength > 0) === pdfViewer,
-      pdfViewer === null
-        ? "pdfViewerEnabled is not exposed"
+      !pdfReadable ? null : (pluginsLength > 0) === pdfViewer,
+      !pdfReadable
+        ? "pdfViewerEnabled or the plugin list could not be read"
         : (pluginsLength > 0) === pdfViewer
           ? "pdfViewerEnabled and the plugin list agree"
           : "pdfViewerEnabled is " + pdfViewer + " while navigator.plugins.length is " + pluginsLength,
@@ -1165,16 +1189,21 @@ export function assertFingerprintCoherence(raw, options = {}) {
     )
   );
 
-  const artifacts = get("artifacts") || { present: [] };
-  const leftovers = Array.isArray(artifacts.present) ? artifacts.present : [];
+  const artifacts = get("artifacts");
+  const artifactsReadable = artifacts && Array.isArray(artifacts.present);
+  const leftovers = artifactsReadable ? artifacts.present : [];
   checks.push(
     check(
       "artifacts.clean",
       "window automation leftovers",
       leftovers,
       "no CDP/Selenium/Phantom/Nightmare/Watir globals",
-      leftovers.length === 0,
-      leftovers.length === 0 ? "no automation leftovers are present" : "automation leftovers: " + leftovers.join(", "),
+      !artifactsReadable ? null : leftovers.length === 0,
+      !artifactsReadable
+        ? "the automation-leftover scan could not run"
+        : leftovers.length === 0
+          ? "no automation leftovers are present"
+          : "automation leftovers: " + leftovers.join(", "),
       stealth ? "assert" : "info"
     )
   );

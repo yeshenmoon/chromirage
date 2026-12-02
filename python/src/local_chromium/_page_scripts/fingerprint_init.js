@@ -3,7 +3,52 @@ function fingerprintInit(config) {
   const PATCHED = new WeakMap();
   const ORIGINAL_TO_STRING = Function.prototype.toString;
 
+  // A `function(){}` declaration carries an own, non-configurable `prototype` property that native
+  // IDL methods do not have; `getOwnPropertyNames(fn)` would flag every wrapper at once. Wrap it in
+  // a Proxy whose shorthand-method target has no own `prototype` and is non-constructable; the apply
+  // trap forwards with the caller's `this` and the original closure stays intact.
+  function nativeShape(fn) {
+    if (!fn || !Object.prototype.hasOwnProperty.call(fn, "prototype")) return fn;
+    try {
+      const methodHolder = { lcNative() {} };
+      return new Proxy(methodHolder.lcNative, {
+        apply(target, thisArg, args) {
+          return Reflect.apply(fn, thisArg, args);
+        },
+        get(target, prop, receiver) {
+          if (prop === "prototype") return undefined;
+          return Reflect.get(fn, prop, receiver);
+        },
+        getOwnPropertyDescriptor(target, prop) {
+          if (prop === "prototype") return undefined;
+          const desc = Object.getOwnPropertyDescriptor(fn, prop);
+          if (desc) desc.configurable = true;
+          return desc;
+        },
+        has(target, prop) {
+          if (prop === "prototype") return false;
+          return Reflect.has(fn, prop);
+        },
+        ownKeys() {
+          return Reflect.ownKeys(fn).filter(key => key !== "prototype");
+        },
+        defineProperty(target, prop, desc) {
+          return Reflect.defineProperty(fn, prop, desc);
+        },
+        deleteProperty(target, prop) {
+          return Reflect.deleteProperty(fn, prop);
+        },
+        getPrototypeOf() {
+          return Function.prototype;
+        },
+      });
+    } catch (error) {
+      return fn;
+    }
+  }
+
   function markNative(fn, label, arity) {
+    fn = nativeShape(fn);
     const name = label || "anonymous";
     PATCHED.set(fn, "function " + name + "() { [native code] }");
     try {
@@ -44,8 +89,8 @@ function fingerprintInit(config) {
     if (typeof original !== "function") return false;
     const wrapper = factory(original);
     if (typeof wrapper !== "function") return false;
-    markNative(wrapper, prop, original.length);
-    return define(target, prop, { value: wrapper, writable: true, enumerable: true, configurable: true });
+    const shaped = markNative(wrapper, prop, original.length);
+    return define(target, prop, { value: shaped, writable: true, enumerable: true, configurable: true });
   }
 
   // toString integrity is installed by the stealth layer too; doing it here keeps the canvas/audio/
@@ -95,18 +140,22 @@ function fingerprintInit(config) {
     }
     if (typeof screenValues.devicePixelRatio === "number") {
       const dpr = screenValues.devicePixelRatio;
-      const getter = function devicePixelRatio() {
+      const shapedGetter = markNative(function devicePixelRatio() {
         return dpr;
-      };
+      }, "get devicePixelRatio");
       define(window, "devicePixelRatio", {
-        get: markNative(getter, "get devicePixelRatio"),
+        get: shapedGetter,
         enumerable: true,
         configurable: true,
       });
       const hasWindowAccessor =
         typeof Window !== "undefined" && Boolean(Object.getOwnPropertyDescriptor(Window.prototype, "devicePixelRatio"));
       if (hasWindowAccessor) {
-        accessor(Window.prototype, "devicePixelRatio", getter);
+        define(Window.prototype, "devicePixelRatio", {
+          get: shapedGetter,
+          enumerable: true,
+          configurable: true,
+        });
       }
     }
   }
@@ -116,7 +165,19 @@ function fingerprintInit(config) {
     const vendorValue = cfg.webgl.vendor || "";
     const rendererValue = cfg.webgl.renderer || "";
     const DEBUG_EXTENSION = "WEBGL_debug_renderer_info";
-    const debugExtension = { UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246 };
+    // Native getExtension returns the same object on every call for one context; keep one synthetic
+    // instance per context (and give it a non-Object prototype like the real host object).
+    const syntheticExtensions = new WeakMap();
+    const syntheticExtension = context => {
+      let ext = syntheticExtensions.get(context);
+      if (!ext) {
+        ext = Object.create(null);
+        Object.defineProperty(ext, "UNMASKED_VENDOR_WEBGL", { value: 0x9245, enumerable: true, configurable: true });
+        Object.defineProperty(ext, "UNMASKED_RENDERER_WEBGL", { value: 0x9246, enumerable: true, configurable: true });
+        syntheticExtensions.set(context, ext);
+      }
+      return ext;
+    };
     const patch = prototype => {
       if (!prototype) return;
       wrapMethod(prototype, "getParameter", original =>
@@ -128,11 +189,12 @@ function fingerprintInit(config) {
       );
       // A software renderer (SwiftShader) hides the extension and with it the strings; a real GPU always
       // exposes it, so synthesise it when the native implementation does not.
+      const originalGetExtension = prototype.getExtension;
       wrapMethod(prototype, "getExtension", original =>
         function getExtension(name) {
           const result = original.call(this, name);
           if (!result && typeof name === "string" && name.toLowerCase() === DEBUG_EXTENSION.toLowerCase()) {
-            return { ...debugExtension };
+            return syntheticExtension(this);
           }
           return result;
         }
@@ -141,6 +203,9 @@ function fingerprintInit(config) {
         function getSupportedExtensions() {
           const list = original.call(this);
           if (!Array.isArray(list)) return list;
+          let nativeExtension = null;
+          try { nativeExtension = originalGetExtension.call(this, DEBUG_EXTENSION); } catch (error) { nativeExtension = null; }
+          if (nativeExtension) return list;
           return list.includes(DEBUG_EXTENSION) ? list : list.concat([DEBUG_EXTENSION]);
         }
       );

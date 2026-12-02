@@ -17,14 +17,30 @@ from ._behavior import (
     human_scroll,
     human_scroll_async,
     is_challenge_status,
+    looks_cleared,
     solve_turnstile,
     solve_turnstile_async,
     wait_for_clearance,
     wait_for_clearance_async,
 )
 from ._diagnostics import classify_page_observation
+from ._profiles import ProfileLockedError
 
 CLEARANCE_COOKIE = "cf_clearance"
+
+
+def _origin_of(url: str) -> str:
+    """Mirror `new URL(url).origin + "/"`: scheme/host lowercased, userinfo dropped, default port removed."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    hostname = (parts.hostname or "").lower()
+    port = parts.port
+    default_port = 443 if scheme == "https" else 80
+    hostname = f"[{hostname}]" if ":" in hostname else hostname
+    host = hostname if port is None or port == default_port else f"{hostname}:{port}"
+    return f"{scheme}://{host}/"
 
 
 def challenge_preset(**overrides: Any) -> dict[str, Any]:
@@ -167,8 +183,7 @@ def visit_with_challenge(
     if not url.startswith(("http://", "https://")):
         raise TypeError("visit_with_challenge requires an http(s) URL")
     random = create_rng(rng)
-    parts = url.split("/")
-    origin = "/".join(parts[:3]) + "/"
+    origin = _origin_of(url)
     started = time.monotonic()
     steps: list[dict[str, Any]] = []
 
@@ -210,7 +225,12 @@ def visit_with_challenge(
             )
         else:
             solved = solve_turnstile(
-                page, url=url, timeout_ms=challenge_timeout_ms, poll_interval_ms=poll_interval_ms, rng=random
+                page,
+                url=url,
+                timeout_ms=challenge_timeout_ms,
+                poll_interval_ms=poll_interval_ms,
+                require_cookie=expect_clearance,
+                rng=random,
             )
             challenge.update(
                 {
@@ -229,7 +249,14 @@ def visit_with_challenge(
 
     final_state = _navigate(page, page.url or url, timeout_ms)
     cookies = _clearance_cookies(page, url)
-    cleared = bool(challenge["cleared"] or final_state["status"] == "ok")
+    # A detected challenge must not count as cleared just because the final navigation looks "ok":
+    # require the clearance cookie when expect_clearance is set (mirror of challenge.js).
+    has_clearance_cookie = any(cookie.get("name") == CLEARANCE_COOKIE for cookie in cookies)
+    cleared = bool(
+        (challenge["cleared"] and looks_cleared(final_state) and (has_clearance_cookie or not expect_clearance))
+        if challenge["detected"]
+        else final_state["status"] == "ok"
+    )
     return {
         "url": url,
         "elapsedMs": round((time.monotonic() - started) * 1000),
@@ -260,8 +287,7 @@ async def visit_with_challenge_async(
     if not url.startswith(("http://", "https://")):
         raise TypeError("visit_with_challenge requires an http(s) URL")
     random = create_rng(rng)
-    parts = url.split("/")
-    origin = "/".join(parts[:3]) + "/"
+    origin = _origin_of(url)
     started = time.monotonic()
     steps: list[dict[str, Any]] = []
 
@@ -303,7 +329,12 @@ async def visit_with_challenge_async(
             )
         else:
             solved = await solve_turnstile_async(
-                page, url=url, timeout_ms=challenge_timeout_ms, poll_interval_ms=poll_interval_ms, rng=random
+                page,
+                url=url,
+                timeout_ms=challenge_timeout_ms,
+                poll_interval_ms=poll_interval_ms,
+                require_cookie=expect_clearance,
+                rng=random,
             )
             challenge.update(
                 {
@@ -322,7 +353,12 @@ async def visit_with_challenge_async(
 
     final_state = await _navigate_async(page, page.url or url, timeout_ms)
     cookies = await _clearance_cookies_async(page, url)
-    cleared = bool(challenge["cleared"] or final_state["status"] == "ok")
+    has_clearance_cookie = any(cookie.get("name") == CLEARANCE_COOKIE for cookie in cookies)
+    cleared = bool(
+        (challenge["cleared"] and looks_cleared(final_state) and (has_clearance_cookie or not expect_clearance))
+        if challenge["detected"]
+        else final_state["status"] == "ok"
+    )
     return {
         "url": url,
         "elapsedMs": round((time.monotonic() - started) * 1000),
@@ -345,10 +381,24 @@ def reuse_clearance(
     user_agent: str | None = None,
     auto_purge: bool = True,
 ) -> dict[str, Any]:
-    """Purge a stored clearance when the exit IP or User-Agent no longer matches."""
+    """Purge a stored clearance when the exit IP or User-Agent no longer matches.
+
+    Only the fields supplied are compared: with neither exit_ip nor user_agent there is no evidence
+    of a changed exit, so the stored clearance is kept (matches=None), never purged.
+    """
+    if not hasattr(manager, "get_clearance_binding"):
+        raise TypeError("reuse_clearance requires a ProfileManager")
     binding = manager.get_clearance_binding(profile)
     if not binding:
         return {"profile": profile, "bound": False, "matches": False, "purged": False, "reason": "no clearance binding recorded"}
+    if exit_ip is None and user_agent is None:
+        return {
+            "profile": profile,
+            "bound": True,
+            "matches": None,
+            "purged": False,
+            "reason": "no current exitIp/userAgent provided; keeping the stored clearance (nothing to compare)",
+        }
     check = manager.check_clearance_binding(profile, exit_ip=exit_ip, user_agent=user_agent)
     if check.get("matches"):
         return {"profile": profile, "bound": True, "matches": True, "purged": False, "reason": check.get("reason")}
@@ -360,7 +410,17 @@ def reuse_clearance(
             "purged": False,
             "reason": check.get("reason"),
         }
-    purge = manager.purge_clearance(profile)
+    try:
+        purge = manager.purge_clearance(profile)
+    except ProfileLockedError:
+        # A running (locked) profile owns its Cookies store; report the mismatch instead of raising.
+        return {
+            "profile": profile,
+            "bound": True,
+            "matches": False,
+            "purged": False,
+            "reason": f"{check.get('reason')}; profile is locked (running), clearance kept until it is closed",
+        }
     return {
         "profile": profile,
         "bound": True,
@@ -378,6 +438,19 @@ def remember_clearance(manager: Any, profile: str, *, exit_ip: str, user_agent: 
 _EXIT_IP_ENDPOINTS = ("https://api.ipify.org?format=json", "https://ipwho.is/")
 
 
+def _looks_like_ip(value: Any) -> bool:
+    """Accept only addresses understood by the standard IP parser, never malformed error text."""
+    import ipaddress
+
+    if not isinstance(value, str) or len(value) >= 64:
+        return False
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _ip_from_payload(text: str) -> str | None:
     text = text.strip()
     if not text:
@@ -387,8 +460,8 @@ def _ip_from_payload(text: str) -> str | None:
 
         parsed = json.loads(text)
     except ValueError:
-        return text if len(text) < 64 else None
-    if isinstance(parsed, dict) and isinstance(parsed.get("ip"), str):
+        return text if _looks_like_ip(text) else None
+    if isinstance(parsed, dict) and _looks_like_ip(parsed.get("ip")):
         return parsed["ip"]
     return None
 
