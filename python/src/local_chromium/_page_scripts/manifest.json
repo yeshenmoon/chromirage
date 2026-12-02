@@ -12,6 +12,18 @@
       "export": "FINGERPRINT_INIT_SOURCE",
       "sha256": "3615787acdf0c76de90073076696a821e6b11e35bc9f03fd7e8f5dc2093a8560",
       "bytes": 15085
+    },
+    "snapshot.js": {
+      "module": "consistency.js",
+      "export": "FINGERPRINT_SNAPSHOT_SOURCE",
+      "sha256": "3af2219f9b320aa70a209b3786c555182f07674cd4231559650eacf9b58d969f",
+      "bytes": 16823
+    },
+    "coherence.js": {
+      "module": "consistency.js",
+      "export": "FINGERPRINT_COHERENCE_SOURCE",
+      "sha256": "e96cc55bc45dd2158597abed3f4ee9b31196201224e20ab2ff1e53374aba4120",
+      "bytes": 31875
     }
   },
   "data": {

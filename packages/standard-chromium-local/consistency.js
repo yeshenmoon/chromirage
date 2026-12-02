@@ -448,6 +448,32 @@ async function collectSnapshot(options) {
   return out;
 }
 
+/**
+ * The whole assertion engine as one self-contained expression, so the Python SDK can evaluate the very same
+ * rules inside the page instead of porting them.
+ */
+export const FINGERPRINT_COHERENCE_SOURCE =
+  "(function () {" +
+  "var REGION_TIMEZONES = " + JSON.stringify(REGION_TIMEZONES) + ";" +
+  "var HOST_BY_PLATFORM = " + JSON.stringify(HOST_BY_PLATFORM) + ";" +
+  "var HOST_BY_UA_CH_PLATFORM = " + JSON.stringify(HOST_BY_UA_CH_PLATFORM) + ";" +
+  "var HEADLESS_UA_TOKEN = " + HEADLESS_UA_TOKEN.toString() + ";" +
+  primarySubtag.toString() + ";" +
+  regionSubtag.toString() + ";" +
+  check.toString() + ";" +
+  hostOfNavigatorPlatform.toString() + ";" +
+  hostOfUserAgent.toString() + ";" +
+  hostOfRenderer.toString() + ";" +
+  chromeMajorOf.toString() + ";" +
+  vendorToken.toString() + ";" +
+  isNativeSource.toString() + ";" +
+  assertFingerprintCoherence.toString() + ";" +
+  "return assertFingerprintCoherence;" +
+  "})()";
+
+/** The page-side reader as source text. The Python SDK vendors this exact string. */
+export const FINGERPRINT_SNAPSHOT_SOURCE = collectSnapshot.toString();
+
 /** Run the page-side reader against a Playwright page. */
 export async function collectPageSnapshot(page, { timezone, probeFonts, capture } = {}) {
   if (!page || typeof page.evaluate !== "function") {

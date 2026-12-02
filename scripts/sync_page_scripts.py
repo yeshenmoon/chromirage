@@ -20,6 +20,8 @@ OUT_DIR = ROOT / "python" / "src" / "local_chromium" / "_page_scripts"
 TARGETS = {
     "stealth_init.js": ("stealth.js", "STEALTH_INIT_SOURCE"),
     "fingerprint_init.js": ("fingerprint.js", "FINGERPRINT_INIT_SOURCE"),
+    "snapshot.js": ("consistency.js", "FINGERPRINT_SNAPSHOT_SOURCE"),
+    "coherence.js": ("consistency.js", "FINGERPRINT_COHERENCE_SOURCE"),
 }
 
 # Plain data the Python port must share with the JS implementation (JSON, not JS source).

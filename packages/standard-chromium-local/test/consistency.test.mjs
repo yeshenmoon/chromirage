@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { FINGERPRINT_COHERENCE_SOURCE, FINGERPRINT_SNAPSHOT_SOURCE } from "../consistency.js";
 import { assertFingerprintCoherence, primarySubtag, regionSubtag } from "../consistency.js";
 
 const NATIVE = "function name() { [native code] }";
@@ -97,7 +99,28 @@ function coherentRaw(overrides = {}) {
 const options = () => ({ stealth: true, fingerprint: true, probeFonts: ["Arial", "Helvetica"] });
 const checkById = (report, id) => report.checks.find(item => item.id === id);
 
+const COHERENCE_FIXTURE = new URL("../../../python/tests/fixtures/coherence.json", import.meta.url);
+
 describe("cross-field consistency engine", () => {
+  it("keeps the Python vendored engine and reader byte-identical", () => {
+    const vendored = name => readFileSync(new URL("../../../python/src/local_chromium/_page_scripts/" + name, import.meta.url), "utf8");
+    assert.equal(vendored("snapshot.js"), FINGERPRINT_SNAPSHOT_SOURCE, "run scripts/sync_page_scripts.py");
+    assert.equal(vendored("coherence.js"), FINGERPRINT_COHERENCE_SOURCE, "run scripts/sync_page_scripts.py");
+  });
+
+  it("reproduces the shared cross-SDK fixture reports", () => {
+    const cases = JSON.parse(readFileSync(COHERENCE_FIXTURE, "utf8"));
+    assert.ok(cases.length >= 5);
+    for (const item of cases) {
+      // JSON round-trip both sides: the fixture came through JSON, so undefined-valued keys are gone there.
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(assertFingerprintCoherence(item.snapshot, item.options))),
+        item.report,
+        "case " + item.name + " drifted; run scripts/gen_coherence_fixtures.py"
+      );
+    }
+  });
+
   it("accepts a fully coherent profile and reports every assertion", () => {
     const report = assertFingerprintCoherence(coherentRaw(), options());
     const failed = report.checks.filter(item => item.consistent === false);

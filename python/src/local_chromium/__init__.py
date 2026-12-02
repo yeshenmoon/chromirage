@@ -64,6 +64,15 @@ from ._fingerprint import (
     summarize_fingerprint,
     user_agent_for,
 )
+from ._consistency import (
+    assert_fingerprint_coherence,
+    assert_fingerprint_coherence_async,
+    coherence_script,
+    collect_page_snapshot,
+    collect_page_snapshot_async,
+    failed_checks,
+    snapshot_script,
+)
 from ._behavior import (
     bezier_path,
     challenge_layer,
@@ -117,6 +126,9 @@ __all__ = [
     "wait_for_clearance", "wait_for_clearance_async", "locate_turnstile", "locate_turnstile_async",
     "solve_turnstile", "solve_turnstile_async", "visit_with_challenge", "visit_with_challenge_async",
     "reuse_clearance", "remember_clearance", "current_exit_ip", "current_exit_ip_async",
+    # consistency self-check
+    "collect_page_snapshot", "collect_page_snapshot_async", "assert_fingerprint_coherence",
+    "assert_fingerprint_coherence_async", "failed_checks", "snapshot_script", "coherence_script",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]

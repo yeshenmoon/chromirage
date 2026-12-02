@@ -1,0 +1,3516 @@
+[
+  {
+    "name": "coherent",
+    "snapshot": {
+      "navigator.webdriver": false,
+      "navigator.userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.platform": "MacIntel",
+      "navigator.language": "ja-JP",
+      "navigator.languages": [
+        "ja-JP",
+        "ja",
+        "en"
+      ],
+      "navigator.hardwareConcurrency": 8,
+      "navigator.deviceMemory": 16,
+      "navigator.plugins.length": 5,
+      "navigator.mimeTypes.length": 2,
+      "navigator.pdfViewerEnabled": true,
+      "Intl.locale": "ja-JP",
+      "Intl.timeZone": "Asia/Tokyo",
+      "screen.width": 1512,
+      "screen.height": 982,
+      "screen.availWidth": 1512,
+      "screen.availHeight": 957,
+      "screen.colorDepth": 24,
+      "screen.pixelDepth": 24,
+      "screen.edges": {
+        "availLeft": 0,
+        "availTop": 0
+      },
+      "window.devicePixelRatio": 2,
+      "window.innerWidth": 1400,
+      "window.innerHeight": 820,
+      "window.frame": {
+        "innerWidth": 1400,
+        "innerHeight": 820,
+        "outerWidth": 1400,
+        "outerHeight": 907
+      },
+      "window.isSecureContext": true,
+      "webgl": {
+        "available": true,
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "webgl.debugExtension": {
+        "available": true,
+        "supported": true,
+        "extension": true,
+        "vendor": "Google Inc. (Apple)"
+      },
+      "userAgentData": {
+        "present": true,
+        "platform": "macOS",
+        "mobile": false,
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "159"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "159"
+          }
+        ]
+      },
+      "permissions.notifications": {
+        "notificationPermission": "default",
+        "queryState": "prompt",
+        "error": null
+      },
+      "navigator.connection": {
+        "present": true,
+        "effectiveType": "4g",
+        "rtt": 50,
+        "downlink": 10
+      },
+      "navigator.battery": {
+        "available": true
+      },
+      "performance.memory": {
+        "present": true,
+        "jsHeapSizeLimit": 4294705152
+      },
+      "mediaDevices.devices": {
+        "count": 3,
+        "kinds": [
+          "audioinput",
+          "audiooutput",
+          "videoinput"
+        ],
+        "idLengths": [
+          64,
+          64,
+          64
+        ]
+      },
+      "mediaDevices.capture": {
+        "resolved": true,
+        "tracks": [
+          "audioinput",
+          "videoinput"
+        ],
+        "active": true
+      },
+      "worker": {
+        "webdriver": false,
+        "cores": 8,
+        "memory": 16,
+        "platform": "MacIntel",
+        "languages": [
+          "ja-JP",
+          "ja",
+          "en"
+        ],
+        "href": "https://example.test/worker.js"
+      },
+      "artifacts": {
+        "present": []
+      },
+      "speechSynthesis.voices": 4,
+      "speechSynthesis.firstVoice": {
+        "name": "Kyoko",
+        "lang": "ja-JP"
+      },
+      "plugins.instanceofPluginArray": true,
+      "plugins.toStringTag": "[object PluginArray]",
+      "mimeTypes.instanceofMimeTypeArray": true,
+      "mimeTypes.first": {
+        "sameAsFirstPlugin": true
+      },
+      "canvas.first": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.second": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.sameObject.twice": {
+        "sameDataURL": true,
+        "sameImageData": true
+      },
+      "audio.first": "cccc",
+      "audio.second": "cccc",
+      "integrity.webdriver": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "integrity.plugins": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString": {
+        "kind": "data",
+        "enumerable": false,
+        "configurable": true,
+        "writable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString.source": "function name() { [native code] }",
+      "integrity.canvas.toDataURL": "function name() { [native code] }",
+      "integrity.canvas.getImageData": "function name() { [native code] }",
+      "integrity.canvas.measureText": "function name() { [native code] }",
+      "integrity.permissions.query": "function name() { [native code] }",
+      "integrity.rtc.createOffer": "function name() { [native code] }",
+      "integrity.speech.getVoices": "function name() { [native code] }",
+      "integrity.notification.permission": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "fonts.probe": {
+        "baseline": 371.04,
+        "widths": {
+          "Arial": 365.97
+        },
+        "checked": {
+          "Arial": true
+        }
+      }
+    },
+    "options": {
+      "stealth": true,
+      "fingerprint": true,
+      "probeFonts": [
+        "Arial",
+        "Helvetica"
+      ],
+      "aligned": true
+    },
+    "report": {
+      "checks": [
+        {
+          "id": "ua.platform",
+          "field": "navigator.platform",
+          "actual": "MacIntel",
+          "expected": "darwin",
+          "consistent": true,
+          "reason": "the User-Agent platform token and navigator.platform name the same OS (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.platform",
+          "field": "userAgentData.platform",
+          "actual": "macOS",
+          "expected": "a platform that matches navigator.platform",
+          "consistent": true,
+          "reason": "userAgentData.platform and navigator.platform agree",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.brandVersion",
+          "field": "userAgentData.brands",
+          "actual": "159",
+          "expected": "159",
+          "consistent": true,
+          "reason": "userAgentData brand version matches the User-Agent Chrome version",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.platform",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "a renderer family that matches the platform",
+          "consistent": true,
+          "reason": "the WebGL renderer family matches the platform (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.vendorAgreement",
+          "field": "webgl.UNMASKED_VENDOR_WEBGL",
+          "actual": "Google Inc. (Apple)",
+          "expected": "vendor name repeated by the renderer string",
+          "consistent": true,
+          "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "screen.chain",
+          "field": "screen.*",
+          "actual": {
+            "width": 1512,
+            "height": 982,
+            "availWidth": 1512,
+            "availHeight": 957,
+            "colorDepth": 24,
+            "pixelDepth": 24,
+            "dpr": 2,
+            "innerWidth": 1400,
+            "innerHeight": 820
+          },
+          "expected": "avail <= full, depth fields equal, viewport inside the screen",
+          "consistent": true,
+          "reason": "the screen, depth and viewport values are internally consistent",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.primary",
+          "field": "Intl.locale",
+          "actual": "ja-JP",
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "Intl and navigator.language agree on the primary language",
+          "severity": "assert"
+        },
+        {
+          "id": "languages.first",
+          "field": "navigator.languages",
+          "actual": [
+            "ja-JP",
+            "ja",
+            "en"
+          ],
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "navigator.languages[0] equals navigator.language",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.timezoneRegion",
+          "field": "Intl.timeZone",
+          "actual": "Asia/Tokyo",
+          "expected": [
+            "Asia/Tokyo"
+          ],
+          "consistent": true,
+          "reason": "the time zone Asia/Tokyo is used in the language region JP",
+          "severity": "assert"
+        },
+        {
+          "id": "permissions.notifications",
+          "field": "Notification.permission",
+          "actual": {
+            "notificationPermission": "default",
+            "queryState": "prompt"
+          },
+          "expected": "Notification.permission and permissions.query agree",
+          "consistent": true,
+          "reason": "Notification.permission and permissions.query agree",
+          "severity": "assert"
+        },
+        {
+          "id": "webdriver.reported",
+          "field": "navigator.webdriver",
+          "actual": false,
+          "expected": false,
+          "consistent": true,
+          "reason": "navigator.webdriver is hidden",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.nativeToString",
+          "field": "Function.prototype.toString",
+          "actual": "all patched surfaces report native code",
+          "expected": "every patched function reports [native code]",
+          "consistent": true,
+          "reason": "every probed patched function reports [native code]",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.descriptors",
+          "field": "property descriptors",
+          "actual": "native shapes",
+          "expected": "IDL accessors are enumerable, configurable, setter-free; toString is writable/configurable",
+          "consistent": true,
+          "reason": "patched properties use native descriptor shapes",
+          "severity": "assert"
+        },
+        {
+          "id": "prototype.plugins",
+          "field": "navigator.plugins",
+          "actual": {
+            "length": 5,
+            "mimeLength": 2,
+            "toStringTag": "[object PluginArray]"
+          },
+          "expected": "PluginArray/MimeTypeArray instances with matching prototypes",
+          "consistent": true,
+          "reason": "plugins/mimeTypes use the real prototypes and reference each other",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.canvas",
+          "field": "canvas",
+          "actual": {
+            "first": "aaaa",
+            "second": "aaaa"
+          },
+          "expected": "identical drawings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same drawing hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.audio",
+          "field": "audio",
+          "actual": {
+            "first": "cccc",
+            "second": "cccc"
+          },
+          "expected": "identical audio renderings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same audio graph hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "voices.locale",
+          "field": "speechSynthesis.getVoices",
+          "actual": {
+            "lang": "ja-JP",
+            "count": 4
+          },
+          "expected": "first voice language matches navigator.language",
+          "consistent": true,
+          "reason": "the first speech voice matches the page language",
+          "severity": "assert"
+        },
+        {
+          "id": "hardware.plausible",
+          "field": "navigator.hardwareConcurrency",
+          "actual": {
+            "cores": 8,
+            "memory": 16
+          },
+          "expected": "cores 1..64, memory in {2,4,8,16,32}",
+          "consistent": true,
+          "reason": "hardware values are plausible",
+          "severity": "assert"
+        },
+        {
+          "id": "fonts.installed",
+          "field": "document.fonts.check",
+          "actual": {
+            "measured": 1,
+            "distinct": 1,
+            "checked": 1
+          },
+          "expected": "claimed fonts measure unlike the generic fallback and are reported installed",
+          "consistent": true,
+          "reason": "the spoofed font set is observable: fonts differ from the fallback and report as installed",
+          "severity": "assert"
+        },
+        {
+          "id": "ua.headlessToken",
+          "field": "navigator.userAgent",
+          "actual": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+          "expected": "no HeadlessChrome token",
+          "consistent": true,
+          "reason": "the User-Agent carries no HeadlessChrome token",
+          "severity": "assert"
+        },
+        {
+          "id": "dpr.platform",
+          "field": "window.devicePixelRatio",
+          "actual": 2,
+          "expected": ">= 1.5 on macOS Retina hardware",
+          "consistent": true,
+          "reason": "the Retina devicePixelRatio matches the macOS platform",
+          "severity": "assert"
+        },
+        {
+          "id": "headless.windowFrame",
+          "field": "window.outerHeight",
+          "actual": {
+            "outerHeight": 907,
+            "innerHeight": 820,
+            "chromeHeight": 87
+          },
+          "expected": "a real window has browser chrome around the viewport",
+          "consistent": true,
+          "reason": "the window frame leaves room for browser chrome",
+          "severity": "assert"
+        },
+        {
+          "id": "pdf.plugins",
+          "field": "navigator.pdfViewerEnabled",
+          "actual": {
+            "pdfViewerEnabled": true,
+            "plugins": 5
+          },
+          "expected": "the PDF viewer flag agrees with the plugin list",
+          "consistent": true,
+          "reason": "pdfViewerEnabled and the plugin list agree",
+          "severity": "assert"
+        },
+        {
+          "id": "device.connection",
+          "field": "navigator.connection",
+          "actual": {
+            "present": true,
+            "effectiveType": "4g",
+            "rtt": 50,
+            "downlink": 10
+          },
+          "expected": "NetworkInformation is exposed",
+          "consistent": true,
+          "reason": "navigator.connection is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.battery",
+          "field": "navigator.getBattery",
+          "actual": {
+            "available": true
+          },
+          "expected": "the Battery Status API is exposed",
+          "consistent": true,
+          "reason": "navigator.getBattery is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.memory",
+          "field": "performance.memory",
+          "actual": {
+            "present": true,
+            "jsHeapSizeLimit": 4294705152
+          },
+          "expected": "performance.memory is exposed",
+          "consistent": true,
+          "reason": "performance.memory is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "media.devices",
+          "field": "navigator.mediaDevices.enumerateDevices",
+          "actual": {
+            "count": 3,
+            "kinds": [
+              "audioinput",
+              "audiooutput",
+              "videoinput"
+            ],
+            "idLengths": [
+              64,
+              64,
+              64
+            ]
+          },
+          "expected": "audio and video devices are listed with stable ids",
+          "consistent": true,
+          "reason": "media devices are listed with ids",
+          "severity": "assert"
+        },
+        {
+          "id": "media.capture",
+          "field": "navigator.mediaDevices.getUserMedia",
+          "actual": {
+            "resolved": true,
+            "tracks": [
+              "audioinput",
+              "videoinput"
+            ],
+            "active": true
+          },
+          "expected": "a granted capture request resolves to a live stream",
+          "consistent": true,
+          "reason": "getUserMedia resolves to a live stream",
+          "severity": "assert"
+        },
+        {
+          "id": "uaData.exposed",
+          "field": "navigator.userAgentData",
+          "actual": true,
+          "expected": "userAgentData is exposed in a secure context",
+          "consistent": true,
+          "reason": "navigator.userAgentData is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "worker.identity",
+          "field": "Worker navigator",
+          "actual": {
+            "webdriver": false,
+            "cores": 8,
+            "memory": 16,
+            "platform": "MacIntel",
+            "languages": [
+              "ja-JP",
+              "ja",
+              "en"
+            ],
+            "href": "https://example.test/worker.js"
+          },
+          "expected": "the worker reports the same identity as the page",
+          "consistent": true,
+          "reason": "the worker reports the same identity as the page",
+          "severity": "assert"
+        },
+        {
+          "id": "artifacts.clean",
+          "field": "window automation leftovers",
+          "actual": [],
+          "expected": "no CDP/Selenium/Phantom/Nightmare/Watir globals",
+          "consistent": true,
+          "reason": "no automation leftovers are present",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.debugExtension",
+          "field": "WEBGL_debug_renderer_info",
+          "actual": {
+            "available": true,
+            "supported": true,
+            "extension": true,
+            "vendor": "Google Inc. (Apple)"
+          },
+          "expected": "a hardware renderer exposes the debug renderer extension",
+          "consistent": true,
+          "reason": "WEBGL_debug_renderer_info is available",
+          "severity": "assert"
+        }
+      ],
+      "summary": {
+        "total": 32,
+        "assertions": 32,
+        "passed": 32,
+        "failed": 0,
+        "failedFields": [],
+        "allConsistent": true,
+        "informational": 0
+      }
+    }
+  },
+  {
+    "name": "ua-platform-mismatch",
+    "snapshot": {
+      "navigator.webdriver": false,
+      "navigator.userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.platform": "MacIntel",
+      "navigator.language": "ja-JP",
+      "navigator.languages": [
+        "ja-JP",
+        "ja",
+        "en"
+      ],
+      "navigator.hardwareConcurrency": 8,
+      "navigator.deviceMemory": 16,
+      "navigator.plugins.length": 5,
+      "navigator.mimeTypes.length": 2,
+      "navigator.pdfViewerEnabled": true,
+      "Intl.locale": "ja-JP",
+      "Intl.timeZone": "Asia/Tokyo",
+      "screen.width": 1512,
+      "screen.height": 982,
+      "screen.availWidth": 1512,
+      "screen.availHeight": 957,
+      "screen.colorDepth": 24,
+      "screen.pixelDepth": 24,
+      "screen.edges": {
+        "availLeft": 0,
+        "availTop": 0
+      },
+      "window.devicePixelRatio": 2,
+      "window.innerWidth": 1400,
+      "window.innerHeight": 820,
+      "window.frame": {
+        "innerWidth": 1400,
+        "innerHeight": 820,
+        "outerWidth": 1400,
+        "outerHeight": 907
+      },
+      "window.isSecureContext": true,
+      "webgl": {
+        "available": true,
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "webgl.debugExtension": {
+        "available": true,
+        "supported": true,
+        "extension": true,
+        "vendor": "Google Inc. (Apple)"
+      },
+      "userAgentData": {
+        "present": true,
+        "platform": "Windows",
+        "mobile": false,
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "158"
+          }
+        ]
+      },
+      "permissions.notifications": {
+        "notificationPermission": "default",
+        "queryState": "prompt",
+        "error": null
+      },
+      "navigator.connection": {
+        "present": true,
+        "effectiveType": "4g",
+        "rtt": 50,
+        "downlink": 10
+      },
+      "navigator.battery": {
+        "available": true
+      },
+      "performance.memory": {
+        "present": true,
+        "jsHeapSizeLimit": 4294705152
+      },
+      "mediaDevices.devices": {
+        "count": 3,
+        "kinds": [
+          "audioinput",
+          "audiooutput",
+          "videoinput"
+        ],
+        "idLengths": [
+          64,
+          64,
+          64
+        ]
+      },
+      "mediaDevices.capture": {
+        "resolved": true,
+        "tracks": [
+          "audioinput",
+          "videoinput"
+        ],
+        "active": true
+      },
+      "worker": {
+        "webdriver": false,
+        "cores": 8,
+        "memory": 16,
+        "platform": "MacIntel",
+        "languages": [
+          "ja-JP",
+          "ja",
+          "en"
+        ],
+        "href": "https://example.test/worker.js"
+      },
+      "artifacts": {
+        "present": []
+      },
+      "speechSynthesis.voices": 4,
+      "speechSynthesis.firstVoice": {
+        "name": "Kyoko",
+        "lang": "ja-JP"
+      },
+      "plugins.instanceofPluginArray": true,
+      "plugins.toStringTag": "[object PluginArray]",
+      "mimeTypes.instanceofMimeTypeArray": true,
+      "mimeTypes.first": {
+        "sameAsFirstPlugin": true
+      },
+      "canvas.first": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.second": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.sameObject.twice": {
+        "sameDataURL": true,
+        "sameImageData": true
+      },
+      "audio.first": "cccc",
+      "audio.second": "cccc",
+      "integrity.webdriver": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "integrity.plugins": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString": {
+        "kind": "data",
+        "enumerable": false,
+        "configurable": true,
+        "writable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString.source": "function name() { [native code] }",
+      "integrity.canvas.toDataURL": "function name() { [native code] }",
+      "integrity.canvas.getImageData": "function name() { [native code] }",
+      "integrity.canvas.measureText": "function name() { [native code] }",
+      "integrity.permissions.query": "function name() { [native code] }",
+      "integrity.rtc.createOffer": "function name() { [native code] }",
+      "integrity.speech.getVoices": "function name() { [native code] }",
+      "integrity.notification.permission": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "fonts.probe": {
+        "baseline": 371.04,
+        "widths": {
+          "Arial": 365.97
+        },
+        "checked": {
+          "Arial": true
+        }
+      }
+    },
+    "options": {
+      "stealth": true,
+      "fingerprint": true,
+      "probeFonts": [
+        "Arial",
+        "Helvetica"
+      ],
+      "aligned": true
+    },
+    "report": {
+      "checks": [
+        {
+          "id": "ua.platform",
+          "field": "navigator.platform",
+          "actual": "MacIntel",
+          "expected": "win32",
+          "consistent": false,
+          "reason": "the User-Agent describes win32 but navigator.platform says darwin",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.platform",
+          "field": "userAgentData.platform",
+          "actual": "Windows",
+          "expected": "a platform that matches navigator.platform",
+          "consistent": false,
+          "reason": "userAgentData reports Windows while navigator.platform reports MacIntel",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.brandVersion",
+          "field": "userAgentData.brands",
+          "actual": "158",
+          "expected": "159",
+          "consistent": false,
+          "reason": "userAgentData advertises Chrome 158 but the User-Agent says 159",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.platform",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "a renderer family that matches the platform",
+          "consistent": true,
+          "reason": "the WebGL renderer family matches the platform (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.vendorAgreement",
+          "field": "webgl.UNMASKED_VENDOR_WEBGL",
+          "actual": "Google Inc. (Apple)",
+          "expected": "vendor name repeated by the renderer string",
+          "consistent": true,
+          "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "screen.chain",
+          "field": "screen.*",
+          "actual": {
+            "width": 1512,
+            "height": 982,
+            "availWidth": 1512,
+            "availHeight": 957,
+            "colorDepth": 24,
+            "pixelDepth": 24,
+            "dpr": 2,
+            "innerWidth": 1400,
+            "innerHeight": 820
+          },
+          "expected": "avail <= full, depth fields equal, viewport inside the screen",
+          "consistent": true,
+          "reason": "the screen, depth and viewport values are internally consistent",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.primary",
+          "field": "Intl.locale",
+          "actual": "ja-JP",
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "Intl and navigator.language agree on the primary language",
+          "severity": "assert"
+        },
+        {
+          "id": "languages.first",
+          "field": "navigator.languages",
+          "actual": [
+            "ja-JP",
+            "ja",
+            "en"
+          ],
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "navigator.languages[0] equals navigator.language",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.timezoneRegion",
+          "field": "Intl.timeZone",
+          "actual": "Asia/Tokyo",
+          "expected": [
+            "Asia/Tokyo"
+          ],
+          "consistent": true,
+          "reason": "the time zone Asia/Tokyo is used in the language region JP",
+          "severity": "assert"
+        },
+        {
+          "id": "permissions.notifications",
+          "field": "Notification.permission",
+          "actual": {
+            "notificationPermission": "default",
+            "queryState": "prompt"
+          },
+          "expected": "Notification.permission and permissions.query agree",
+          "consistent": true,
+          "reason": "Notification.permission and permissions.query agree",
+          "severity": "assert"
+        },
+        {
+          "id": "webdriver.reported",
+          "field": "navigator.webdriver",
+          "actual": false,
+          "expected": false,
+          "consistent": true,
+          "reason": "navigator.webdriver is hidden",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.nativeToString",
+          "field": "Function.prototype.toString",
+          "actual": "all patched surfaces report native code",
+          "expected": "every patched function reports [native code]",
+          "consistent": true,
+          "reason": "every probed patched function reports [native code]",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.descriptors",
+          "field": "property descriptors",
+          "actual": "native shapes",
+          "expected": "IDL accessors are enumerable, configurable, setter-free; toString is writable/configurable",
+          "consistent": true,
+          "reason": "patched properties use native descriptor shapes",
+          "severity": "assert"
+        },
+        {
+          "id": "prototype.plugins",
+          "field": "navigator.plugins",
+          "actual": {
+            "length": 5,
+            "mimeLength": 2,
+            "toStringTag": "[object PluginArray]"
+          },
+          "expected": "PluginArray/MimeTypeArray instances with matching prototypes",
+          "consistent": true,
+          "reason": "plugins/mimeTypes use the real prototypes and reference each other",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.canvas",
+          "field": "canvas",
+          "actual": {
+            "first": "aaaa",
+            "second": "aaaa"
+          },
+          "expected": "identical drawings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same drawing hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.audio",
+          "field": "audio",
+          "actual": {
+            "first": "cccc",
+            "second": "cccc"
+          },
+          "expected": "identical audio renderings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same audio graph hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "voices.locale",
+          "field": "speechSynthesis.getVoices",
+          "actual": {
+            "lang": "ja-JP",
+            "count": 4
+          },
+          "expected": "first voice language matches navigator.language",
+          "consistent": true,
+          "reason": "the first speech voice matches the page language",
+          "severity": "assert"
+        },
+        {
+          "id": "hardware.plausible",
+          "field": "navigator.hardwareConcurrency",
+          "actual": {
+            "cores": 8,
+            "memory": 16
+          },
+          "expected": "cores 1..64, memory in {2,4,8,16,32}",
+          "consistent": true,
+          "reason": "hardware values are plausible",
+          "severity": "assert"
+        },
+        {
+          "id": "fonts.installed",
+          "field": "document.fonts.check",
+          "actual": {
+            "measured": 1,
+            "distinct": 1,
+            "checked": 1
+          },
+          "expected": "claimed fonts measure unlike the generic fallback and are reported installed",
+          "consistent": true,
+          "reason": "the spoofed font set is observable: fonts differ from the fallback and report as installed",
+          "severity": "assert"
+        },
+        {
+          "id": "ua.headlessToken",
+          "field": "navigator.userAgent",
+          "actual": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+          "expected": "no HeadlessChrome token",
+          "consistent": true,
+          "reason": "the User-Agent carries no HeadlessChrome token",
+          "severity": "assert"
+        },
+        {
+          "id": "dpr.platform",
+          "field": "window.devicePixelRatio",
+          "actual": 2,
+          "expected": ">= 1.5 on macOS Retina hardware",
+          "consistent": true,
+          "reason": "the Retina devicePixelRatio matches the macOS platform",
+          "severity": "assert"
+        },
+        {
+          "id": "headless.windowFrame",
+          "field": "window.outerHeight",
+          "actual": {
+            "outerHeight": 907,
+            "innerHeight": 820,
+            "chromeHeight": 87
+          },
+          "expected": "a real window has browser chrome around the viewport",
+          "consistent": true,
+          "reason": "the window frame leaves room for browser chrome",
+          "severity": "assert"
+        },
+        {
+          "id": "pdf.plugins",
+          "field": "navigator.pdfViewerEnabled",
+          "actual": {
+            "pdfViewerEnabled": true,
+            "plugins": 5
+          },
+          "expected": "the PDF viewer flag agrees with the plugin list",
+          "consistent": true,
+          "reason": "pdfViewerEnabled and the plugin list agree",
+          "severity": "assert"
+        },
+        {
+          "id": "device.connection",
+          "field": "navigator.connection",
+          "actual": {
+            "present": true,
+            "effectiveType": "4g",
+            "rtt": 50,
+            "downlink": 10
+          },
+          "expected": "NetworkInformation is exposed",
+          "consistent": true,
+          "reason": "navigator.connection is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.battery",
+          "field": "navigator.getBattery",
+          "actual": {
+            "available": true
+          },
+          "expected": "the Battery Status API is exposed",
+          "consistent": true,
+          "reason": "navigator.getBattery is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.memory",
+          "field": "performance.memory",
+          "actual": {
+            "present": true,
+            "jsHeapSizeLimit": 4294705152
+          },
+          "expected": "performance.memory is exposed",
+          "consistent": true,
+          "reason": "performance.memory is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "media.devices",
+          "field": "navigator.mediaDevices.enumerateDevices",
+          "actual": {
+            "count": 3,
+            "kinds": [
+              "audioinput",
+              "audiooutput",
+              "videoinput"
+            ],
+            "idLengths": [
+              64,
+              64,
+              64
+            ]
+          },
+          "expected": "audio and video devices are listed with stable ids",
+          "consistent": true,
+          "reason": "media devices are listed with ids",
+          "severity": "assert"
+        },
+        {
+          "id": "media.capture",
+          "field": "navigator.mediaDevices.getUserMedia",
+          "actual": {
+            "resolved": true,
+            "tracks": [
+              "audioinput",
+              "videoinput"
+            ],
+            "active": true
+          },
+          "expected": "a granted capture request resolves to a live stream",
+          "consistent": true,
+          "reason": "getUserMedia resolves to a live stream",
+          "severity": "assert"
+        },
+        {
+          "id": "uaData.exposed",
+          "field": "navigator.userAgentData",
+          "actual": true,
+          "expected": "userAgentData is exposed in a secure context",
+          "consistent": true,
+          "reason": "navigator.userAgentData is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "worker.identity",
+          "field": "Worker navigator",
+          "actual": {
+            "webdriver": false,
+            "cores": 8,
+            "memory": 16,
+            "platform": "MacIntel",
+            "languages": [
+              "ja-JP",
+              "ja",
+              "en"
+            ],
+            "href": "https://example.test/worker.js"
+          },
+          "expected": "the worker reports the same identity as the page",
+          "consistent": true,
+          "reason": "the worker reports the same identity as the page",
+          "severity": "assert"
+        },
+        {
+          "id": "artifacts.clean",
+          "field": "window automation leftovers",
+          "actual": [],
+          "expected": "no CDP/Selenium/Phantom/Nightmare/Watir globals",
+          "consistent": true,
+          "reason": "no automation leftovers are present",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.debugExtension",
+          "field": "WEBGL_debug_renderer_info",
+          "actual": {
+            "available": true,
+            "supported": true,
+            "extension": true,
+            "vendor": "Google Inc. (Apple)"
+          },
+          "expected": "a hardware renderer exposes the debug renderer extension",
+          "consistent": true,
+          "reason": "WEBGL_debug_renderer_info is available",
+          "severity": "assert"
+        }
+      ],
+      "summary": {
+        "total": 32,
+        "assertions": 32,
+        "passed": 29,
+        "failed": 3,
+        "failedFields": [
+          "ua.platform",
+          "uaCh.platform",
+          "uaCh.brandVersion"
+        ],
+        "allConsistent": false,
+        "informational": 0
+      }
+    }
+  },
+  {
+    "name": "webgl-mismatch",
+    "snapshot": {
+      "navigator.webdriver": false,
+      "navigator.userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.platform": "MacIntel",
+      "navigator.language": "ja-JP",
+      "navigator.languages": [
+        "ja-JP",
+        "ja",
+        "en"
+      ],
+      "navigator.hardwareConcurrency": 8,
+      "navigator.deviceMemory": 16,
+      "navigator.plugins.length": 5,
+      "navigator.mimeTypes.length": 2,
+      "navigator.pdfViewerEnabled": true,
+      "Intl.locale": "ja-JP",
+      "Intl.timeZone": "Asia/Tokyo",
+      "screen.width": 1512,
+      "screen.height": 982,
+      "screen.availWidth": 1512,
+      "screen.availHeight": 957,
+      "screen.colorDepth": 24,
+      "screen.pixelDepth": 24,
+      "screen.edges": {
+        "availLeft": 0,
+        "availTop": 0
+      },
+      "window.devicePixelRatio": 2,
+      "window.innerWidth": 1400,
+      "window.innerHeight": 820,
+      "window.frame": {
+        "innerWidth": 1400,
+        "innerHeight": 820,
+        "outerWidth": 1400,
+        "outerHeight": 907
+      },
+      "window.isSecureContext": true,
+      "webgl": {
+        "available": true,
+        "vendor": "Google Inc. (NVIDIA)",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"
+      },
+      "webgl.debugExtension": {
+        "available": true,
+        "supported": true,
+        "extension": true,
+        "vendor": "Google Inc. (Apple)"
+      },
+      "userAgentData": {
+        "present": true,
+        "platform": "macOS",
+        "mobile": false,
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "159"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "159"
+          }
+        ]
+      },
+      "permissions.notifications": {
+        "notificationPermission": "default",
+        "queryState": "prompt",
+        "error": null
+      },
+      "navigator.connection": {
+        "present": true,
+        "effectiveType": "4g",
+        "rtt": 50,
+        "downlink": 10
+      },
+      "navigator.battery": {
+        "available": true
+      },
+      "performance.memory": {
+        "present": true,
+        "jsHeapSizeLimit": 4294705152
+      },
+      "mediaDevices.devices": {
+        "count": 3,
+        "kinds": [
+          "audioinput",
+          "audiooutput",
+          "videoinput"
+        ],
+        "idLengths": [
+          64,
+          64,
+          64
+        ]
+      },
+      "mediaDevices.capture": {
+        "resolved": true,
+        "tracks": [
+          "audioinput",
+          "videoinput"
+        ],
+        "active": true
+      },
+      "worker": {
+        "webdriver": false,
+        "cores": 8,
+        "memory": 16,
+        "platform": "MacIntel",
+        "languages": [
+          "ja-JP",
+          "ja",
+          "en"
+        ],
+        "href": "https://example.test/worker.js"
+      },
+      "artifacts": {
+        "present": []
+      },
+      "speechSynthesis.voices": 4,
+      "speechSynthesis.firstVoice": {
+        "name": "Kyoko",
+        "lang": "ja-JP"
+      },
+      "plugins.instanceofPluginArray": true,
+      "plugins.toStringTag": "[object PluginArray]",
+      "mimeTypes.instanceofMimeTypeArray": true,
+      "mimeTypes.first": {
+        "sameAsFirstPlugin": true
+      },
+      "canvas.first": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.second": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.sameObject.twice": {
+        "sameDataURL": true,
+        "sameImageData": true
+      },
+      "audio.first": "cccc",
+      "audio.second": "cccc",
+      "integrity.webdriver": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "integrity.plugins": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString": {
+        "kind": "data",
+        "enumerable": false,
+        "configurable": true,
+        "writable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString.source": "function name() { [native code] }",
+      "integrity.canvas.toDataURL": "function name() { [native code] }",
+      "integrity.canvas.getImageData": "function name() { [native code] }",
+      "integrity.canvas.measureText": "function name() { [native code] }",
+      "integrity.permissions.query": "function name() { [native code] }",
+      "integrity.rtc.createOffer": "function name() { [native code] }",
+      "integrity.speech.getVoices": "function name() { [native code] }",
+      "integrity.notification.permission": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "fonts.probe": {
+        "baseline": 371.04,
+        "widths": {
+          "Arial": 365.97
+        },
+        "checked": {
+          "Arial": true
+        }
+      }
+    },
+    "options": {
+      "stealth": true,
+      "fingerprint": true,
+      "probeFonts": [
+        "Arial",
+        "Helvetica"
+      ],
+      "aligned": true
+    },
+    "report": {
+      "checks": [
+        {
+          "id": "ua.platform",
+          "field": "navigator.platform",
+          "actual": "MacIntel",
+          "expected": "darwin",
+          "consistent": true,
+          "reason": "the User-Agent platform token and navigator.platform name the same OS (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.platform",
+          "field": "userAgentData.platform",
+          "actual": "macOS",
+          "expected": "a platform that matches navigator.platform",
+          "consistent": true,
+          "reason": "userAgentData.platform and navigator.platform agree",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.brandVersion",
+          "field": "userAgentData.brands",
+          "actual": "159",
+          "expected": "159",
+          "consistent": true,
+          "reason": "userAgentData brand version matches the User-Agent Chrome version",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.platform",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "expected": "a renderer family that matches the platform",
+          "consistent": false,
+          "reason": "the WebGL renderer looks like win32 but the platform is darwin",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.vendorAgreement",
+          "field": "webgl.UNMASKED_VENDOR_WEBGL",
+          "actual": "Google Inc. (NVIDIA)",
+          "expected": "vendor name repeated by the renderer string",
+          "consistent": true,
+          "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "screen.chain",
+          "field": "screen.*",
+          "actual": {
+            "width": 1512,
+            "height": 982,
+            "availWidth": 1512,
+            "availHeight": 957,
+            "colorDepth": 24,
+            "pixelDepth": 24,
+            "dpr": 2,
+            "innerWidth": 1400,
+            "innerHeight": 820
+          },
+          "expected": "avail <= full, depth fields equal, viewport inside the screen",
+          "consistent": true,
+          "reason": "the screen, depth and viewport values are internally consistent",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.primary",
+          "field": "Intl.locale",
+          "actual": "ja-JP",
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "Intl and navigator.language agree on the primary language",
+          "severity": "assert"
+        },
+        {
+          "id": "languages.first",
+          "field": "navigator.languages",
+          "actual": [
+            "ja-JP",
+            "ja",
+            "en"
+          ],
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "navigator.languages[0] equals navigator.language",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.timezoneRegion",
+          "field": "Intl.timeZone",
+          "actual": "Asia/Tokyo",
+          "expected": [
+            "Asia/Tokyo"
+          ],
+          "consistent": true,
+          "reason": "the time zone Asia/Tokyo is used in the language region JP",
+          "severity": "assert"
+        },
+        {
+          "id": "permissions.notifications",
+          "field": "Notification.permission",
+          "actual": {
+            "notificationPermission": "default",
+            "queryState": "prompt"
+          },
+          "expected": "Notification.permission and permissions.query agree",
+          "consistent": true,
+          "reason": "Notification.permission and permissions.query agree",
+          "severity": "assert"
+        },
+        {
+          "id": "webdriver.reported",
+          "field": "navigator.webdriver",
+          "actual": false,
+          "expected": false,
+          "consistent": true,
+          "reason": "navigator.webdriver is hidden",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.nativeToString",
+          "field": "Function.prototype.toString",
+          "actual": "all patched surfaces report native code",
+          "expected": "every patched function reports [native code]",
+          "consistent": true,
+          "reason": "every probed patched function reports [native code]",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.descriptors",
+          "field": "property descriptors",
+          "actual": "native shapes",
+          "expected": "IDL accessors are enumerable, configurable, setter-free; toString is writable/configurable",
+          "consistent": true,
+          "reason": "patched properties use native descriptor shapes",
+          "severity": "assert"
+        },
+        {
+          "id": "prototype.plugins",
+          "field": "navigator.plugins",
+          "actual": {
+            "length": 5,
+            "mimeLength": 2,
+            "toStringTag": "[object PluginArray]"
+          },
+          "expected": "PluginArray/MimeTypeArray instances with matching prototypes",
+          "consistent": true,
+          "reason": "plugins/mimeTypes use the real prototypes and reference each other",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.canvas",
+          "field": "canvas",
+          "actual": {
+            "first": "aaaa",
+            "second": "aaaa"
+          },
+          "expected": "identical drawings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same drawing hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.audio",
+          "field": "audio",
+          "actual": {
+            "first": "cccc",
+            "second": "cccc"
+          },
+          "expected": "identical audio renderings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same audio graph hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "voices.locale",
+          "field": "speechSynthesis.getVoices",
+          "actual": {
+            "lang": "ja-JP",
+            "count": 4
+          },
+          "expected": "first voice language matches navigator.language",
+          "consistent": true,
+          "reason": "the first speech voice matches the page language",
+          "severity": "assert"
+        },
+        {
+          "id": "hardware.plausible",
+          "field": "navigator.hardwareConcurrency",
+          "actual": {
+            "cores": 8,
+            "memory": 16
+          },
+          "expected": "cores 1..64, memory in {2,4,8,16,32}",
+          "consistent": true,
+          "reason": "hardware values are plausible",
+          "severity": "assert"
+        },
+        {
+          "id": "fonts.installed",
+          "field": "document.fonts.check",
+          "actual": {
+            "measured": 1,
+            "distinct": 1,
+            "checked": 1
+          },
+          "expected": "claimed fonts measure unlike the generic fallback and are reported installed",
+          "consistent": true,
+          "reason": "the spoofed font set is observable: fonts differ from the fallback and report as installed",
+          "severity": "assert"
+        },
+        {
+          "id": "ua.headlessToken",
+          "field": "navigator.userAgent",
+          "actual": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+          "expected": "no HeadlessChrome token",
+          "consistent": true,
+          "reason": "the User-Agent carries no HeadlessChrome token",
+          "severity": "assert"
+        },
+        {
+          "id": "dpr.platform",
+          "field": "window.devicePixelRatio",
+          "actual": 2,
+          "expected": ">= 1.5 on macOS Retina hardware",
+          "consistent": true,
+          "reason": "the Retina devicePixelRatio matches the macOS platform",
+          "severity": "assert"
+        },
+        {
+          "id": "headless.windowFrame",
+          "field": "window.outerHeight",
+          "actual": {
+            "outerHeight": 907,
+            "innerHeight": 820,
+            "chromeHeight": 87
+          },
+          "expected": "a real window has browser chrome around the viewport",
+          "consistent": true,
+          "reason": "the window frame leaves room for browser chrome",
+          "severity": "assert"
+        },
+        {
+          "id": "pdf.plugins",
+          "field": "navigator.pdfViewerEnabled",
+          "actual": {
+            "pdfViewerEnabled": true,
+            "plugins": 5
+          },
+          "expected": "the PDF viewer flag agrees with the plugin list",
+          "consistent": true,
+          "reason": "pdfViewerEnabled and the plugin list agree",
+          "severity": "assert"
+        },
+        {
+          "id": "device.connection",
+          "field": "navigator.connection",
+          "actual": {
+            "present": true,
+            "effectiveType": "4g",
+            "rtt": 50,
+            "downlink": 10
+          },
+          "expected": "NetworkInformation is exposed",
+          "consistent": true,
+          "reason": "navigator.connection is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.battery",
+          "field": "navigator.getBattery",
+          "actual": {
+            "available": true
+          },
+          "expected": "the Battery Status API is exposed",
+          "consistent": true,
+          "reason": "navigator.getBattery is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.memory",
+          "field": "performance.memory",
+          "actual": {
+            "present": true,
+            "jsHeapSizeLimit": 4294705152
+          },
+          "expected": "performance.memory is exposed",
+          "consistent": true,
+          "reason": "performance.memory is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "media.devices",
+          "field": "navigator.mediaDevices.enumerateDevices",
+          "actual": {
+            "count": 3,
+            "kinds": [
+              "audioinput",
+              "audiooutput",
+              "videoinput"
+            ],
+            "idLengths": [
+              64,
+              64,
+              64
+            ]
+          },
+          "expected": "audio and video devices are listed with stable ids",
+          "consistent": true,
+          "reason": "media devices are listed with ids",
+          "severity": "assert"
+        },
+        {
+          "id": "media.capture",
+          "field": "navigator.mediaDevices.getUserMedia",
+          "actual": {
+            "resolved": true,
+            "tracks": [
+              "audioinput",
+              "videoinput"
+            ],
+            "active": true
+          },
+          "expected": "a granted capture request resolves to a live stream",
+          "consistent": true,
+          "reason": "getUserMedia resolves to a live stream",
+          "severity": "assert"
+        },
+        {
+          "id": "uaData.exposed",
+          "field": "navigator.userAgentData",
+          "actual": true,
+          "expected": "userAgentData is exposed in a secure context",
+          "consistent": true,
+          "reason": "navigator.userAgentData is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "worker.identity",
+          "field": "Worker navigator",
+          "actual": {
+            "webdriver": false,
+            "cores": 8,
+            "memory": 16,
+            "platform": "MacIntel",
+            "languages": [
+              "ja-JP",
+              "ja",
+              "en"
+            ],
+            "href": "https://example.test/worker.js"
+          },
+          "expected": "the worker reports the same identity as the page",
+          "consistent": true,
+          "reason": "the worker reports the same identity as the page",
+          "severity": "assert"
+        },
+        {
+          "id": "artifacts.clean",
+          "field": "window automation leftovers",
+          "actual": [],
+          "expected": "no CDP/Selenium/Phantom/Nightmare/Watir globals",
+          "consistent": true,
+          "reason": "no automation leftovers are present",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.debugExtension",
+          "field": "WEBGL_debug_renderer_info",
+          "actual": {
+            "available": true,
+            "supported": true,
+            "extension": true,
+            "vendor": "Google Inc. (Apple)"
+          },
+          "expected": "a hardware renderer exposes the debug renderer extension",
+          "consistent": true,
+          "reason": "WEBGL_debug_renderer_info is available",
+          "severity": "assert"
+        }
+      ],
+      "summary": {
+        "total": 32,
+        "assertions": 32,
+        "passed": 31,
+        "failed": 1,
+        "failedFields": [
+          "webgl.platform"
+        ],
+        "allConsistent": false,
+        "informational": 0
+      }
+    }
+  },
+  {
+    "name": "screen-and-timezone",
+    "snapshot": {
+      "navigator.webdriver": false,
+      "navigator.userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.platform": "MacIntel",
+      "navigator.language": "ja-JP",
+      "navigator.languages": [
+        "ja-JP",
+        "ja",
+        "en"
+      ],
+      "navigator.hardwareConcurrency": 8,
+      "navigator.deviceMemory": 16,
+      "navigator.plugins.length": 5,
+      "navigator.mimeTypes.length": 2,
+      "navigator.pdfViewerEnabled": true,
+      "Intl.locale": "ja-JP",
+      "Intl.timeZone": "America/New_York",
+      "screen.width": 1512,
+      "screen.height": 982,
+      "screen.availWidth": 2000,
+      "screen.availHeight": 957,
+      "screen.colorDepth": 30,
+      "screen.pixelDepth": 24,
+      "screen.edges": {
+        "availLeft": 0,
+        "availTop": 0
+      },
+      "window.devicePixelRatio": 2,
+      "window.innerWidth": 1400,
+      "window.innerHeight": 820,
+      "window.frame": {
+        "innerWidth": 1400,
+        "innerHeight": 820,
+        "outerWidth": 1400,
+        "outerHeight": 907
+      },
+      "window.isSecureContext": true,
+      "webgl": {
+        "available": true,
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "webgl.debugExtension": {
+        "available": true,
+        "supported": true,
+        "extension": true,
+        "vendor": "Google Inc. (Apple)"
+      },
+      "userAgentData": {
+        "present": true,
+        "platform": "macOS",
+        "mobile": false,
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "159"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "159"
+          }
+        ]
+      },
+      "permissions.notifications": {
+        "notificationPermission": "default",
+        "queryState": "prompt",
+        "error": null
+      },
+      "navigator.connection": {
+        "present": true,
+        "effectiveType": "4g",
+        "rtt": 50,
+        "downlink": 10
+      },
+      "navigator.battery": {
+        "available": true
+      },
+      "performance.memory": {
+        "present": true,
+        "jsHeapSizeLimit": 4294705152
+      },
+      "mediaDevices.devices": {
+        "count": 3,
+        "kinds": [
+          "audioinput",
+          "audiooutput",
+          "videoinput"
+        ],
+        "idLengths": [
+          64,
+          64,
+          64
+        ]
+      },
+      "mediaDevices.capture": {
+        "resolved": true,
+        "tracks": [
+          "audioinput",
+          "videoinput"
+        ],
+        "active": true
+      },
+      "worker": {
+        "webdriver": false,
+        "cores": 8,
+        "memory": 16,
+        "platform": "MacIntel",
+        "languages": [
+          "ja-JP",
+          "ja",
+          "en"
+        ],
+        "href": "https://example.test/worker.js"
+      },
+      "artifacts": {
+        "present": []
+      },
+      "speechSynthesis.voices": 4,
+      "speechSynthesis.firstVoice": {
+        "name": "Kyoko",
+        "lang": "ja-JP"
+      },
+      "plugins.instanceofPluginArray": true,
+      "plugins.toStringTag": "[object PluginArray]",
+      "mimeTypes.instanceofMimeTypeArray": true,
+      "mimeTypes.first": {
+        "sameAsFirstPlugin": true
+      },
+      "canvas.first": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.second": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.sameObject.twice": {
+        "sameDataURL": true,
+        "sameImageData": true
+      },
+      "audio.first": "cccc",
+      "audio.second": "cccc",
+      "integrity.webdriver": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "integrity.plugins": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString": {
+        "kind": "data",
+        "enumerable": false,
+        "configurable": true,
+        "writable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString.source": "function name() { [native code] }",
+      "integrity.canvas.toDataURL": "function name() { [native code] }",
+      "integrity.canvas.getImageData": "function name() { [native code] }",
+      "integrity.canvas.measureText": "function name() { [native code] }",
+      "integrity.permissions.query": "function name() { [native code] }",
+      "integrity.rtc.createOffer": "function name() { [native code] }",
+      "integrity.speech.getVoices": "function name() { [native code] }",
+      "integrity.notification.permission": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "fonts.probe": {
+        "baseline": 371.04,
+        "widths": {
+          "Arial": 365.97
+        },
+        "checked": {
+          "Arial": true
+        }
+      }
+    },
+    "options": {
+      "stealth": true,
+      "fingerprint": true,
+      "probeFonts": [
+        "Arial",
+        "Helvetica"
+      ],
+      "aligned": true
+    },
+    "report": {
+      "checks": [
+        {
+          "id": "ua.platform",
+          "field": "navigator.platform",
+          "actual": "MacIntel",
+          "expected": "darwin",
+          "consistent": true,
+          "reason": "the User-Agent platform token and navigator.platform name the same OS (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.platform",
+          "field": "userAgentData.platform",
+          "actual": "macOS",
+          "expected": "a platform that matches navigator.platform",
+          "consistent": true,
+          "reason": "userAgentData.platform and navigator.platform agree",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.brandVersion",
+          "field": "userAgentData.brands",
+          "actual": "159",
+          "expected": "159",
+          "consistent": true,
+          "reason": "userAgentData brand version matches the User-Agent Chrome version",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.platform",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "a renderer family that matches the platform",
+          "consistent": true,
+          "reason": "the WebGL renderer family matches the platform (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.vendorAgreement",
+          "field": "webgl.UNMASKED_VENDOR_WEBGL",
+          "actual": "Google Inc. (Apple)",
+          "expected": "vendor name repeated by the renderer string",
+          "consistent": true,
+          "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "screen.chain",
+          "field": "screen.*",
+          "actual": {
+            "width": 1512,
+            "height": 982,
+            "availWidth": 2000,
+            "availHeight": 957,
+            "colorDepth": 30,
+            "pixelDepth": 24,
+            "dpr": 2,
+            "innerWidth": 1400,
+            "innerHeight": 820
+          },
+          "expected": "avail <= full, depth fields equal, viewport inside the screen",
+          "consistent": false,
+          "reason": "screen chain is inconsistent: availWidth > width, colorDepth != pixelDepth",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.primary",
+          "field": "Intl.locale",
+          "actual": "ja-JP",
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "Intl and navigator.language agree on the primary language",
+          "severity": "assert"
+        },
+        {
+          "id": "languages.first",
+          "field": "navigator.languages",
+          "actual": [
+            "ja-JP",
+            "ja",
+            "en"
+          ],
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "navigator.languages[0] equals navigator.language",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.timezoneRegion",
+          "field": "Intl.timeZone",
+          "actual": "America/New_York",
+          "expected": [
+            "Asia/Tokyo"
+          ],
+          "consistent": false,
+          "reason": "the time zone America/New_York is not used in the language region JP",
+          "severity": "assert"
+        },
+        {
+          "id": "permissions.notifications",
+          "field": "Notification.permission",
+          "actual": {
+            "notificationPermission": "default",
+            "queryState": "prompt"
+          },
+          "expected": "Notification.permission and permissions.query agree",
+          "consistent": true,
+          "reason": "Notification.permission and permissions.query agree",
+          "severity": "assert"
+        },
+        {
+          "id": "webdriver.reported",
+          "field": "navigator.webdriver",
+          "actual": false,
+          "expected": false,
+          "consistent": true,
+          "reason": "navigator.webdriver is hidden",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.nativeToString",
+          "field": "Function.prototype.toString",
+          "actual": "all patched surfaces report native code",
+          "expected": "every patched function reports [native code]",
+          "consistent": true,
+          "reason": "every probed patched function reports [native code]",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.descriptors",
+          "field": "property descriptors",
+          "actual": "native shapes",
+          "expected": "IDL accessors are enumerable, configurable, setter-free; toString is writable/configurable",
+          "consistent": true,
+          "reason": "patched properties use native descriptor shapes",
+          "severity": "assert"
+        },
+        {
+          "id": "prototype.plugins",
+          "field": "navigator.plugins",
+          "actual": {
+            "length": 5,
+            "mimeLength": 2,
+            "toStringTag": "[object PluginArray]"
+          },
+          "expected": "PluginArray/MimeTypeArray instances with matching prototypes",
+          "consistent": true,
+          "reason": "plugins/mimeTypes use the real prototypes and reference each other",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.canvas",
+          "field": "canvas",
+          "actual": {
+            "first": "aaaa",
+            "second": "aaaa"
+          },
+          "expected": "identical drawings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same drawing hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.audio",
+          "field": "audio",
+          "actual": {
+            "first": "cccc",
+            "second": "cccc"
+          },
+          "expected": "identical audio renderings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same audio graph hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "voices.locale",
+          "field": "speechSynthesis.getVoices",
+          "actual": {
+            "lang": "ja-JP",
+            "count": 4
+          },
+          "expected": "first voice language matches navigator.language",
+          "consistent": true,
+          "reason": "the first speech voice matches the page language",
+          "severity": "assert"
+        },
+        {
+          "id": "hardware.plausible",
+          "field": "navigator.hardwareConcurrency",
+          "actual": {
+            "cores": 8,
+            "memory": 16
+          },
+          "expected": "cores 1..64, memory in {2,4,8,16,32}",
+          "consistent": true,
+          "reason": "hardware values are plausible",
+          "severity": "assert"
+        },
+        {
+          "id": "fonts.installed",
+          "field": "document.fonts.check",
+          "actual": {
+            "measured": 1,
+            "distinct": 1,
+            "checked": 1
+          },
+          "expected": "claimed fonts measure unlike the generic fallback and are reported installed",
+          "consistent": true,
+          "reason": "the spoofed font set is observable: fonts differ from the fallback and report as installed",
+          "severity": "assert"
+        },
+        {
+          "id": "ua.headlessToken",
+          "field": "navigator.userAgent",
+          "actual": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+          "expected": "no HeadlessChrome token",
+          "consistent": true,
+          "reason": "the User-Agent carries no HeadlessChrome token",
+          "severity": "assert"
+        },
+        {
+          "id": "dpr.platform",
+          "field": "window.devicePixelRatio",
+          "actual": 2,
+          "expected": ">= 1.5 on macOS Retina hardware",
+          "consistent": true,
+          "reason": "the Retina devicePixelRatio matches the macOS platform",
+          "severity": "assert"
+        },
+        {
+          "id": "headless.windowFrame",
+          "field": "window.outerHeight",
+          "actual": {
+            "outerHeight": 907,
+            "innerHeight": 820,
+            "chromeHeight": 87
+          },
+          "expected": "a real window has browser chrome around the viewport",
+          "consistent": true,
+          "reason": "the window frame leaves room for browser chrome",
+          "severity": "assert"
+        },
+        {
+          "id": "pdf.plugins",
+          "field": "navigator.pdfViewerEnabled",
+          "actual": {
+            "pdfViewerEnabled": true,
+            "plugins": 5
+          },
+          "expected": "the PDF viewer flag agrees with the plugin list",
+          "consistent": true,
+          "reason": "pdfViewerEnabled and the plugin list agree",
+          "severity": "assert"
+        },
+        {
+          "id": "device.connection",
+          "field": "navigator.connection",
+          "actual": {
+            "present": true,
+            "effectiveType": "4g",
+            "rtt": 50,
+            "downlink": 10
+          },
+          "expected": "NetworkInformation is exposed",
+          "consistent": true,
+          "reason": "navigator.connection is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.battery",
+          "field": "navigator.getBattery",
+          "actual": {
+            "available": true
+          },
+          "expected": "the Battery Status API is exposed",
+          "consistent": true,
+          "reason": "navigator.getBattery is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.memory",
+          "field": "performance.memory",
+          "actual": {
+            "present": true,
+            "jsHeapSizeLimit": 4294705152
+          },
+          "expected": "performance.memory is exposed",
+          "consistent": true,
+          "reason": "performance.memory is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "media.devices",
+          "field": "navigator.mediaDevices.enumerateDevices",
+          "actual": {
+            "count": 3,
+            "kinds": [
+              "audioinput",
+              "audiooutput",
+              "videoinput"
+            ],
+            "idLengths": [
+              64,
+              64,
+              64
+            ]
+          },
+          "expected": "audio and video devices are listed with stable ids",
+          "consistent": true,
+          "reason": "media devices are listed with ids",
+          "severity": "assert"
+        },
+        {
+          "id": "media.capture",
+          "field": "navigator.mediaDevices.getUserMedia",
+          "actual": {
+            "resolved": true,
+            "tracks": [
+              "audioinput",
+              "videoinput"
+            ],
+            "active": true
+          },
+          "expected": "a granted capture request resolves to a live stream",
+          "consistent": true,
+          "reason": "getUserMedia resolves to a live stream",
+          "severity": "assert"
+        },
+        {
+          "id": "uaData.exposed",
+          "field": "navigator.userAgentData",
+          "actual": true,
+          "expected": "userAgentData is exposed in a secure context",
+          "consistent": true,
+          "reason": "navigator.userAgentData is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "worker.identity",
+          "field": "Worker navigator",
+          "actual": {
+            "webdriver": false,
+            "cores": 8,
+            "memory": 16,
+            "platform": "MacIntel",
+            "languages": [
+              "ja-JP",
+              "ja",
+              "en"
+            ],
+            "href": "https://example.test/worker.js"
+          },
+          "expected": "the worker reports the same identity as the page",
+          "consistent": true,
+          "reason": "the worker reports the same identity as the page",
+          "severity": "assert"
+        },
+        {
+          "id": "artifacts.clean",
+          "field": "window automation leftovers",
+          "actual": [],
+          "expected": "no CDP/Selenium/Phantom/Nightmare/Watir globals",
+          "consistent": true,
+          "reason": "no automation leftovers are present",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.debugExtension",
+          "field": "WEBGL_debug_renderer_info",
+          "actual": {
+            "available": true,
+            "supported": true,
+            "extension": true,
+            "vendor": "Google Inc. (Apple)"
+          },
+          "expected": "a hardware renderer exposes the debug renderer extension",
+          "consistent": true,
+          "reason": "WEBGL_debug_renderer_info is available",
+          "severity": "assert"
+        }
+      ],
+      "summary": {
+        "total": 32,
+        "assertions": 32,
+        "passed": 30,
+        "failed": 2,
+        "failedFields": [
+          "screen.chain",
+          "locale.timezoneRegion"
+        ],
+        "allConsistent": false,
+        "informational": 0
+      }
+    }
+  },
+  {
+    "name": "device-and-worker",
+    "snapshot": {
+      "navigator.webdriver": false,
+      "navigator.userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.platform": "MacIntel",
+      "navigator.language": "ja-JP",
+      "navigator.languages": [
+        "ja-JP",
+        "ja",
+        "en"
+      ],
+      "navigator.hardwareConcurrency": 8,
+      "navigator.deviceMemory": 16,
+      "navigator.plugins.length": 5,
+      "navigator.mimeTypes.length": 2,
+      "navigator.pdfViewerEnabled": false,
+      "Intl.locale": "ja-JP",
+      "Intl.timeZone": "Asia/Tokyo",
+      "screen.width": 1512,
+      "screen.height": 982,
+      "screen.availWidth": 1512,
+      "screen.availHeight": 957,
+      "screen.colorDepth": 24,
+      "screen.pixelDepth": 24,
+      "screen.edges": {
+        "availLeft": 0,
+        "availTop": 0
+      },
+      "window.devicePixelRatio": 2,
+      "window.innerWidth": 1400,
+      "window.innerHeight": 820,
+      "window.frame": {
+        "innerWidth": 1400,
+        "innerHeight": 820,
+        "outerWidth": 1400,
+        "outerHeight": 820
+      },
+      "window.isSecureContext": true,
+      "webgl": {
+        "available": true,
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "webgl.debugExtension": {
+        "available": true,
+        "supported": true,
+        "extension": true,
+        "vendor": "Google Inc. (Apple)"
+      },
+      "userAgentData": {
+        "present": true,
+        "platform": "macOS",
+        "mobile": false,
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "159"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "159"
+          }
+        ]
+      },
+      "permissions.notifications": {
+        "notificationPermission": "default",
+        "queryState": "prompt",
+        "error": null
+      },
+      "navigator.connection": {
+        "present": true,
+        "effectiveType": "4g",
+        "rtt": 50,
+        "downlink": 10
+      },
+      "navigator.battery": {
+        "available": true
+      },
+      "performance.memory": {
+        "present": true,
+        "jsHeapSizeLimit": 4294705152
+      },
+      "mediaDevices.devices": {
+        "count": 1,
+        "kinds": [
+          "audioinput"
+        ],
+        "idLengths": [
+          0
+        ]
+      },
+      "mediaDevices.capture": {
+        "resolved": true,
+        "tracks": [
+          "audioinput",
+          "videoinput"
+        ],
+        "active": true
+      },
+      "worker": {
+        "webdriver": true,
+        "cores": 4,
+        "memory": 8,
+        "languages": [
+          "en-US"
+        ]
+      },
+      "artifacts": {
+        "present": [
+          "callPhantom"
+        ]
+      },
+      "speechSynthesis.voices": 4,
+      "speechSynthesis.firstVoice": {
+        "name": "Kyoko",
+        "lang": "ja-JP"
+      },
+      "plugins.instanceofPluginArray": true,
+      "plugins.toStringTag": "[object PluginArray]",
+      "mimeTypes.instanceofMimeTypeArray": true,
+      "mimeTypes.first": {
+        "sameAsFirstPlugin": true
+      },
+      "canvas.first": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.second": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.sameObject.twice": {
+        "sameDataURL": true,
+        "sameImageData": true
+      },
+      "audio.first": "cccc",
+      "audio.second": "cccc",
+      "integrity.webdriver": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "integrity.plugins": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString": {
+        "kind": "data",
+        "enumerable": false,
+        "configurable": true,
+        "writable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString.source": "function name() { [native code] }",
+      "integrity.canvas.toDataURL": "function name() { [native code] }",
+      "integrity.canvas.getImageData": "function name() { [native code] }",
+      "integrity.canvas.measureText": "function name() { [native code] }",
+      "integrity.permissions.query": "function name() { [native code] }",
+      "integrity.rtc.createOffer": "function name() { [native code] }",
+      "integrity.speech.getVoices": "function name() { [native code] }",
+      "integrity.notification.permission": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "fonts.probe": {
+        "baseline": 371.04,
+        "widths": {
+          "Arial": 365.97
+        },
+        "checked": {
+          "Arial": true
+        }
+      }
+    },
+    "options": {
+      "stealth": true,
+      "fingerprint": true,
+      "probeFonts": [
+        "Arial",
+        "Helvetica"
+      ],
+      "aligned": true
+    },
+    "report": {
+      "checks": [
+        {
+          "id": "ua.platform",
+          "field": "navigator.platform",
+          "actual": "MacIntel",
+          "expected": "darwin",
+          "consistent": true,
+          "reason": "the User-Agent platform token and navigator.platform name the same OS (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.platform",
+          "field": "userAgentData.platform",
+          "actual": "macOS",
+          "expected": "a platform that matches navigator.platform",
+          "consistent": true,
+          "reason": "userAgentData.platform and navigator.platform agree",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.brandVersion",
+          "field": "userAgentData.brands",
+          "actual": "159",
+          "expected": "159",
+          "consistent": true,
+          "reason": "userAgentData brand version matches the User-Agent Chrome version",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.platform",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "a renderer family that matches the platform",
+          "consistent": true,
+          "reason": "the WebGL renderer family matches the platform (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.vendorAgreement",
+          "field": "webgl.UNMASKED_VENDOR_WEBGL",
+          "actual": "Google Inc. (Apple)",
+          "expected": "vendor name repeated by the renderer string",
+          "consistent": true,
+          "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "screen.chain",
+          "field": "screen.*",
+          "actual": {
+            "width": 1512,
+            "height": 982,
+            "availWidth": 1512,
+            "availHeight": 957,
+            "colorDepth": 24,
+            "pixelDepth": 24,
+            "dpr": 2,
+            "innerWidth": 1400,
+            "innerHeight": 820
+          },
+          "expected": "avail <= full, depth fields equal, viewport inside the screen",
+          "consistent": true,
+          "reason": "the screen, depth and viewport values are internally consistent",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.primary",
+          "field": "Intl.locale",
+          "actual": "ja-JP",
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "Intl and navigator.language agree on the primary language",
+          "severity": "assert"
+        },
+        {
+          "id": "languages.first",
+          "field": "navigator.languages",
+          "actual": [
+            "ja-JP",
+            "ja",
+            "en"
+          ],
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "navigator.languages[0] equals navigator.language",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.timezoneRegion",
+          "field": "Intl.timeZone",
+          "actual": "Asia/Tokyo",
+          "expected": [
+            "Asia/Tokyo"
+          ],
+          "consistent": true,
+          "reason": "the time zone Asia/Tokyo is used in the language region JP",
+          "severity": "assert"
+        },
+        {
+          "id": "permissions.notifications",
+          "field": "Notification.permission",
+          "actual": {
+            "notificationPermission": "default",
+            "queryState": "prompt"
+          },
+          "expected": "Notification.permission and permissions.query agree",
+          "consistent": true,
+          "reason": "Notification.permission and permissions.query agree",
+          "severity": "assert"
+        },
+        {
+          "id": "webdriver.reported",
+          "field": "navigator.webdriver",
+          "actual": false,
+          "expected": false,
+          "consistent": true,
+          "reason": "navigator.webdriver is hidden",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.nativeToString",
+          "field": "Function.prototype.toString",
+          "actual": "all patched surfaces report native code",
+          "expected": "every patched function reports [native code]",
+          "consistent": true,
+          "reason": "every probed patched function reports [native code]",
+          "severity": "assert"
+        },
+        {
+          "id": "integrity.descriptors",
+          "field": "property descriptors",
+          "actual": "native shapes",
+          "expected": "IDL accessors are enumerable, configurable, setter-free; toString is writable/configurable",
+          "consistent": true,
+          "reason": "patched properties use native descriptor shapes",
+          "severity": "assert"
+        },
+        {
+          "id": "prototype.plugins",
+          "field": "navigator.plugins",
+          "actual": {
+            "length": 5,
+            "mimeLength": 2,
+            "toStringTag": "[object PluginArray]"
+          },
+          "expected": "PluginArray/MimeTypeArray instances with matching prototypes",
+          "consistent": true,
+          "reason": "plugins/mimeTypes use the real prototypes and reference each other",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.canvas",
+          "field": "canvas",
+          "actual": {
+            "first": "aaaa",
+            "second": "aaaa"
+          },
+          "expected": "identical drawings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same drawing hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "determinism.audio",
+          "field": "audio",
+          "actual": {
+            "first": "cccc",
+            "second": "cccc"
+          },
+          "expected": "identical audio renderings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same audio graph hash identically",
+          "severity": "assert"
+        },
+        {
+          "id": "voices.locale",
+          "field": "speechSynthesis.getVoices",
+          "actual": {
+            "lang": "ja-JP",
+            "count": 4
+          },
+          "expected": "first voice language matches navigator.language",
+          "consistent": true,
+          "reason": "the first speech voice matches the page language",
+          "severity": "assert"
+        },
+        {
+          "id": "hardware.plausible",
+          "field": "navigator.hardwareConcurrency",
+          "actual": {
+            "cores": 8,
+            "memory": 16
+          },
+          "expected": "cores 1..64, memory in {2,4,8,16,32}",
+          "consistent": true,
+          "reason": "hardware values are plausible",
+          "severity": "assert"
+        },
+        {
+          "id": "fonts.installed",
+          "field": "document.fonts.check",
+          "actual": {
+            "measured": 1,
+            "distinct": 1,
+            "checked": 1
+          },
+          "expected": "claimed fonts measure unlike the generic fallback and are reported installed",
+          "consistent": true,
+          "reason": "the spoofed font set is observable: fonts differ from the fallback and report as installed",
+          "severity": "assert"
+        },
+        {
+          "id": "ua.headlessToken",
+          "field": "navigator.userAgent",
+          "actual": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+          "expected": "no HeadlessChrome token",
+          "consistent": true,
+          "reason": "the User-Agent carries no HeadlessChrome token",
+          "severity": "assert"
+        },
+        {
+          "id": "dpr.platform",
+          "field": "window.devicePixelRatio",
+          "actual": 2,
+          "expected": ">= 1.5 on macOS Retina hardware",
+          "consistent": true,
+          "reason": "the Retina devicePixelRatio matches the macOS platform",
+          "severity": "assert"
+        },
+        {
+          "id": "headless.windowFrame",
+          "field": "window.outerHeight",
+          "actual": {
+            "outerHeight": 820,
+            "innerHeight": 820,
+            "chromeHeight": 0
+          },
+          "expected": "a real window has browser chrome around the viewport",
+          "consistent": false,
+          "reason": "outerHeight - innerHeight is 0, which is a headless tell",
+          "severity": "assert"
+        },
+        {
+          "id": "pdf.plugins",
+          "field": "navigator.pdfViewerEnabled",
+          "actual": {
+            "pdfViewerEnabled": false,
+            "plugins": 5
+          },
+          "expected": "the PDF viewer flag agrees with the plugin list",
+          "consistent": false,
+          "reason": "pdfViewerEnabled is false while navigator.plugins.length is 5",
+          "severity": "assert"
+        },
+        {
+          "id": "device.connection",
+          "field": "navigator.connection",
+          "actual": {
+            "present": true,
+            "effectiveType": "4g",
+            "rtt": 50,
+            "downlink": 10
+          },
+          "expected": "NetworkInformation is exposed",
+          "consistent": true,
+          "reason": "navigator.connection is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.battery",
+          "field": "navigator.getBattery",
+          "actual": {
+            "available": true
+          },
+          "expected": "the Battery Status API is exposed",
+          "consistent": true,
+          "reason": "navigator.getBattery is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "device.memory",
+          "field": "performance.memory",
+          "actual": {
+            "present": true,
+            "jsHeapSizeLimit": 4294705152
+          },
+          "expected": "performance.memory is exposed",
+          "consistent": true,
+          "reason": "performance.memory is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "media.devices",
+          "field": "navigator.mediaDevices.enumerateDevices",
+          "actual": {
+            "count": 1,
+            "kinds": [
+              "audioinput"
+            ],
+            "idLengths": [
+              0
+            ]
+          },
+          "expected": "audio and video devices are listed with stable ids",
+          "consistent": false,
+          "reason": "a device has an empty deviceId",
+          "severity": "assert"
+        },
+        {
+          "id": "media.capture",
+          "field": "navigator.mediaDevices.getUserMedia",
+          "actual": {
+            "resolved": true,
+            "tracks": [
+              "audioinput",
+              "videoinput"
+            ],
+            "active": true
+          },
+          "expected": "a granted capture request resolves to a live stream",
+          "consistent": true,
+          "reason": "getUserMedia resolves to a live stream",
+          "severity": "assert"
+        },
+        {
+          "id": "uaData.exposed",
+          "field": "navigator.userAgentData",
+          "actual": true,
+          "expected": "userAgentData is exposed in a secure context",
+          "consistent": true,
+          "reason": "navigator.userAgentData is exposed",
+          "severity": "assert"
+        },
+        {
+          "id": "worker.identity",
+          "field": "Worker navigator",
+          "actual": {
+            "webdriver": true,
+            "cores": 4,
+            "memory": 8,
+            "languages": [
+              "en-US"
+            ]
+          },
+          "expected": "the worker reports the same identity as the page",
+          "consistent": false,
+          "reason": "navigator.webdriver is true inside the worker; the worker reports 4 cores while the page reports 8; the worker reports 8 GB while the page reports 16; the worker language differs from the page language",
+          "severity": "assert"
+        },
+        {
+          "id": "artifacts.clean",
+          "field": "window automation leftovers",
+          "actual": [
+            "callPhantom"
+          ],
+          "expected": "no CDP/Selenium/Phantom/Nightmare/Watir globals",
+          "consistent": false,
+          "reason": "automation leftovers: callPhantom",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.debugExtension",
+          "field": "WEBGL_debug_renderer_info",
+          "actual": {
+            "available": true,
+            "supported": true,
+            "extension": true,
+            "vendor": "Google Inc. (Apple)"
+          },
+          "expected": "a hardware renderer exposes the debug renderer extension",
+          "consistent": true,
+          "reason": "WEBGL_debug_renderer_info is available",
+          "severity": "assert"
+        }
+      ],
+      "summary": {
+        "total": 32,
+        "assertions": 32,
+        "passed": 27,
+        "failed": 5,
+        "failedFields": [
+          "headless.windowFrame",
+          "pdf.plugins",
+          "media.devices",
+          "worker.identity",
+          "artifacts.clean"
+        ],
+        "allConsistent": false,
+        "informational": 0
+      }
+    }
+  },
+  {
+    "name": "coherent-no-layers",
+    "snapshot": {
+      "navigator.webdriver": true,
+      "navigator.userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.platform": "MacIntel",
+      "navigator.language": "ja-JP",
+      "navigator.languages": [
+        "ja-JP",
+        "ja",
+        "en"
+      ],
+      "navigator.hardwareConcurrency": 8,
+      "navigator.deviceMemory": 16,
+      "navigator.plugins.length": 5,
+      "navigator.mimeTypes.length": 2,
+      "navigator.pdfViewerEnabled": true,
+      "Intl.locale": "ja-JP",
+      "Intl.timeZone": "Asia/Tokyo",
+      "screen.width": 1512,
+      "screen.height": 982,
+      "screen.availWidth": 1512,
+      "screen.availHeight": 957,
+      "screen.colorDepth": 24,
+      "screen.pixelDepth": 24,
+      "screen.edges": {
+        "availLeft": 0,
+        "availTop": 0
+      },
+      "window.devicePixelRatio": 2,
+      "window.innerWidth": 1400,
+      "window.innerHeight": 820,
+      "window.frame": {
+        "innerWidth": 1400,
+        "innerHeight": 820,
+        "outerWidth": 1400,
+        "outerHeight": 907
+      },
+      "window.isSecureContext": true,
+      "webgl": {
+        "available": true,
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "webgl.debugExtension": {
+        "available": true,
+        "supported": true,
+        "extension": true,
+        "vendor": "Google Inc. (Apple)"
+      },
+      "userAgentData": {
+        "present": true,
+        "platform": "macOS",
+        "mobile": false,
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "159"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "159"
+          }
+        ]
+      },
+      "permissions.notifications": {
+        "notificationPermission": "default",
+        "queryState": "prompt",
+        "error": null
+      },
+      "navigator.connection": {
+        "present": true,
+        "effectiveType": "4g",
+        "rtt": 50,
+        "downlink": 10
+      },
+      "navigator.battery": {
+        "available": true
+      },
+      "performance.memory": {
+        "present": true,
+        "jsHeapSizeLimit": 4294705152
+      },
+      "mediaDevices.devices": {
+        "count": 3,
+        "kinds": [
+          "audioinput",
+          "audiooutput",
+          "videoinput"
+        ],
+        "idLengths": [
+          64,
+          64,
+          64
+        ]
+      },
+      "mediaDevices.capture": {
+        "resolved": true,
+        "tracks": [
+          "audioinput",
+          "videoinput"
+        ],
+        "active": true
+      },
+      "worker": {
+        "webdriver": false,
+        "cores": 8,
+        "memory": 16,
+        "platform": "MacIntel",
+        "languages": [
+          "ja-JP",
+          "ja",
+          "en"
+        ],
+        "href": "https://example.test/worker.js"
+      },
+      "artifacts": {
+        "present": []
+      },
+      "speechSynthesis.voices": 4,
+      "speechSynthesis.firstVoice": {
+        "name": "Kyoko",
+        "lang": "ja-JP"
+      },
+      "plugins.instanceofPluginArray": true,
+      "plugins.toStringTag": "[object PluginArray]",
+      "mimeTypes.instanceofMimeTypeArray": true,
+      "mimeTypes.first": {
+        "sameAsFirstPlugin": true
+      },
+      "canvas.first": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.second": {
+        "dataURL": "aaaa",
+        "imageData": "bbbb"
+      },
+      "canvas.sameObject.twice": {
+        "sameDataURL": true,
+        "sameImageData": true
+      },
+      "audio.first": "cccc",
+      "audio.second": "cccc",
+      "integrity.webdriver": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "integrity.plugins": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString": {
+        "kind": "data",
+        "enumerable": false,
+        "configurable": true,
+        "writable": true,
+        "hasSetter": false
+      },
+      "integrity.functionToString.source": "function name() { [native code] }",
+      "integrity.canvas.toDataURL": "function name() { [native code] }",
+      "integrity.canvas.getImageData": "function name() { [native code] }",
+      "integrity.canvas.measureText": "function name() { [native code] }",
+      "integrity.permissions.query": "function name() { [native code] }",
+      "integrity.rtc.createOffer": "function name() { [native code] }",
+      "integrity.speech.getVoices": "function name() { [native code] }",
+      "integrity.notification.permission": {
+        "kind": "accessor",
+        "enumerable": true,
+        "configurable": true,
+        "hasSetter": false,
+        "getterSource": "function name() { [native code] }"
+      },
+      "fonts.probe": {
+        "baseline": 371.04,
+        "widths": {
+          "Arial": 365.97
+        },
+        "checked": {
+          "Arial": true
+        }
+      }
+    },
+    "options": {
+      "stealth": false,
+      "fingerprint": false,
+      "probeFonts": [],
+      "aligned": false
+    },
+    "report": {
+      "checks": [
+        {
+          "id": "ua.platform",
+          "field": "navigator.platform",
+          "actual": "MacIntel",
+          "expected": "darwin",
+          "consistent": true,
+          "reason": "the User-Agent platform token and navigator.platform name the same OS (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.platform",
+          "field": "userAgentData.platform",
+          "actual": "macOS",
+          "expected": "a platform that matches navigator.platform",
+          "consistent": true,
+          "reason": "userAgentData.platform and navigator.platform agree",
+          "severity": "assert"
+        },
+        {
+          "id": "uaCh.brandVersion",
+          "field": "userAgentData.brands",
+          "actual": "159",
+          "expected": "159",
+          "consistent": true,
+          "reason": "userAgentData brand version matches the User-Agent Chrome version",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.platform",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "a renderer family that matches the platform",
+          "consistent": true,
+          "reason": "the WebGL renderer family matches the platform (darwin)",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.vendorAgreement",
+          "field": "webgl.UNMASKED_VENDOR_WEBGL",
+          "actual": "Google Inc. (Apple)",
+          "expected": "vendor name repeated by the renderer string",
+          "consistent": true,
+          "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "screen.chain",
+          "field": "screen.*",
+          "actual": {
+            "width": 1512,
+            "height": 982,
+            "availWidth": 1512,
+            "availHeight": 957,
+            "colorDepth": 24,
+            "pixelDepth": 24,
+            "dpr": 2,
+            "innerWidth": 1400,
+            "innerHeight": 820
+          },
+          "expected": "avail <= full, depth fields equal, viewport inside the screen",
+          "consistent": true,
+          "reason": "the screen, depth and viewport values are internally consistent",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.primary",
+          "field": "Intl.locale",
+          "actual": "ja-JP",
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "Intl and navigator.language agree on the primary language",
+          "severity": "assert"
+        },
+        {
+          "id": "languages.first",
+          "field": "navigator.languages",
+          "actual": [
+            "ja-JP",
+            "ja",
+            "en"
+          ],
+          "expected": "ja-JP",
+          "consistent": true,
+          "reason": "navigator.languages[0] equals navigator.language",
+          "severity": "assert"
+        },
+        {
+          "id": "locale.timezoneRegion",
+          "field": "Intl.timeZone",
+          "actual": "Asia/Tokyo",
+          "expected": [
+            "Asia/Tokyo"
+          ],
+          "consistent": true,
+          "reason": "the time zone Asia/Tokyo is used in the language region JP",
+          "severity": "info"
+        },
+        {
+          "id": "permissions.notifications",
+          "field": "Notification.permission",
+          "actual": {
+            "notificationPermission": "default",
+            "queryState": "prompt"
+          },
+          "expected": "Notification.permission and permissions.query agree",
+          "consistent": true,
+          "reason": "Notification.permission and permissions.query agree",
+          "severity": "assert"
+        },
+        {
+          "id": "webdriver.reported",
+          "field": "navigator.webdriver",
+          "actual": true,
+          "expected": "boolean",
+          "consistent": true,
+          "reason": "reported as exposed by the browser (no stealth layer)",
+          "severity": "info"
+        },
+        {
+          "id": "integrity.nativeToString",
+          "field": "Function.prototype.toString",
+          "actual": "all patched surfaces report native code",
+          "expected": "every patched function reports [native code]",
+          "consistent": null,
+          "reason": "every probed patched function reports [native code]",
+          "severity": "info"
+        },
+        {
+          "id": "integrity.descriptors",
+          "field": "property descriptors",
+          "actual": "native shapes",
+          "expected": "IDL accessors are enumerable, configurable, setter-free; toString is writable/configurable",
+          "consistent": null,
+          "reason": "patched properties use native descriptor shapes",
+          "severity": "info"
+        },
+        {
+          "id": "prototype.plugins",
+          "field": "navigator.plugins",
+          "actual": {
+            "length": 5,
+            "mimeLength": 2,
+            "toStringTag": "[object PluginArray]"
+          },
+          "expected": "PluginArray/MimeTypeArray instances with matching prototypes",
+          "consistent": null,
+          "reason": "plugins/mimeTypes use the real prototypes and reference each other",
+          "severity": "info"
+        },
+        {
+          "id": "determinism.canvas",
+          "field": "canvas",
+          "actual": {
+            "first": "aaaa",
+            "second": "aaaa"
+          },
+          "expected": "identical drawings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same drawing hash identically",
+          "severity": "info"
+        },
+        {
+          "id": "determinism.audio",
+          "field": "audio",
+          "actual": {
+            "first": "cccc",
+            "second": "cccc"
+          },
+          "expected": "identical audio renderings hash identically",
+          "consistent": true,
+          "reason": "two renderings of the same audio graph hash identically",
+          "severity": "info"
+        },
+        {
+          "id": "voices.locale",
+          "field": "speechSynthesis.getVoices",
+          "actual": {
+            "lang": "ja-JP",
+            "count": 4
+          },
+          "expected": "first voice language matches navigator.language",
+          "consistent": true,
+          "reason": "the first speech voice matches the page language",
+          "severity": "info"
+        },
+        {
+          "id": "hardware.plausible",
+          "field": "navigator.hardwareConcurrency",
+          "actual": {
+            "cores": 8,
+            "memory": 16
+          },
+          "expected": "cores 1..64, memory in {2,4,8,16,32}",
+          "consistent": true,
+          "reason": "hardware values are plausible",
+          "severity": "assert"
+        },
+        {
+          "id": "dpr.platform",
+          "field": "window.devicePixelRatio",
+          "actual": 2,
+          "expected": ">= 1.5 on macOS Retina hardware",
+          "consistent": true,
+          "reason": "the Retina devicePixelRatio matches the macOS platform",
+          "severity": "info"
+        },
+        {
+          "id": "headless.windowFrame",
+          "field": "window.outerHeight",
+          "actual": {
+            "outerHeight": 907,
+            "innerHeight": 820,
+            "chromeHeight": 87
+          },
+          "expected": "a real window has browser chrome around the viewport",
+          "consistent": true,
+          "reason": "the window frame leaves room for browser chrome",
+          "severity": "info"
+        },
+        {
+          "id": "pdf.plugins",
+          "field": "navigator.pdfViewerEnabled",
+          "actual": {
+            "pdfViewerEnabled": true,
+            "plugins": 5
+          },
+          "expected": "the PDF viewer flag agrees with the plugin list",
+          "consistent": true,
+          "reason": "pdfViewerEnabled and the plugin list agree",
+          "severity": "info"
+        },
+        {
+          "id": "device.connection",
+          "field": "navigator.connection",
+          "actual": {
+            "present": true,
+            "effectiveType": "4g",
+            "rtt": 50,
+            "downlink": 10
+          },
+          "expected": "NetworkInformation is exposed",
+          "consistent": true,
+          "reason": "navigator.connection is exposed",
+          "severity": "info"
+        },
+        {
+          "id": "device.battery",
+          "field": "navigator.getBattery",
+          "actual": {
+            "available": true
+          },
+          "expected": "the Battery Status API is exposed",
+          "consistent": true,
+          "reason": "navigator.getBattery is exposed",
+          "severity": "info"
+        },
+        {
+          "id": "device.memory",
+          "field": "performance.memory",
+          "actual": {
+            "present": true,
+            "jsHeapSizeLimit": 4294705152
+          },
+          "expected": "performance.memory is exposed",
+          "consistent": true,
+          "reason": "performance.memory is exposed",
+          "severity": "info"
+        },
+        {
+          "id": "media.devices",
+          "field": "navigator.mediaDevices.enumerateDevices",
+          "actual": {
+            "count": 3,
+            "kinds": [
+              "audioinput",
+              "audiooutput",
+              "videoinput"
+            ],
+            "idLengths": [
+              64,
+              64,
+              64
+            ]
+          },
+          "expected": "audio and video devices are listed with stable ids",
+          "consistent": true,
+          "reason": "media devices are listed with ids",
+          "severity": "info"
+        },
+        {
+          "id": "media.capture",
+          "field": "navigator.mediaDevices.getUserMedia",
+          "actual": {
+            "resolved": true,
+            "tracks": [
+              "audioinput",
+              "videoinput"
+            ],
+            "active": true
+          },
+          "expected": "a granted capture request resolves to a live stream",
+          "consistent": true,
+          "reason": "getUserMedia resolves to a live stream",
+          "severity": "assert"
+        },
+        {
+          "id": "uaData.exposed",
+          "field": "navigator.userAgentData",
+          "actual": true,
+          "expected": "userAgentData is exposed in a secure context",
+          "consistent": true,
+          "reason": "navigator.userAgentData is exposed",
+          "severity": "info"
+        },
+        {
+          "id": "worker.identity",
+          "field": "Worker navigator",
+          "actual": {
+            "webdriver": false,
+            "cores": 8,
+            "memory": 16,
+            "platform": "MacIntel",
+            "languages": [
+              "ja-JP",
+              "ja",
+              "en"
+            ],
+            "href": "https://example.test/worker.js"
+          },
+          "expected": "the worker reports the same identity as the page",
+          "consistent": true,
+          "reason": "the worker reports the same identity as the page",
+          "severity": "info"
+        },
+        {
+          "id": "artifacts.clean",
+          "field": "window automation leftovers",
+          "actual": [],
+          "expected": "no CDP/Selenium/Phantom/Nightmare/Watir globals",
+          "consistent": true,
+          "reason": "no automation leftovers are present",
+          "severity": "info"
+        },
+        {
+          "id": "webgl.debugExtension",
+          "field": "WEBGL_debug_renderer_info",
+          "actual": {
+            "available": true,
+            "supported": true,
+            "extension": true,
+            "vendor": "Google Inc. (Apple)"
+          },
+          "expected": "a hardware renderer exposes the debug renderer extension",
+          "consistent": true,
+          "reason": "WEBGL_debug_renderer_info is available",
+          "severity": "info"
+        }
+      ],
+      "summary": {
+        "total": 30,
+        "assertions": 11,
+        "passed": 11,
+        "failed": 0,
+        "failedFields": [],
+        "allConsistent": true,
+        "informational": 19
+      }
+    }
+  }
+]

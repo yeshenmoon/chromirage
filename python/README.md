@@ -130,7 +130,8 @@ asyncio.run(main())
   print(result["layer"], result["challenge"]["cleared"])   # ok / challenge
   ```
   代理下 stealth 会自动追加 Chromium 的原生 WebRTC 策略（显式 `webrtc_leak_prevention` 优先）。
-- **指纹自检**：随 Linux 包提供 `bash doctor.sh --fingerprint --stealth`（Node 脚本，同样适用于 Python 使用者检查同一个标准 Chromium），产出 32 条跨字段断言，详见 Linux 包的 `README-MUSE.md`。
+- **指纹自检（Python 可直接调用）**：`collect_page_snapshot(page)` 只读采集指纹面，`assert_fingerprint_coherence(page, raw, stealth=True, fingerprint=True)` 在同一页面里跑与 JS 完全相同的断言引擎（引擎源码同样 vendored），返回 `{"checks", "summary"}`；`failed_checks(report)` 直接给失败项。async 版本为 `*_async`。
+- **命令行自检**：随 Linux 包提供 `bash doctor.sh --fingerprint --stealth`（Node 脚本，同样适用于 Python 使用者检查同一个标准 Chromium），产出 32 条跨字段断言，详见 Linux 包的 `README-MUSE.md`。
 
 
 ## 能力边界声明
