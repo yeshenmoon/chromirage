@@ -193,6 +193,14 @@ export interface StealthSettings {
   patchIntegrity?: boolean;
   /** Align `navigator.userAgentData` with the User-Agent. */
   userAgentData?: boolean;
+  /** Fill the headless-only gaps: deviceMemory, pdfViewerEnabled, connection/battery/heap, window frame, screen edges. */
+  deviceHints?: boolean;
+  /** `mediaDevices.enumerateDevices` lists the machine's audio/video devices with stable ids. */
+  mediaDevices?: boolean;
+  /** Apply the same concealment inside classic Workers (webdriver, hardware, platform, language, location). */
+  workers?: boolean;
+  /** Delete window/document automation leftovers (ChromeDriver cdc_, Selenium, Phantom, Nightmare, Watir). */
+  artifacts?: boolean;
 }
 
 /** `false` (default) off, `true` all layers, or an object that turns individual layers off. */

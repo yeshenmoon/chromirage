@@ -166,6 +166,10 @@ const result = await visitWithChallenge(page, targetUrl);
    - Notification.permission 与 permissions.query(notifications) 永远一致：授权时都报 granted，未授权时分别报 default 与 prompt；requestPermission 结果回写同一状态。
    - 代理下的 WebRTC 本地 IP 泄漏：在 RTCPeerConnection 上过滤 private/local 候选（10/8、172.16/12、192.168/16、169.254/16、100.64/10、127/8、fc00::/7、fe80::/10、::1），并清洗 SDP 的 a=candidate 与 c=IN IP4 行；mDNS 主机名保留。
    - 无头模式下替换 UA 中的 HeadlessChrome 标记，并让 navigator.userAgentData 的 brands/platform/mobile 与 UA 一致（userAgentData 只在安全上下文存在，无头 shell 里本来就没有）。
+   - 补齐无头壳缺的 Chrome 面（stealth.deviceHints）：deviceMemory、pdfViewerEnabled、navigator.connection、getBattery、performance.memory、outerWidth/outerHeight 的窗口外框、screen.availLeft/availTop 与 orientation，避免“有 PDF 插件却报 pdfViewerEnabled=false”这类互斥。
+   - 媒体设备（stealth.mediaDevices）：enumerateDevices 返回 1 麦克风 / 1 扬声器 / 1 摄像头，deviceId 为按 profile 种子派生的 64 位十六进制并保持稳定；无头壳原生的空 deviceId 是明显破绽。
+   - Worker（stealth.workers）：把同一套 webdriver / 硬件 / 平台 / 语言 / UA 伪装注入经典 Worker，并把 self.location 还原成真实脚本 URL（而不是注入用的 blob:），因为不少检测会在 Worker 里复查一遍。
+   - 自动化残留（stealth.artifacts）：删除 window/document 上的 ChromeDriver（cdc_*）、Selenium、Phantom、Nightmare、Watir、Cypress 残留变量。
 2. **补丁完整性伪装**（stealth.patchIntegrity）
    - 所有被改函数、getter、setter 经 Function.prototype.toString 都返回 function ...() { [native code] }；被注入的 chrome.runtime 方法同样如此。
    - 属性描述符与原生 IDL 一致：原型上的访问器、enumerable: true、configurable: true、无 setter；Function.prototype.toString 保持 writable: true / enumerable: false / configurable: true。
@@ -174,7 +178,8 @@ const result = await visitWithChallenge(page, targetUrl);
    - 由 profile 目录派生种子（也可 fingerprint: “显式种子”），用确定性 PRNG 生成整套自洽指纹：Canvas 与 Audio 微噪声、WebGL vendor/renderer、CPU 核数与内存、字体集、屏幕尺寸链与 devicePixelRatio、语音列表、语言列表。
    - 同 profile 跨启动不变（写入 userDataDir/.local-chromium/fingerprint.json 并复用），不同 profile 不同。
    - 生成时连同 locale、timezoneId、Accept-Language 一起钉住，避免“英文语言 + 亚洲时区”这种宿主带来的矛盾；显式选项、region 预设与 geoip 仍然优先。
-   - 噪声是确定性的：同一内容的 Canvas 两次读取哈希相同，两个 profile 之间必然不同；噪声按内容哈希定位，不做全局抖动，不会污染画面语义。
+   - 噪声是确定性的：同一内容的 Canvas 两次读取哈希相同，两个 profile 之间必然不同；噪声按内容哈希定位，只落在已绘制的中间调像素上，不做全局抖动、不碰纯黑/纯白与全透明像素，因此精确像素探针（如 sannysoft 的 TRANSPARENT_PIXEL）仍判通过。
+   - WebGL 渲染器字符串同时补齐 WEBGL_debug_renderer_info 扩展（软件渲染器会隐藏它）：getExtension 合成、getSupportedExtensions 附带，避免“扩展缺失”这条软件渲染破绽。
 4. **指纹一致性自检**（assertFingerprintCoherence，纯函数，进测试套件）
    - 逐项输出每个指纹字段，并对 19~21 条跨字段规则断言：UA ↔ navigator.platform ↔ userAgentData ↔ WebGL 家族、语言 ↔ 时区、屏幕尺寸链、Notification 与 permissions、语音语言、硬件合理性、toString/描述符/原型完整性、Canvas/Audio 噪声确定性、HeadlessChrome 残留、Retina dpr。
    - doctor.sh --fingerprint --stealth 直接产出该报告；退出码 0 表示全部适用断言通过，1 表示发现矛盾（含具体字段与原因）。
@@ -190,8 +195,8 @@ const result = await visitWithChallenge(page, targetUrl);
 ### 验收与限制
 
 - doctor.sh --network --stealth 会为每个站点标注 layer：transport / proxy / tls / challenge / fingerprint / stealth；卡在哪一层一眼可见，不必自己猜。
-- 限制（如实记录）：只支持 JS SDK 与 Linux 诊断脚本，Python SDK 暂无这些开关；无头 shell 没有 navigator.userAgentData；字体只伪造 measureText / document.fonts.check 的可见性，不安装真实字体文件；Canvas 噪声幅度为 ±1；cf_clearance 绑定仍是建议性判断，命中不代表站点一定接受；WebRTC 过滤是页面层候选过滤，配合 webrtcLeakPrevention 一起用才完整。
-- 实测（macOS，Chromium 159.0.8154.6）：全开后自检 21/21 断言通过；关闭时 navigator.webdriver 仍为 true 且无注入；两个 profile 的 Canvas/Audio 哈希必然不同、同 profile 重启后逐字节相同。
+- 限制（如实记录）：只支持 JS SDK 与 Linux 诊断脚本，Python SDK 暂无这些开关；无头 shell 没有 navigator.userAgentData；字体只伪造 measureText / document.fonts.check 的可见性，不安装真实字体文件；Canvas 噪声幅度为 ±1，且只改已绘制像素；mediaDevices 只伪造枚举，不伪造 MediaStream；Worker 只处理经典 Worker（module worker 原样透传）；cf_clearance 绑定仍是建议性判断，命中不代表站点一定接受；WebRTC 过滤是页面层候选过滤，配合 webrtcLeakPrevention 一起用才完整。
+- 实测（macOS，Chromium 159.0.8154.6）：全开后自检 30/30 断言通过；关闭时 navigator.webdriver 仍为 true 且无注入；两个 profile 的 Canvas/Audio 哈希必然不同、同 profile 重启后逐字节相同；bot.sannysoft.com 关闭时 4 项失败、全开后连跑三次 0 失败 0 警告。
 
 ## 能力边界声明
 

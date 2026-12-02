@@ -304,6 +304,51 @@ async function collectSnapshot(options) {
     out["audio.second"] = null;
   }
 
+  // ---- headless-only surfaces (the ones a shell build gets wrong)
+  read("navigator.pdfViewerEnabled", () => (typeof navigator.pdfViewerEnabled === "boolean" ? navigator.pdfViewerEnabled : null));
+  read("window.frame", () => ({
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    outerWidth: window.outerWidth,
+    outerHeight: window.outerHeight,
+  }));
+  read("screen.edges", () => ({ availLeft: screen.availLeft, availTop: screen.availTop }));
+  read("navigator.connection", () => {
+    const connection = navigator.connection;
+    if (!connection) return { present: false };
+    return { present: true, effectiveType: connection.effectiveType, rtt: connection.rtt, downlink: connection.downlink };
+  });
+  read("navigator.battery", () => {
+    if (typeof navigator.getBattery !== "function") return { available: false };
+    return { available: true };
+  });
+  read("performance.memory", () =>
+    performance.memory ? { present: true, jsHeapSizeLimit: performance.memory.jsHeapSizeLimit } : { present: false }
+  );
+  read("navigator.mediaDevices", () => (navigator.mediaDevices ? { available: true } : { available: false }));
+  read("artifacts", () => {
+    const names = [
+      "callPhantom",
+      "_phantom",
+      "__nightmare",
+      "__selenium_unwrapped",
+      "__webdriver_evaluate",
+      "__driver_evaluate",
+      "__fxdriver_evaluate",
+      "_Selenium_IDE_Recorder",
+      "__lastWatirAlert",
+    ];
+    const present = names.filter(name => typeof window[name] !== "undefined");
+    try {
+      for (const key of Object.getOwnPropertyNames(document)) {
+        if (/^\$?cdc_/.test(key)) present.push("document." + key);
+      }
+    } catch (error) {
+      /* document closed */
+    }
+    return { present };
+  });
+
   read("fonts.probe", () => {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
@@ -322,6 +367,65 @@ async function collectSnapshot(options) {
     }
     return { baseline: measure("__lc_missing_family__"), widths, checked };
   });
+
+  // ---- WebGL debug extension (a software renderer hides it; a real GPU does not)
+  read("webgl.debugExtension", () => {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+    if (!gl) return { available: false };
+    const supported = typeof gl.getSupportedExtensions === "function" ? gl.getSupportedExtensions() : [];
+    const extension = gl.getExtension("WEBGL_debug_renderer_info");
+    return {
+      available: true,
+      supported: Array.isArray(supported) ? supported.includes("WEBGL_debug_renderer_info") : null,
+      extension: Boolean(extension),
+      vendor: extension ? gl.getParameter(extension.UNMASKED_VENDOR_WEBGL) : null,
+    };
+  });
+
+  // ---- media devices (empty in a shell build, listed on a real machine)
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === "function") {
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      out["mediaDevices.devices"] = {
+        count: list.length,
+        kinds: list.map(device => device.kind),
+        idLengths: list.map(device => String(device.deviceId || "").length),
+      };
+    } catch (error) {
+      out["mediaDevices.devices"] = { error: String(error && error.message ? error.message : error) };
+    }
+  } else {
+    out["mediaDevices.devices"] = null;
+  }
+
+  // ---- the same concealment inside a Worker
+  if (typeof Worker === "function" && typeof Blob === "function") {
+    try {
+      const source =
+        "self.onmessage=function(){self.postMessage({webdriver:navigator.webdriver,cores:navigator.hardwareConcurrency,memory:navigator.deviceMemory,platform:navigator.platform,languages:Array.from(navigator.languages||[]),href:String(self.location.href)});};";
+      const workerUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+      const worker = new Worker(workerUrl);
+      const message = await new Promise(resolve => {
+        const timer = setTimeout(() => resolve({ timeout: true }), 2000);
+        worker.onmessage = event => {
+          clearTimeout(timer);
+          resolve(event.data);
+        };
+        worker.onerror = event => {
+          clearTimeout(timer);
+          resolve({ error: String((event && event.message) || event) });
+        };
+        worker.postMessage(0);
+      });
+      worker.terminate();
+      out.worker = message;
+    } catch (error) {
+      out.worker = { error: String(error && error.message ? error.message : error) };
+    }
+  } else {
+    out.worker = null;
+  }
 
   return out;
 }
@@ -855,6 +959,164 @@ export function assertFingerprintCoherence(raw, options = {}) {
       )
     );
   }
+
+  // 18. Headless-only surface coherence (window frame, pdf flag, connection/battery/heap, devices, leftovers)
+  const frame = get("window.frame") || {};
+  const frameOuterHeight = number(frame.outerHeight);
+  const frameInnerHeight = number(frame.innerHeight);
+  const frameChrome = frameOuterHeight !== null && frameInnerHeight !== null ? frameOuterHeight - frameInnerHeight : null;
+  checks.push(
+    check(
+      "headless.windowFrame",
+      "window.outerHeight",
+      { outerHeight: frameOuterHeight, innerHeight: frameInnerHeight, chromeHeight: frameChrome },
+      "a real window has browser chrome around the viewport",
+      frameChrome === null ? null : frameChrome >= 40,
+      frameChrome === null
+        ? "the window frame could not be read"
+        : frameChrome >= 40
+          ? "the window frame leaves room for browser chrome"
+          : "outerHeight - innerHeight is " + frameChrome + ", which is a headless tell",
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const pdfViewer = get("navigator.pdfViewerEnabled");
+  checks.push(
+    check(
+      "pdf.plugins",
+      "navigator.pdfViewerEnabled",
+      { pdfViewerEnabled: pdfViewer, plugins: pluginsLength },
+      "the PDF viewer flag agrees with the plugin list",
+      pdfViewer === null ? null : (pluginsLength > 0) === pdfViewer,
+      pdfViewer === null
+        ? "pdfViewerEnabled is not exposed"
+        : (pluginsLength > 0) === pdfViewer
+          ? "pdfViewerEnabled and the plugin list agree"
+          : "pdfViewerEnabled is " + pdfViewer + " while navigator.plugins.length is " + pluginsLength,
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const connection = get("navigator.connection") || { present: false };
+  checks.push(
+    check(
+      "device.connection",
+      "navigator.connection",
+      connection,
+      "NetworkInformation is exposed",
+      connection.present === true,
+      connection.present ? "navigator.connection is exposed" : "navigator.connection is missing",
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const battery = get("navigator.battery") || { available: false };
+  checks.push(
+    check(
+      "device.battery",
+      "navigator.getBattery",
+      battery,
+      "the Battery Status API is exposed",
+      battery.available === true,
+      battery.available ? "navigator.getBattery is exposed" : "navigator.getBattery is missing",
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const heap = get("performance.memory") || { present: false };
+  checks.push(
+    check(
+      "device.memory",
+      "performance.memory",
+      heap,
+      "performance.memory is exposed",
+      heap.present === true,
+      heap.present ? "performance.memory is exposed" : "performance.memory is missing",
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const devices = get("mediaDevices.devices");
+  const deviceProblems = [];
+  if (!devices || devices.error) deviceProblems.push("enumerateDevices failed");
+  else {
+    if (devices.count < 1) deviceProblems.push("no media device is listed");
+    if (Array.isArray(devices.idLengths) && devices.idLengths.some(length => length === 0)) {
+      deviceProblems.push("a device has an empty deviceId");
+    }
+  }
+  checks.push(
+    check(
+      "media.devices",
+      "navigator.mediaDevices.enumerateDevices",
+      devices,
+      "audio and video devices are listed with stable ids",
+      deviceProblems.length === 0 ? true : false,
+      deviceProblems.length === 0 ? "media devices are listed with ids" : deviceProblems.join("; "),
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const worker = get("worker");
+  const workerProblems = [];
+  if (!worker || worker.timeout || worker.error) workerProblems.push("the worker probe did not answer");
+  else {
+    if (stealth && worker.webdriver !== false) workerProblems.push("navigator.webdriver is " + String(worker.webdriver) + " inside the worker");
+    if (number(worker.cores) !== null && cores !== null && number(worker.cores) !== cores) {
+      workerProblems.push("the worker reports " + worker.cores + " cores while the page reports " + cores);
+    }
+    if (number(worker.memory) !== null && memory !== null && number(worker.memory) !== memory) {
+      workerProblems.push("the worker reports " + worker.memory + " GB while the page reports " + memory);
+    }
+    if (Array.isArray(worker.languages) && navLanguages.length && primarySubtag(worker.languages[0]) !== primarySubtag(navLanguages[0])) {
+      workerProblems.push("the worker language differs from the page language");
+    }
+  }
+  checks.push(
+    check(
+      "worker.identity",
+      "Worker navigator",
+      worker,
+      "the worker reports the same identity as the page",
+      workerProblems.length === 0 ? true : false,
+      workerProblems.length === 0 ? "the worker reports the same identity as the page" : workerProblems.join("; "),
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const artifacts = get("artifacts") || { present: [] };
+  const leftovers = Array.isArray(artifacts.present) ? artifacts.present : [];
+  checks.push(
+    check(
+      "artifacts.clean",
+      "window automation leftovers",
+      leftovers,
+      "no CDP/Selenium/Phantom/Nightmare/Watir globals",
+      leftovers.length === 0,
+      leftovers.length === 0 ? "no automation leftovers are present" : "automation leftovers: " + leftovers.join(", "),
+      stealth ? "assert" : "info"
+    )
+  );
+
+  const debugExtension = get("webgl.debugExtension") || { available: false };
+  checks.push(
+    check(
+      "webgl.debugExtension",
+      "WEBGL_debug_renderer_info",
+      debugExtension,
+      "a hardware renderer exposes the debug renderer extension",
+      debugExtension.available
+        ? debugExtension.extension === true && debugExtension.supported !== false
+        : null,
+      !debugExtension.available
+        ? "WebGL is unavailable"
+        : debugExtension.extension === true
+          ? "WEBGL_debug_renderer_info is available"
+          : "WEBGL_debug_renderer_info is missing (software renderer tell)",
+      fingerprint ? "assert" : "info"
+    )
+  );
 
   const assertions = checks.filter(item => item.severity !== "info" && item.consistent !== null);
   const failed = assertions.filter(item => item.consistent === false);

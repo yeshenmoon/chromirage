@@ -52,6 +52,34 @@ Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a
    `summary.layerCounts`, and a `selfCheck` block with the full consistency report (`summary.stealthOk`).
    `check_payload` also requires the new modules so a partial unzip fails loudly.
 
+### Strengthened (hardening pass)
+
+1. **Headless-only surface gaps (`stealth.deviceHints`)** — the shell build is detected by what it lacks:
+   `deviceMemory`, `pdfViewerEnabled`, `navigator.connection`, `navigator.getBattery()`,
+   `performance.memory`, a window frame (`outerHeight - innerHeight`) and `screen.availTop/availLeft` are
+   filled, and `ScreenOrientation` reports the orientation matching the screen box. `pdfViewerEnabled`
+   is asserted against `navigator.plugins.length` so the two can never contradict each other.
+2. **Media devices (`stealth.mediaDevices`)** — `enumerateDevices()` returns one microphone, one speaker and
+   one camera with 64-hex, per-profile stable `deviceId`s (the shell returns empty ids), only in secure
+   contexts, exactly like Chrome.
+3. **Workers (`stealth.workers`)** — classic Workers are constructed through a blob preamble that applies the
+   same webdriver / hardware / platform / language / UA concealment, and `self.location` is spoofed back to
+   the real script URL so the blob does not leak. Module workers pass through untouched.
+4. **Automation leftovers (`stealth.artifacts`)** — `window`/`document` ChromeDriver (`cdc_*`), Selenium,
+   Phantom, Nightmare, Watir and Cypress globals are deleted.
+5. **WebGL debug extension** — `getExtension("WEBGL_debug_renderer_info")` is synthesised when the software
+   renderer hides it and `getSupportedExtensions()` lists it, so the (already spoofed) vendor/renderer strings
+   are actually readable.
+6. **Canvas noise placement** — noise now only perturbs drawn mid-tone pixels: transparent canvases stay all
+   zero and pure black/white bytes stay exact, so exact-pixel probes (sannysoft `TRANSPARENT_PIXEL`) keep
+   passing while per-profile separation is unchanged.
+7. **Self-check coverage** — nine new assertions: window frame, pdf/plugins agreement, connection/battery/heap
+   presence, media device ids, worker identity (webdriver, cores, memory, language), leftover globals and the
+   debug extension. Assertion total is now 30.
+8. **Correctness fixes found by the above** — `Screen.prototype.availLeft` (and
+   `Window.prototype.devicePixelRatio`) are read through descriptors, because reading a native accessor on the
+   prototype itself throws `Illegal invocation`; `mediaDevices` is injected only in secure contexts.
+
 ### Intentionally NOT implemented
 
 - No binary/Chromium patch, no proxy rotation logic beyond the existing failover, and no third-party CAPTCHA
@@ -83,6 +111,7 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | Notifications | granted → `granted`/`granted`; unset → `default`/`prompt`; never disagree |
 | Challenge flow | local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok`; no-click run times out as `interstitial_timeout` |
 | Bundle build + unpacked smoke | `scripts/package-linux.py` → 210 files, all five new modules present; unpacked copy runs `node fingerprint-check.mjs --stealth --region JP` → exit 0, 21/21, `navigator.webdriver: false` |
+| Hardening pass | 120 tests (119 pass, 1 skipped, 0 fail); self-check now **30/30**; sannysoft A/B with layers on: **3 runs, 0 fail, 0 warn** (off: 4 failed); worker probe reports `webdriver: false` with the page's cores/memory/language, 3 media devices with 64-hex ids, no leftover globals |
 
 ### Known limits
 

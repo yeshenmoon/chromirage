@@ -28,6 +28,14 @@ const STEALTH_FLAGS = Object.freeze([
   "patchIntegrity",
   // navigator.userAgentData (brands/platform/mobile) agrees with the User-Agent header
   "userAgentData",
+  // headless-only gaps: deviceMemory, pdfViewerEnabled, connection/battery/heap, window frame, screen edges
+  "deviceHints",
+  // mediaDevices.enumerateDevices lists the machine's devices instead of an empty array
+  "mediaDevices",
+  // the same concealment inside classic Workers (webdriver, hardware, platform, language, location)
+  "workers",
+  // delete window/document automation leftovers (ChromeDriver, Selenium, Phantom, Nightmare, Watir, Cypress)
+  "artifacts",
 ]);
 
 const PLUGIN_DEFAULTS = Object.freeze([
@@ -574,16 +582,399 @@ function stealthInit(config) {
       );
     }
   }
+
+  // ---------------------------------------------------------------- headless-only hardware surfaces
+  if (settings.deviceHints !== false) {
+    if (typeof cfg.deviceMemory === "number" && typeof navigator.deviceMemory !== "number") {
+      accessor(Navigator.prototype, "deviceMemory", function deviceMemory() {
+        return cfg.deviceMemory;
+      });
+    }
+    if (typeof cfg.hardwareConcurrency === "number" && !(navigator.hardwareConcurrency > 0)) {
+      accessor(Navigator.prototype, "hardwareConcurrency", function hardwareConcurrency() {
+        return cfg.hardwareConcurrency;
+      });
+    }
+    // A browser that ships the PDF plugin set but reports pdfViewerEnabled === false is a contradiction.
+    if (settings.plugins !== false) {
+      accessor(Navigator.prototype, "pdfViewerEnabled", function pdfViewerEnabled() {
+        return true;
+      });
+    }
+    if (!("connection" in Navigator.prototype) || navigator.connection == null) {
+      const connectionProto =
+        typeof NetworkInformation === "function"
+          ? NetworkInformation.prototype
+          : typeof EventTarget === "function"
+            ? EventTarget.prototype
+            : Object.prototype;
+      const networkInformation = Object.create(connectionProto);
+      define(networkInformation, "effectiveType", { value: "4g", enumerable: true, configurable: true });
+      define(networkInformation, "rtt", { value: 50, enumerable: true, configurable: true });
+      define(networkInformation, "downlink", { value: 10, enumerable: true, configurable: true });
+      define(networkInformation, "downlinkMax", { value: Infinity, enumerable: true, configurable: true });
+      define(networkInformation, "saveData", { value: false, enumerable: true, configurable: true });
+      define(networkInformation, "type", { value: "wifi", enumerable: true, configurable: true });
+      define(networkInformation, "onchange", { value: null, writable: true, enumerable: true, configurable: true });
+      accessor(Navigator.prototype, "connection", function connection() {
+        return networkInformation;
+      });
+    }
+    if (typeof navigator.getBattery !== "function") {
+      const batteryProto =
+        typeof BatteryManager === "function"
+          ? BatteryManager.prototype
+          : typeof EventTarget === "function"
+            ? EventTarget.prototype
+            : Object.prototype;
+      const battery = Object.create(batteryProto);
+      define(battery, "charging", { value: true, enumerable: true, configurable: true });
+      define(battery, "chargingTime", { value: 0, enumerable: true, configurable: true });
+      define(battery, "dischargingTime", { value: Infinity, enumerable: true, configurable: true });
+      define(battery, "level", { value: 1, enumerable: true, configurable: true });
+      define(battery, "onchargingchange", { value: null, writable: true, enumerable: true, configurable: true });
+      define(battery, "onlevelchange", { value: null, writable: true, enumerable: true, configurable: true });
+      define(Navigator.prototype, "getBattery", {
+        value: markNative(function getBattery() {
+          return Promise.resolve(battery);
+        }, "getBattery", 0),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    if (typeof performance !== "undefined" && performance.memory === undefined) {
+      const heapLimit = 4294705152;
+      define(performance, "memory", {
+        value: {
+          jsHeapSizeLimit: heapLimit,
+          totalJSHeapSize: 35651584,
+          usedJSHeapSize: 23068672,
+        },
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    // A real window has browser chrome around the viewport; the headless shell reports outer === inner.
+    if (cfg.headless) {
+      const chromeHeight = 87;
+      accessor(window, "outerWidth", function outerWidth() {
+        return window.innerWidth;
+      });
+      accessor(window, "outerHeight", function outerHeight() {
+        return window.innerHeight + chromeHeight;
+      });
+    }
+    if (typeof Screen === "function") {
+      // Read the descriptor, not Screen.prototype.availLeft: a native accessor read on the prototype
+      // itself throws "Illegal invocation".
+      const hasOwnAccessor = prop => Boolean(Object.getOwnPropertyDescriptor(Screen.prototype, prop));
+      if (!hasOwnAccessor("availLeft")) {
+        accessor(Screen.prototype, "availLeft", function availLeft() {
+          return 0;
+        });
+      }
+      if (!hasOwnAccessor("availTop")) {
+        accessor(Screen.prototype, "availTop", function availTop() {
+          return 0;
+        });
+      }
+    }
+    if (typeof ScreenOrientation === "function" && typeof screen !== "undefined" && screen.orientation) {
+      accessor(ScreenOrientation.prototype, "type", function type() {
+        return screen.width >= screen.height ? "landscape-primary" : "portrait-primary";
+      });
+      accessor(ScreenOrientation.prototype, "angle", function angle() {
+        return 0;
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- media devices
+  if (settings.mediaDevices !== false && typeof MediaDevices === "function") {
+    let mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices && window.isSecureContext) {
+      mediaDevices = Object.create(MediaDevices.prototype);
+      define(navigator, "mediaDevices", { value: mediaDevices, enumerable: true, configurable: true });
+    }
+    if (mediaDevices && typeof mediaDevices.enumerateDevices === "function") {
+      const seed = (cfg.deviceSeed >>> 0) || 1;
+      const hash = text => {
+        let first = seed >>> 0;
+        let second = (seed ^ 0x9e3779b9) >>> 0;
+        for (let index = 0; index < text.length; index++) {
+          const code = text.charCodeAt(index);
+          first = Math.imul(first ^ code, 16777619) >>> 0;
+          second = Math.imul(second + code, 2246822519) >>> 0;
+        }
+        const hex = value => ("00000000" + value.toString(16)).slice(-8);
+        return (
+          hex(first) +
+          hex(second) +
+          hex(first ^ 0x5bf03635) +
+          hex(second ^ 0x27d4eb2f) +
+          hex(Math.imul(first, 2654435761) >>> 0) +
+          hex(Math.imul(second, 2246822519) >>> 0) +
+          hex(first ^ second) +
+          hex((first + second) >>> 0)
+        );
+      };
+      const infoProto = typeof MediaDeviceInfo === "function" ? MediaDeviceInfo.prototype : Object.prototype;
+      const devices = ["audioinput", "audiooutput", "videoinput"].map(kind => {
+        const device = Object.create(infoProto);
+        define(device, "deviceId", { value: hash(kind), enumerable: true, configurable: true });
+        define(device, "groupId", { value: hash(kind + "|group"), enumerable: true, configurable: true });
+        define(device, "kind", { value: kind, enumerable: true, configurable: true });
+        define(device, "label", { value: "", enumerable: true, configurable: true });
+        define(device, "toJSON", {
+          value: markNative(function toJSON() {
+            return { deviceId: this.deviceId, groupId: this.groupId, kind: this.kind, label: this.label };
+          }, "toJSON", 0),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+        return device;
+      });
+      wrapMethod(MediaDevices.prototype, "enumerateDevices", () =>
+        function enumerateDevices() {
+          return Promise.resolve(devices.slice());
+        }
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------- automation leftovers
+  if (settings.artifacts !== false) {
+    const windowLeftovers = [
+      "callPhantom",
+      "_phantom",
+      "__nightmare",
+      "__selenium_unwrapped",
+      "__selenium_evaluate",
+      "__webdriver_evaluate",
+      "__webdriver_script_function",
+      "__webdriver_script_func",
+      "__webdriver_unwrapped",
+      "__driver_evaluate",
+      "__driver_unwrapped",
+      "__fxdriver_evaluate",
+      "__fxdriver_unwrapped",
+      "__lastWatirAlert",
+      "__lastWatirConfirm",
+      "__lastWatirPrompt",
+      "_Selenium_IDE_Recorder",
+      "domAutomation",
+      "domAutomationController",
+      "__$webdriverAsyncExecutor",
+    ];
+    for (const name of windowLeftovers) {
+      try {
+        delete window[name];
+      } catch (error) {
+        /* non-configurable */
+      }
+    }
+    try {
+      for (const key of Object.getOwnPropertyNames(document)) {
+        if (/^\$?cdc_/.test(key)) {
+          try {
+            delete document[key];
+          } catch (error) {
+            /* non-configurable */
+          }
+        }
+      }
+    } catch (error) {
+      /* document closed */
+    }
+    try {
+      delete document.$chrome_asyncScriptInfo;
+    } catch (error) {
+      /* cratered */
+    }
+  }
+
+  // ---------------------------------------------------------------- workers
+  if (settings.workers !== false && typeof Worker === "function" && typeof Blob === "function" && typeof URL === "function") {
+    const workerConfig = {
+      webdriver: settings.webdriver !== false,
+      hardwareConcurrency: typeof cfg.hardwareConcurrency === "number" ? cfg.hardwareConcurrency : null,
+      deviceMemory: typeof cfg.deviceMemory === "number" ? cfg.deviceMemory : null,
+      platform: cfg.platform || null,
+      languages: Array.isArray(cfg.languages) ? cfg.languages : null,
+      userAgent: cfg.userAgent || null,
+    };
+
+    function workerInit(workerCfg) {
+      const PATCHED = new WeakMap();
+      const ORIGINAL_TO_STRING = Function.prototype.toString;
+      function mark(fn, label, arity) {
+        PATCHED.set(fn, "function " + label + "() { [native code] }");
+        try {
+          Object.defineProperty(fn, "name", { value: label, configurable: true });
+        } catch (error) {
+          /* frozen */
+        }
+        if (typeof arity === "number") {
+          try {
+            Object.defineProperty(fn, "length", { value: arity, configurable: true });
+          } catch (error) {
+            /* frozen */
+          }
+        }
+        return fn;
+      }
+      function define(target, prop, descriptor) {
+        try {
+          Object.defineProperty(target, prop, descriptor);
+        } catch (error) {
+          /* frozen */
+        }
+      }
+      function accessor(target, prop, getter) {
+        define(target, prop, {
+          get: mark(getter, "get " + prop),
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      const toStringWrapper = mark(function toString() {
+        if (PATCHED.has(this)) return PATCHED.get(this);
+        return ORIGINAL_TO_STRING.call(this);
+      }, "toString", 0);
+      define(Function.prototype, "toString", {
+        value: toStringWrapper,
+        writable: true,
+        enumerable: false,
+        configurable: true,
+      });
+
+      const nav = typeof WorkerNavigator === "function" ? WorkerNavigator.prototype : null;
+      if (nav) {
+        if (workerCfg.webdriver) {
+          accessor(nav, "webdriver", function webdriver() {
+            return false;
+          });
+        }
+        if (typeof workerCfg.hardwareConcurrency === "number") {
+          accessor(nav, "hardwareConcurrency", function hardwareConcurrency() {
+            return workerCfg.hardwareConcurrency;
+          });
+        }
+        if (typeof workerCfg.deviceMemory === "number") {
+          accessor(nav, "deviceMemory", function deviceMemory() {
+            return workerCfg.deviceMemory;
+          });
+        }
+        if (workerCfg.platform) {
+          accessor(nav, "platform", function platform() {
+            return workerCfg.platform;
+          });
+        }
+        if (workerCfg.userAgent) {
+          accessor(nav, "userAgent", function userAgent() {
+            return workerCfg.userAgent;
+          });
+        }
+        if (Array.isArray(workerCfg.languages) && workerCfg.languages.length > 0) {
+          const languageList = workerCfg.languages.slice();
+          accessor(nav, "languages", function languages() {
+            return languageList.slice();
+          });
+          accessor(nav, "language", function language() {
+            return languageList[0];
+          });
+        }
+      }
+      // A worker started from a blob would expose blob: in self.location; report the real script URL.
+      if (workerCfg.href) {
+        try {
+          const current = self.location;
+          const spoof = Object.create(Object.getPrototypeOf(current));
+          define(spoof, "href", { value: workerCfg.href, enumerable: true, configurable: true });
+          define(spoof, "toString", {
+            value: mark(function toString() {
+              return workerCfg.href;
+            }, "toString", 0),
+            writable: true,
+            configurable: true,
+          });
+          define(self, "location", {
+            get: mark(function location() {
+              return spoof;
+            }, "get location"),
+            enumerable: true,
+            configurable: true,
+          });
+        } catch (error) {
+          /* non-configurable location */
+        }
+      }
+    }
+
+    const NativeWorker = window.Worker;
+    const buildWorkerSource = absolute =>
+      "(" +
+      workerInit.toString() +
+      ")(" +
+      JSON.stringify({ ...workerConfig, href: absolute }) +
+      ");" +
+      "try{importScripts(" +
+      JSON.stringify(absolute) +
+      ")}catch(error){setTimeout(function(){throw error},0)};";
+
+    const workerProxy = new Proxy(NativeWorker, {
+      construct(target, args) {
+        const [url, options] = args;
+        const settingsForWorker = options || {};
+        if (settingsForWorker.type === "module") return Reflect.construct(target, args);
+        let absolute;
+        try {
+          absolute = new URL(String(url), typeof location !== "undefined" ? location.href : undefined).href;
+        } catch (error) {
+          return Reflect.construct(target, args);
+        }
+        let blobUrl;
+        try {
+          blobUrl = URL.createObjectURL(new Blob([buildWorkerSource(absolute)], { type: "text/javascript" }));
+        } catch (error) {
+          return Reflect.construct(target, args);
+        }
+        const worker = Reflect.construct(target, [blobUrl, settingsForWorker]);
+        setTimeout(function releaseWorkerUrl() {
+          try {
+            URL.revokeObjectURL(blobUrl);
+          } catch (error) {
+            /* already gone */
+          }
+        }, 30000);
+        return worker;
+      },
+    });
+    define(window, "Worker", { value: workerProxy, writable: true, enumerable: false, configurable: true });
+  }
 }
 
 /** Wrap the page-side init function into a self-contained script for addInitScript(). */
-export function buildStealthScript(option, { permissions, userAgentData } = {}) {
+export function buildStealthScript(
+  option,
+  { permissions, userAgentData, headless, hardwareConcurrency, deviceMemory, deviceSeed, platform, languages, userAgent } = {}
+) {
   if (!option) return null;
   const config = {
     settings: { ...option.settings },
     plugins: option.plugins,
     notificationPermission: notificationPermissionFrom(permissions),
+    grantedPermissions: Array.isArray(permissions) ? permissions.slice() : [],
     uaMetadata: userAgentData || null,
+    headless: Boolean(headless),
+    hardwareConcurrency: typeof hardwareConcurrency === "number" ? hardwareConcurrency : null,
+    deviceMemory: typeof deviceMemory === "number" ? deviceMemory : null,
+    deviceSeed: typeof deviceSeed === "number" ? deviceSeed : 1,
+    platform: platform || null,
+    languages: Array.isArray(languages) ? languages.slice() : null,
+    userAgent: userAgent || null,
   };
   return "(" + stealthInit.toString() + ")(" + JSON.stringify(config) + ");";
 }

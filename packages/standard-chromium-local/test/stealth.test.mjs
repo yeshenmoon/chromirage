@@ -241,15 +241,96 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
     }
   });
 
+  it("fills the headless-only gaps and carries the same identity into Workers", async () => {
+    const page = await startPage();
+    const ctx = await launchContext({ proxy: null, headless: true, stealth: true, fingerprint: "worker-seed", locale: "de-DE", region: "DE" });
+    try {
+      const target = await ctx.newPage();
+      await target.goto(page.url, { waitUntil: "domcontentloaded" });
+      const info = ctx.fingerprintInfo();
+      const out = await target.evaluate(async () => {
+        const workerProbe = async () => {
+          const source =
+            "self.onmessage=function(){self.postMessage({webdriver:navigator.webdriver,cores:navigator.hardwareConcurrency,memory:navigator.deviceMemory,platform:navigator.platform,languages:Array.from(navigator.languages||[]),href:String(self.location.href)});};";
+          const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+          const worker = new Worker(url);
+          worker.postMessage(0);
+          const data = await new Promise(resolve => {
+            const timer = setTimeout(() => resolve({ timeout: true }), 2000);
+            worker.onmessage = event => {
+              clearTimeout(timer);
+              resolve(event.data);
+            };
+            worker.onerror = event => {
+              clearTimeout(timer);
+              resolve({ error: String(event.message || event) });
+            };
+          });
+          worker.terminate();
+          return data;
+        };
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const gl = document.createElement("canvas").getContext("webgl");
+        const extension = gl ? gl.getExtension("WEBGL_debug_renderer_info") : null;
+        return {
+          frameChrome: window.outerHeight - window.innerHeight,
+          pdf: navigator.pdfViewerEnabled,
+          connection: Boolean(navigator.connection),
+          battery: typeof navigator.getBattery === "function",
+          memory: Boolean(performance.memory),
+          availEdge: [screen.availLeft, screen.availTop],
+          devices: devices.map(device => ({ kind: device.kind, idLength: device.deviceId.length })),
+          deviceIds: devices.map(device => device.deviceId),
+          leftovers: [window.callPhantom, window._phantom, window.__nightmare].filter(value => value !== undefined),
+          extension: extension ? gl.getParameter(extension.UNMASKED_VENDOR_WEBGL) : null,
+          supported: gl ? gl.getSupportedExtensions().includes("WEBGL_debug_renderer_info") : false,
+          worker: await workerProbe(),
+        };
+      });
+      assert.ok(out.frameChrome >= 40, "outerHeight should leave room for browser chrome");
+      assert.equal(out.pdf, true);
+      assert.equal(out.connection, true);
+      assert.equal(out.battery, true);
+      assert.equal(out.memory, true);
+      assert.deepEqual(out.availEdge, [0, 0]);
+      assert.equal(out.devices.length, 3);
+      assert.deepEqual(out.devices.map(entry => entry.kind), ["audioinput", "audiooutput", "videoinput"]);
+      assert.ok(out.devices.every(entry => entry.idLength === 64), JSON.stringify(out.devices));
+      assert.equal(new Set(out.deviceIds).size, 3, "device ids must be distinct");
+      assert.deepEqual(out.leftovers, []);
+      assert.equal(out.supported, true);
+      assert.match(String(out.extension), /\(Apple\)/);
+      assert.equal(out.worker.webdriver, false);
+      assert.equal(out.worker.cores, info.hardwareConcurrency);
+      assert.equal(out.worker.memory, info.deviceMemory);
+      assert.equal(out.worker.platform, info.platform);
+      assert.deepEqual(out.worker.languages, ["de-DE", "de", "en"]);
+    } finally {
+      await ctx.close();
+      page.server.close();
+    }
+  });
+
   it("leaves the page untouched when stealth is off", async () => {
+    const page = await startPage();
     const ctx = await launchContext({ proxy: null, headless: true });
     try {
       const target = await ctx.newPage();
-      await target.goto("about:blank");
+      await target.goto(page.url, { waitUntil: "domcontentloaded" });
       const raw = await collectPageSnapshot(target, {});
       assert.equal(raw["navigator.webdriver"], true);
+      // Without the layers the shell lists placeholder devices without ids, the worker still reports
+      // webdriver, and the software renderer hides the debug extension.
+      assert.equal(raw["mediaDevices.devices"].count, 3);
+      assert.deepEqual(raw["mediaDevices.devices"].idLengths, [0, 0, 0]);
+      // In the shell worker navigator.webdriver is not even defined; any value other than false proves
+      // the layer is inactive there.
+      assert.notEqual(raw.worker && raw.worker.webdriver, false);
+      assert.equal(typeof raw["webgl.debugExtension"].extension, "boolean");
+      assert.equal(typeof raw["navigator.pdfViewerEnabled"], "boolean");
     } finally {
       await ctx.close();
+      page.server.close();
     }
   });
 });

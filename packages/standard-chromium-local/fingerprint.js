@@ -523,7 +523,9 @@ function fingerprintInit(config) {
         enumerable: true,
         configurable: true,
       });
-      if (typeof Window !== "undefined" && Window.prototype.devicePixelRatio !== undefined) {
+      const hasWindowAccessor =
+        typeof Window !== "undefined" && Boolean(Object.getOwnPropertyDescriptor(Window.prototype, "devicePixelRatio"));
+      if (hasWindowAccessor) {
         accessor(Window.prototype, "devicePixelRatio", getter);
       }
     }
@@ -533,6 +535,8 @@ function fingerprintInit(config) {
   if (cfg.webgl && (cfg.webgl.vendor || cfg.webgl.renderer)) {
     const vendorValue = cfg.webgl.vendor || "";
     const rendererValue = cfg.webgl.renderer || "";
+    const DEBUG_EXTENSION = "WEBGL_debug_renderer_info";
+    const debugExtension = { UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246 };
     const patch = prototype => {
       if (!prototype) return;
       wrapMethod(prototype, "getParameter", original =>
@@ -540,6 +544,24 @@ function fingerprintInit(config) {
           if (parameter === 0x9245) return vendorValue;
           if (parameter === 0x9246) return rendererValue;
           return original.call(this, parameter);
+        }
+      );
+      // A software renderer (SwiftShader) hides the extension and with it the strings; a real GPU always
+      // exposes it, so synthesise it when the native implementation does not.
+      wrapMethod(prototype, "getExtension", original =>
+        function getExtension(name) {
+          const result = original.call(this, name);
+          if (!result && typeof name === "string" && name.toLowerCase() === DEBUG_EXTENSION.toLowerCase()) {
+            return { ...debugExtension };
+          }
+          return result;
+        }
+      );
+      wrapMethod(prototype, "getSupportedExtensions", original =>
+        function getSupportedExtensions() {
+          const list = original.call(this);
+          if (!Array.isArray(list)) return list;
+          return list.includes(DEBUG_EXTENSION) ? list : list.concat([DEBUG_EXTENSION]);
         }
       );
     };
@@ -564,10 +586,23 @@ function fingerprintInit(config) {
     const pixelCount = data.length >> 2;
     const changes = 3 + (state % 4);
     for (let index = 0; index < changes; index++) {
-      const pixel = next() % pixelCount;
+      let pixel = next() % pixelCount;
       const channel = next() % 3;
+      // Prefer mid-tone samples: black/white pixels are what exact-pixel probes compare byte for byte,
+      // and a transparent canvas must stay all zero (sannysoft's TRANSPARENT_PIXEL probe).
+      let at = pixel * 4 + channel;
+      let suitable = false;
+      for (let attempt = 0; attempt < 48; attempt++) {
+        const candidate = data[at];
+        if (candidate > 8 && candidate < 247 && data[pixel * 4 + 3] > 0) {
+          suitable = true;
+          break;
+        }
+        pixel = next() % pixelCount;
+        at = pixel * 4 + channel;
+      }
+      if (!suitable) continue;
       const delta = (next() % 3) - 1;
-      const at = pixel * 4 + channel;
       const value = data[at] + delta;
       data[at] = value < 0 ? 0 : value > 255 ? 255 : value;
     }

@@ -71,6 +71,23 @@ function coherentRaw(overrides = {}) {
     "integrity.speech.getVoices": NATIVE,
     "integrity.notification.permission": { kind: "accessor", enumerable: true, configurable: true, hasSetter: false, getterSource: NATIVE },
     "fonts.probe": { baseline: 371.04, widths: { Arial: 365.97 }, checked: { Arial: true } },
+    "navigator.pdfViewerEnabled": true,
+    "window.frame": { innerWidth: 1400, innerHeight: 820, outerWidth: 1400, outerHeight: 907 },
+    "screen.edges": { availLeft: 0, availTop: 0 },
+    "navigator.connection": { present: true, effectiveType: "4g", rtt: 50, downlink: 10 },
+    "navigator.battery": { available: true },
+    "performance.memory": { present: true, jsHeapSizeLimit: 4294705152 },
+    "mediaDevices.devices": { count: 3, kinds: ["audioinput", "audiooutput", "videoinput"], idLengths: [64, 64, 64] },
+    worker: {
+      webdriver: false,
+      cores: 8,
+      memory: 16,
+      platform: "MacIntel",
+      languages: ["ja-JP", "ja", "en"],
+      href: "https://example.test/app.js",
+    },
+    artifacts: { present: [] },
+    "webgl.debugExtension": { available: true, supported: true, extension: true, vendor: "Google Inc. (Apple)" },
   };
   return { ...base, ...overrides };
 }
@@ -85,7 +102,7 @@ describe("cross-field consistency engine", () => {
     assert.deepEqual(failed, [], JSON.stringify(failed));
     assert.equal(report.summary.allConsistent, true);
     assert.equal(report.summary.failed, 0);
-    assert.ok(report.summary.assertions >= 15);
+    assert.ok(report.summary.assertions >= 20);
     for (const id of [
       "ua.platform",
       "uaCh.platform",
@@ -108,6 +125,15 @@ describe("cross-field consistency engine", () => {
       "fonts.installed",
       "ua.headlessToken",
       "dpr.platform",
+      "headless.windowFrame",
+      "pdf.plugins",
+      "device.connection",
+      "device.battery",
+      "device.memory",
+      "media.devices",
+      "worker.identity",
+      "artifacts.clean",
+      "webgl.debugExtension",
     ]) {
       assert.ok(checkById(report, id), "missing check " + id);
     }
@@ -213,6 +239,55 @@ describe("cross-field consistency engine", () => {
 
     const voices = assertFingerprintCoherence(coherentRaw({ "speechSynthesis.firstVoice": { lang: "en-US" } }), options());
     assert.equal(checkById(voices, "voices.locale").consistent, false);
+  });
+
+  it("flags headless-only gaps: window frame, pdf flag, missing device APIs, empty device list, worker identity and leftovers", () => {
+    const frame = assertFingerprintCoherence(
+      coherentRaw({ "window.frame": { innerWidth: 1400, innerHeight: 820, outerWidth: 1400, outerHeight: 820 } }),
+      options()
+    );
+    assert.equal(checkById(frame, "headless.windowFrame").consistent, false);
+
+    const pdf = assertFingerprintCoherence(coherentRaw({ "navigator.pdfViewerEnabled": false }), options());
+    assert.equal(checkById(pdf, "pdf.plugins").consistent, false);
+
+    const apis = assertFingerprintCoherence(
+      coherentRaw({
+        "navigator.connection": { present: false },
+        "navigator.battery": { available: false },
+        "performance.memory": { present: false },
+      }),
+      options()
+    );
+    assert.equal(checkById(apis, "device.connection").consistent, false);
+    assert.equal(checkById(apis, "device.battery").consistent, false);
+    assert.equal(checkById(apis, "device.memory").consistent, false);
+
+    const devices = assertFingerprintCoherence(
+      coherentRaw({ "mediaDevices.devices": { count: 0, kinds: [], idLengths: [] } }),
+      options()
+    );
+    assert.equal(checkById(devices, "media.devices").consistent, false);
+    const emptyIds = assertFingerprintCoherence(
+      coherentRaw({ "mediaDevices.devices": { count: 2, kinds: ["audioinput", "videoinput"], idLengths: [0, 64] } }),
+      options()
+    );
+    assert.equal(checkById(emptyIds, "media.devices").consistent, false);
+
+    const worker = assertFingerprintCoherence(
+      coherentRaw({ worker: { webdriver: true, cores: 4, memory: 8, languages: ["en-US"] } }),
+      options()
+    );
+    assert.equal(checkById(worker, "worker.identity").consistent, false);
+
+    const leftovers = assertFingerprintCoherence(coherentRaw({ artifacts: { present: ["callPhantom"] } }), options());
+    assert.equal(checkById(leftovers, "artifacts.clean").consistent, false);
+
+    const noExtension = assertFingerprintCoherence(
+      coherentRaw({ "webgl.debugExtension": { available: true, supported: false, extension: false } }),
+      options()
+    );
+    assert.equal(checkById(noExtension, "webgl.debugExtension").consistent, false);
   });
 
   it("only reports (never asserts) the automation surface when no stealth layer is on", () => {

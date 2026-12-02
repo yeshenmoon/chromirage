@@ -84,6 +84,8 @@ console.log(result.layer, result.challenge.cleared); // ok / challenge
 | 指纹 | 按 profile 种子生成并持久化整套自洽指纹（Canvas/Audio 噪声、WebGL、CPU/内存、字体、屏幕链、语音、语言），同 profile 稳定、跨 profile 不同 | fingerprint |
 | 挑战行为 | 拟人鼠标轨迹、自然滚动与停顿、轮询 cf_clearance、Turnstile 复选框移过去点一次 | behavior.js / challenge.js |
 | WebRTC 泄漏 | 代理下过滤 private/local ICE 候选并清洗 SDP | stealth.webrtc + webrtcLeakPrevention |
+| 无头缺口 | deviceMemory、pdfViewerEnabled、connection/getBattery/performance.memory、窗口外框、screen 边缘、媒体设备枚举（稳定 deviceId）、Worker 内的同一身份、ChromeDriver/Selenium 残留清理 | stealth.deviceHints / .mediaDevices / .workers / .artifacts |
+| WebGL 扩展 | 软件渲染器隐藏的 WEBGL_debug_renderer_info 一并合成，渲染器字符串可被读到 | 随 fingerprint.webgl |
 
 ### 验收命令
 
@@ -103,6 +105,7 @@ doctor 的输出是给验收对表用的：卡在哪一层直接写在每个站�
 ### 限制
 
 - 这些开关只在 JS SDK 与 Linux 诊断脚本里；Python SDK 暂无。
+- 媒体设备只伪造枚举（不伪造 MediaStream）；Worker 只处理经典 Worker，module worker 原样透传；Canvas 噪声只改已绘制像素。
 - 无头 shell 没有 navigator.userAgentData（有头下有）；字体只伪造可见性；Canvas 噪声为 ±1。
 - 不接第三方打码/求解服务；站点升级检测后仍可能被识别。
 ## 复用工作资料

@@ -463,7 +463,30 @@ function applyFingerprintSettings(settings, fingerprint) {
  * and the User-Agent / viewport / deviceScaleFactor that follow from them. Mutates settings once, then
  * compiles the init scripts the context must install before the first page script runs.
  */
-function preparePageIdentity({ settings, stealthOption, fingerprintOption, userDataDir }) {
+function navigatorPlatformFor(host) {
+  if (host === "darwin") return "MacIntel";
+  if (host === "win32") return "Win32";
+  return "Linux x86_64";
+}
+
+function languagesForWorker(settings) {
+  const header = acceptLanguageOf(settings.extraHTTPHeaders);
+  const tags = [];
+  if (header) {
+    for (const part of header.split(",")) {
+      const tag = part.split(";")[0].trim();
+      if (tag && !tags.includes(tag)) tags.push(tag);
+    }
+  }
+  if (settings.locale && !tags.includes(settings.locale)) tags.unshift(settings.locale);
+  if (tags.length === 0) return null;
+  const primary = tags[0].split(/[-_]/)[0];
+  if (primary && !tags.includes(primary)) tags.push(primary);
+  if (!tags.includes("en") && primary !== "en") tags.push("en");
+  return tags.slice(0, 4);
+}
+
+function preparePageIdentity({ settings, stealthOption, fingerprintOption, userDataDir, headless }) {
   const host = hostOf(process.platform);
   let fingerprint = null;
   if (fingerprintOption) {
@@ -487,10 +510,18 @@ function preparePageIdentity({ settings, stealthOption, fingerprintOption, userD
     : stealthOption
       ? userAgentMetadataFor(settings.userAgent, host)
       : null;
+  const record = fingerprint ? fingerprint.fingerprint : null;
   const scripts = [];
   const stealthScript = buildStealthScript(stealthOption, {
     permissions: settings.permissions,
     userAgentData,
+    headless: headless !== false,
+    hardwareConcurrency: record ? record.hardwareConcurrency : undefined,
+    deviceMemory: record ? record.deviceMemory : 8,
+    deviceSeed: record ? record.canvasSeed : undefined,
+    platform: record ? record.platform : navigatorPlatformFor(host),
+    languages: record ? record.languages : languagesForWorker(settings),
+    userAgent: settings.userAgent,
   });
   if (stealthScript) scripts.push(stealthScript);
   const fingerprintScript = buildFingerprintScript(fingerprint ? fingerprint.fingerprint : null);
@@ -561,6 +592,7 @@ export async function launch(options = {}) {
       stealthOption,
       fingerprintOption,
       userDataDir: null,
+      headless: xvfbConfig ? false : launchOpts.headless !== false,
     });
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
@@ -728,6 +760,7 @@ export async function launchContext(options = {}) {
       stealthOption,
       fingerprintOption,
       userDataDir: null,
+      headless: xvfbConfig ? false : launchOpts.headless !== false,
     });
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
@@ -830,6 +863,7 @@ export async function launchPersistentContext(options) {
       stealthOption,
       fingerprintOption,
       userDataDir: options.userDataDir,
+      headless: xvfbConfig ? false : launchOpts.headless !== false,
     });
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
