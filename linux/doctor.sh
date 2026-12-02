@@ -21,7 +21,7 @@ if [[ "${1:-}" == "--fingerprint" ]]; then
 fi
 
 if (( $# > 0 )); then
-    fail '用法：bash doctor.sh [--network [--proxy <url>]... [--region <CC>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--ca-cert <pem>] [--xvfb] [--headful] [--webrtc] [url ...]] | [--fingerprint [--proxy <url>]... [--region <CC>] [--geoip] [--ca-cert <pem>] [--headful|--xvfb] [--webrtc]]'
+    fail '用法：bash doctor.sh [--network [--proxy <url>]... [--region <CC>] [--geoip] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--ca-cert <pem>] [--xvfb] [--headful] [--stealth] [--webrtc] [url ...]] | [--fingerprint [--proxy <url>]... [--region <CC>] [--geoip] [--ca-cert <pem>] [--headful|--xvfb] [--stealth] [--webrtc]]'
 fi
 
 printf '系统 %s，Node %s，Playwright %s\n' "$(uname -sm)" "$("$NODE" --version)" "$PW_VERSION"

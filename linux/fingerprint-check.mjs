@@ -3,16 +3,19 @@ import http from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Read-only self-check. It launches the standard Playwright Chromium, reads what the browser exposes to web
-// content, and compares the locale/timezone/Accept-Language surfaces with the region/geoip alignment the wrapper
-// applied. It never modifies, hides or spoofs any value (navigator.webdriver stays whatever automation makes it).
+// Fingerprint self-check. It launches the standard Playwright Chromium, reads what the browser exposes to web
+// content, compares the locale/timezone/Accept-Language surfaces with the region/geoip alignment the wrapper
+// applied, and (with --stealth) asserts that every fingerprint field is coherent with every other one:
+// User-Agent / navigator.platform / userAgentData / WebGL / Intl locale+timezone / screen chain / permission
+// surfaces / speech voices / patch integrity. Without --stealth nothing is modified, hidden or spoofed.
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bundleEntry = resolve(here, "node_modules/standard-chromium-local/index.js");
 const repoEntry = resolve(here, "../packages/standard-chromium-local/index.js");
 const modulePath = existsSync(bundleEntry) ? bundleEntry : repoEntry;
 
-const { headfulPreset, launchContext, resolveRegionSettings } = await import(pathToFileURL(modulePath).href);
+const { assertFingerprintCoherence, collectPageSnapshot, headfulPreset, launchContext, resolveRegionSettings } =
+  await import(pathToFileURL(modulePath).href);
 
 const EXIT_OK = 0;
 const EXIT_INCONSISTENT = 1;
@@ -30,6 +33,7 @@ export function parseArgs(argv) {
     xvfb: false,
     headless: undefined,
     webrtc: false,
+    stealth: false,
     locale: undefined,
     timezone: undefined,
     expectLocale: undefined,
@@ -61,6 +65,8 @@ export function parseArgs(argv) {
       opts.xvfb = true;
     } else if (arg === "--headful") {
       Object.assign(opts, headfulPreset());
+    } else if (arg === "--stealth") {
+      opts.stealth = true;
     } else if (arg === "--webrtc") {
       const next = argv[i + 1];
       if (WEBRTC_POLICIES.includes(next)) {
@@ -92,10 +98,11 @@ export function parseArgs(argv) {
 
 function printUsage() {
   console.error(
-    "Usage: bash doctor.sh --fingerprint [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--ca-cert <pem>] [--xvfb] [--headful] [--webrtc [disable_non_proxied_udp|default_public_interface_only]] [--locale <tag>] [--timezone <IANA>] [--expect-locale <tag>] [--expect-timezone <IANA>] [--timeout <ms>]\n" +
-      "Read-only: prints one JSON report of the values the browser exposes to web content and checks that locale, timezone and Accept-Language agree with the region/geoip alignment that was applied.\n" +
-      "Exit codes: 0 = every applicable consistency assertion passed; 1 = an alignment inconsistency was found; 2 = usage error or the check could not run.\n" +
-      "navigator.webdriver is reported as the browser exposes it (true under standard automation); it is never hidden and never counted as a failure."
+    "Usage: bash doctor.sh --fingerprint [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--ca-cert <pem>] [--xvfb] [--headful] [--stealth] [--webrtc [disable_non_proxied_udp|default_public_interface_only]] [--locale <tag>] [--timezone <IANA>] [--expect-locale <tag>] [--expect-timezone <IANA>] [--timeout <ms>]\n" +
+      "Prints one JSON report of the values the browser exposes to web content and asserts that locale, timezone and Accept-Language agree with the region/geoip alignment that was applied.\n" +
+      "With --stealth it enables the stealth + fingerprint layers and additionally asserts every cross-field rule: UA <-> navigator.platform <-> userAgentData <-> WebGL <-> Intl locale/timezone <-> screen chain <-> permissions <-> voices <-> patch integrity <-> noise determinism.\n" +
+      "Exit codes: 0 = every applicable consistency assertion passed; 1 = an alignment/coherence inconsistency was found; 2 = usage error or the check could not run.\n" +
+      "Without --stealth, navigator.webdriver is reported as exposed (true under standard automation)."
   );
 }
 
@@ -107,85 +114,12 @@ function firstAcceptLanguage(header) {
   return first || null;
 }
 
-/** Page-side reader. Only reads; nothing here assigns to any browser object. */
-async function collectInPage(expectedTimezone) {
-  const out = {};
-  const read = (key, fn) => {
-    try {
-      out[key] = fn();
-    } catch (error) {
-      out[key] = { error: String(error && error.message ? error.message : error) };
-    }
-  };
-
-  read("navigator.webdriver", () => navigator.webdriver);
-  read("navigator.userAgent", () => navigator.userAgent);
-  read("navigator.platform", () => navigator.platform);
-  read("navigator.language", () => navigator.language);
-  read("navigator.languages", () => Array.from(navigator.languages || []));
-  read("navigator.hardwareConcurrency", () => navigator.hardwareConcurrency ?? null);
-  read("navigator.deviceMemory", () => navigator.deviceMemory ?? null);
-  read("navigator.plugins.length", () => navigator.plugins.length);
-  read("navigator.mimeTypes.length", () => navigator.mimeTypes.length);
-  read("window.chrome", () => {
-    const present = typeof window.chrome !== "undefined" && window.chrome !== null;
-    return { present, keys: present ? Object.keys(window.chrome).sort() : [] };
-  });
-  read("chrome.runtime", () => {
-    const present = typeof window.chrome !== "undefined" && window.chrome !== null && typeof window.chrome.runtime !== "undefined";
-    return {
-      present,
-      type: present ? typeof window.chrome.runtime : "undefined",
-      keys: present && window.chrome.runtime ? Object.keys(window.chrome.runtime).sort() : [],
-    };
-  });
-  read("Intl.timeZone", () => Intl.DateTimeFormat().resolvedOptions().timeZone);
-  read("Intl.locale", () => Intl.DateTimeFormat().resolvedOptions().locale);
-  read("Intl.timeZone.expectedCanonical", () =>
-    expectedTimezone ? new Intl.DateTimeFormat("en", { timeZone: expectedTimezone }).resolvedOptions().timeZone : null
-  );
-  read("screen.width", () => screen.width);
-  read("screen.height", () => screen.height);
-  read("screen.availWidth", () => screen.availWidth);
-  read("screen.availHeight", () => screen.availHeight);
-  read("screen.colorDepth", () => screen.colorDepth);
-  read("window.devicePixelRatio", () => window.devicePixelRatio);
-  read("webgl", () => {
-    const canvas = document.createElement("canvas");
-    const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
-    if (!gl) return { available: false, vendor: null, renderer: null };
-    const ext = gl.getExtension("WEBGL_debug_renderer_info");
-    return {
-      available: true,
-      vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null,
-      renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
-    };
-  });
-  read("speechSynthesis.voices", () => (typeof speechSynthesis === "undefined" ? null : speechSynthesis.getVoices().length));
-
-  let queryState = null;
-  let queryError = null;
-  try {
-    queryState = (await navigator.permissions.query({ name: "notifications" })).state;
-  } catch (error) {
-    queryError = String(error && error.message ? error.message : error);
-  }
-  let notificationPermission = null;
-  try {
-    notificationPermission = typeof Notification === "undefined" ? null : Notification.permission;
-  } catch (error) {
-    queryError = queryError || String(error && error.message ? error.message : error);
-  }
-  out["permissions.notifications"] = { notificationPermission, queryState, error: queryError };
-  return out;
-}
-
 function field(value, extra = {}) {
   return { value, ...extra };
 }
 
 /** Pure: turns raw page values + the applied alignment into the report fields and assertions. */
-export function buildReport({ raw, acceptLanguageHeader, expected }) {
+export function buildReport({ raw, acceptLanguageHeader, expected, stealth = false, fingerprint = false, probeFonts = [] }) {
   const fields = {};
   const checks = [];
   const assertField = (name, entry, check) => {
@@ -294,9 +228,56 @@ export function buildReport({ raw, acceptLanguageHeader, expected }) {
     fields["http.Accept-Language"] = field(acceptLanguageHeader ?? null, { consistent: null, reason: noExpectation });
   }
 
+  // Everything a detector can observe, plus the cross-field assertions.
+  for (const key of [
+    "navigator.language",
+    "screen.pixelDepth",
+    "window.innerWidth",
+    "window.innerHeight",
+    "userAgentData",
+    "speechSynthesis.firstVoice",
+    "plugins.instanceofPluginArray",
+    "mimeTypes.instanceofMimeTypeArray",
+    "plugins.toStringTag",
+    "plugins.first",
+    "mimeTypes.first",
+    "canvas.first",
+    "canvas.second",
+    "canvas.sameObject.twice",
+    "audio.first",
+    "audio.second",
+    "fonts.probe",
+  ]) {
+    if (key in raw) fields[key] = field(raw[key]);
+  }
+  fields["integrity.nativeToString"] = field({
+    "Function.prototype.toString": raw["integrity.functionToString.source"],
+    "navigator.webdriver getter": raw["integrity.webdriver"] ? raw["integrity.webdriver"].getterSource : null,
+    "HTMLCanvasElement.toDataURL": raw["integrity.canvas.toDataURL"],
+    "CanvasRenderingContext2D.getImageData": raw["integrity.canvas.getImageData"],
+    "CanvasRenderingContext2D.measureText": raw["integrity.canvas.measureText"],
+    "Permissions.query": raw["integrity.permissions.query"],
+    "SpeechSynthesis.getVoices": raw["integrity.speech.getVoices"],
+    "RTCPeerConnection.createOffer": raw["integrity.rtc.createOffer"],
+  });
+  fields["integrity.descriptors"] = field({
+    webdriver: raw["integrity.webdriver"],
+    plugins: raw["integrity.plugins"],
+    functionToString: raw["integrity.functionToString"],
+    notificationPermission: raw["integrity.notification.permission"],
+  });
+
+  const consistency = assertFingerprintCoherence(raw, {
+    stealth,
+    fingerprint,
+    probeFonts,
+    aligned: Boolean(expected.locale || expected.timezoneId),
+  });
+
   const failed = checks.filter(item => item.consistent === false);
   return {
     fields,
+    consistency,
     alignment: {
       expected: {
         locale: align.locale ?? null,
@@ -375,6 +356,7 @@ async function main() {
       headless: opts.headless ?? null,
       xvfb: opts.xvfb,
       webrtcLeakPrevention: opts.webrtc,
+      stealth: opts.stealth,
       caCert: opts.caCert || null,
     },
     browser: null,
@@ -382,6 +364,8 @@ async function main() {
     exitGeo: null,
     fields: {},
     alignment: null,
+    consistency: null,
+    stealth: null,
     warnings: [],
     summary: { allConsistent: false, webdriver: null, exitCode: EXIT_ERROR },
     error: null,
@@ -402,6 +386,7 @@ async function main() {
       region: opts.region,
       geoip: geoipOption,
       xvfb: opts.xvfb,
+      ...(opts.stealth ? { stealth: true, fingerprint: true } : {}),
       ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
       ...(opts.webrtc ? { webrtcLeakPrevention: opts.webrtc } : {}),
       ...(opts.locale ? { locale: opts.locale } : {}),
@@ -422,14 +407,33 @@ async function main() {
     const target = `http://127.0.0.1:${headerServer.port}/`;
     await page.goto(target, { waitUntil: "load", timeout: opts.timeoutMs });
     report.browser = ctx.browser?.()?.version?.() ?? null;
-    const raw = await page.evaluate(collectInPage, expected.timezoneId);
+    const fingerprintInfo = typeof ctx.fingerprintInfo === "function" ? ctx.fingerprintInfo() : null;
+    const probeFonts = fingerprintInfo && Array.isArray(fingerprintInfo.fonts) ? fingerprintInfo.fonts : [];
+    const raw = await collectPageSnapshot(page, { timezone: expected.timezoneId, probeFonts });
     const request = headerServer.seen.find(item => item.url === "/") || headerServer.seen[0];
-    const built = buildReport({ raw, acceptLanguageHeader: request?.headers?.["accept-language"], expected });
+    const built = buildReport({
+      raw,
+      acceptLanguageHeader: request?.headers?.["accept-language"],
+      expected,
+      stealth: Boolean(opts.stealth),
+      fingerprint: Boolean(opts.stealth),
+      probeFonts,
+    });
     report.fields = built.fields;
     report.alignment = built.alignment;
+    report.consistency = built.consistency;
     report.exit = { ip: report.exitGeo?.ip ?? null, userAgent: raw["navigator.userAgent"] ?? null };
-    report.summary.allConsistent = built.alignment.allConsistent;
+    report.summary.allConsistent =
+      built.alignment.allConsistent && (!opts.stealth || built.consistency.summary.allConsistent);
+    report.summary.alignmentOk = built.alignment.allConsistent;
+    report.summary.coherenceOk = built.consistency.summary.allConsistent;
+    report.summary.consistency = built.consistency.summary;
     report.summary.webdriver = raw["navigator.webdriver"];
+    report.stealth = {
+      enabled: Boolean(opts.stealth),
+      mode: opts.stealth ? "stealth + fingerprint layers on" : "off (read-only report)",
+      fingerprint: fingerprintInfo,
+    };
   } catch (err) {
     report.error = err?.message || String(err);
   } finally {
@@ -438,7 +442,8 @@ async function main() {
   }
 
   if (report.error) return emit(report, EXIT_ERROR);
-  emit(report, report.alignment.allConsistent ? EXIT_OK : EXIT_INCONSISTENT);
+  const coherent = report.consistency ? report.consistency.summary.allConsistent : true;
+  emit(report, report.alignment.allConsistent && coherent ? EXIT_OK : EXIT_INCONSISTENT);
 }
 
 const isMain = (() => {

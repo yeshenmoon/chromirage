@@ -8,7 +8,10 @@ const repoEntry = resolve(here, "../packages/standard-chromium-local/index.js");
 const modulePath = existsSync(bundleEntry) ? bundleEntry : repoEntry;
 
 const {
+  assertFingerprintCoherence,
+  challengeLayer,
   checkProxyHealth,
+  collectPageSnapshot,
   diagnosePage,
   headfulPreset,
   launchContext,
@@ -35,6 +38,7 @@ export function parseArgs(argv) {
     xvfb: false,
     headless: undefined,
     webrtc: false,
+    stealth: false,
     healthCheck: true,
     help: false,
   };
@@ -90,6 +94,8 @@ export function parseArgs(argv) {
       opts.xvfb = true;
     } else if (arg === "--headful") {
       Object.assign(opts, headfulPreset());
+    } else if (arg === "--stealth") {
+      opts.stealth = true;
     } else if (arg === "--webrtc") {
       const next = argv[i + 1];
       if (next === "disable_non_proxied_udp" || next === "default_public_interface_only") {
@@ -115,8 +121,9 @@ export function parseArgs(argv) {
 
 function printUsage() {
   console.error(
-    "Usage: bash doctor.sh --network [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--screenshot-dir <dir>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--retry-delay <ms>] [--ca-cert <pem>] [--xvfb] [--headful] [--webrtc [disable_non_proxied_udp|default_public_interface_only]] [--no-health-check] [url ...]\n" +
+    "Usage: bash doctor.sh --network [--proxy <url>]... [--region <CC>] [--geoip] [--geoip-endpoint <url>] [--screenshot-dir <dir>] [--timeout <ms>] [--settle <ms>] [--max-settle <ms>] [--retries <n>] [--retry-delay <ms>] [--ca-cert <pem>] [--xvfb] [--headful] [--stealth] [--webrtc [disable_non_proxied_udp|default_public_interface_only]] [--no-health-check] [url ...]\n" +
       "Exit codes: 0 = every URL ok; 1 = at least one URL not ok; 2 = usage error, unreachable proxy, or the run could not complete.\n" +
+      "With --stealth the run uses the stealth + fingerprint layers and adds \"layer\" to every result, so a failing site says which layer it is stuck at (transport / proxy / tls / challenge / fingerprint / stealth).\n" +
       "Defaults: --settle 30000 (passive interstitial wait, adaptively extended up to --max-settle 45000 unless --settle is given), --retries 1 (one retry for network_error/timeout)."
   );
 }
@@ -144,6 +151,14 @@ function finish(report, expectedUrlCount) {
     counts[r.status] = (counts[r.status] || 0) + 1;
   }
   if (Object.keys(counts).length > 0) report.summary.countsByStatus = counts;
+  const layers = {};
+  for (const result of report.results) {
+    if (!result) continue;
+    const layer = result.layer || "unknown";
+    layers[layer] = (layers[layer] || 0) + 1;
+  }
+  if (Object.keys(layers).length > 0) report.summary.layerCounts = layers;
+  if (report.selfCheck) report.summary.stealthOk = report.selfCheck.summary.allConsistent;
   const code = computeExitCode(report, expectedUrlCount);
   report.summary.allOk = code === EXIT_OK;
   report.summary.exitCode = code;
@@ -185,6 +200,7 @@ async function main() {
       xvfb: opts.xvfb,
       ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
       ...(opts.webrtc ? { webrtcLeakPrevention: opts.webrtc } : {}),
+      stealth: opts.stealth,
       timeoutMs: opts.timeoutMs,
       settleMs: opts.settleMs,
       maxSettleMs: opts.maxSettleMs ?? null,
@@ -241,6 +257,7 @@ async function main() {
       xvfb: opts.xvfb,
       ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
       ...(opts.webrtc ? { webrtcLeakPrevention: opts.webrtc } : {}),
+      ...(opts.stealth ? { stealth: true, fingerprint: true } : {}),
       caCertPath: opts.caCert,
       proxyHealthCheck: false,
       timeout: opts.timeoutMs,
@@ -268,6 +285,24 @@ async function main() {
         screenshotOnFailurePath: screenshotPath,
       });
       report.results.push(result);
+    }
+
+    if (opts.stealth) {
+      const fingerprintInfo = typeof ctx.fingerprintInfo === "function" ? ctx.fingerprintInfo() : null;
+      const probeFonts = fingerprintInfo && Array.isArray(fingerprintInfo.fonts) ? fingerprintInfo.fonts : [];
+      const raw = await collectPageSnapshot(page, { probeFonts });
+      const coherence = assertFingerprintCoherence(raw, { stealth: true, fingerprint: true, probeFonts });
+      report.selfCheck = {
+        fingerprint: fingerprintInfo,
+        summary: coherence.summary,
+        failed: coherence.checks.filter(item => item.consistent === false),
+      };
+      for (const result of report.results) {
+        result.stealthOk = coherence.summary.allConsistent;
+      }
+    }
+    for (const result of report.results) {
+      result.layer = challengeLayer(result);
     }
     report.proxyDiagnostics = typeof ctx.proxyDiagnostics === "function" ? ctx.proxyDiagnostics() : null;
   } catch (err) {

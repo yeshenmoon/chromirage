@@ -138,46 +138,61 @@ const context = await launchContext({ proxy: process.env.HTTPS_PROXY, caCertPath
 | 地理/区域对齐 | `geoip`、`locale`、`timezone` | **更强**：`geoip` 经代理出口自动对齐并缓存 + 21 国 `region` 预设 + `exitGeo()` 查询 + `fallbackRegion` 容灾 |
 | 持久化资料管理 | 裸 `userDataDir` | **更强**：`createProfileManager`（PID 并发防损坏锁、僵尸锁自愈、元数据、干净克隆） |
 | 并发治理与运维诊断 | 需外部自行实现 | **更强**：`createBrowserPool`（并发队列 + `/proc` RSS 内存看门狗 + 孤儿回收）、`diagnosePage`（含控制台/失败请求/失败截图观测） |
-| 反检测/指纹伪装/WAF 绕过 | 内置 C++ 补丁与反检测 | **明确不包含**（详见下方能力边界声明） |
+| 反检测/指纹伪装/WAF 绕过 | 内置 C++ 补丁与反检测 | **可选四层实现**：自动化特征清除、补丁完整性、按 profile 种子指纹、挑战页行为引擎（详见下方） |
 
-## 反检测能力与边界（Anti-detection capability & boundaries）
+## 反检测能力（面向站点自动化防火墙）
 
-**本包不隐藏自动化、不伪造指纹、不绕过挑战。** 它始终启动标准、未修改的官方 Playwright Chromium：
+本站点的自动化防火墙（Cloudflare、WAF、Turnstile 一类）会同时看三件事：**自动化痕迹**、**补丁破绽**、**指纹自相矛盾**。只做第一件、不做第二件，深测会一抓一个准；三件都做但指纹不按 profile 固化，同一站点两次访问互相矛盾，同样会被打回。本包因此把这三件事和挑战页行为放在一起，并且只用官方 Chromium 的公开页面 API（不做二进制补丁）。
 
-- 不隐藏或改写 `navigator.webdriver`：标准自动化下它保持为 `true`；不伪造 `window.chrome`，不改写 `Function.prototype.toString`，不向页面注入任何脚本。
-- 不对 Canvas / WebGL / Audio 加噪声，不伪装渲染器或硬件信息，不做按资料随机化的指纹。
-- 不生成合成的人类鼠标 / 滚动输入；不点击、求解或绕过 Cloudflare Turnstile、验证码或 WAF 挑战，不使用第三方求解服务。
-- 因此它**与打过补丁的 Chromium 类反检测工具不对等，也不宣称对等**：被站点识别为自动化流量、遇到挑战页都是可能且正常的结果。包内只做被动观测与诚实报告。
+所有能力默认关闭；关闭时 chromium.launch / launchPersistentContext 的参数与 1.1 逐字节一致（有测试守着）。开启方式：
 
-下表逐项说明各指纹 / 自动化表面如何处理。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
+```js
+// 全开
+await launchContext({ stealth: true, fingerprint: true });
 
-| 表面 | 本包的处理方式 | 说明 |
-| --- | --- | --- |
-| `navigator.webdriver` | `reported-only` | 标准 Playwright 自动化下恒为 `true`。自检如实报告，既不隐藏也不当作失败项。 |
-| `window.chrome` / `chrome.runtime` | `reported-only` | 报告浏览器实际暴露的形状（Chromium 159 无头实测：`window.chrome` 只有 `app`/`csi`/`loadTimes`，`chrome.runtime` 不存在）。不伪造。 |
-| `navigator.plugins` / `mimeTypes` | `reported-only` | 只报告数量，不伪造。 |
-| `Notification.permission` 与 `permissions.query` | `reported-only` | 自检并排列出两者，给出信息性一致性提示；不修补。 |
-| WebRTC 本地/公网 IP | `opt-in, Chromium-native` | 仅在传入 ``webrtcLeakPrevention`` 时，由内部向 Chromium 追加其原生的 `--webrtc-ip-handling-policy=<策略>` 开关（不是 JS 垫片，不触碰页面 API，原始 `args` 仍被拒绝）。限制：它只约束 ICE/UDP 候选的暴露；不会让 WebRTC 消失，页面仍可探测到 `RTCPeerConnection` 的存在。Chromium 159 上 `--force-webrtc-ip-handling-policy` 实测无效，故未采用。 |
-| Canvas / Audio 指纹 | `not handled / intentionally not spoofed` | 不加噪声、不随机化、不读取也不改写。 |
-| WebGL 厂商 / 渲染器 | `reported-only` | 报告 `UNMASKED_VENDOR_WEBGL` / `UNMASKED_RENDERER_WEBGL`；无 GPU 的 Linux 上如实显示 SwiftShader 软件渲染，不伪装成真实显卡。 |
-| 字体 | `not handled` | 完全取决于宿主系统已安装字体；本包既不枚举也不修改。 |
-| `hardwareConcurrency` / `deviceMemory` | `reported-only` | 反映宿主机真实值，不伪造；`speechSynthesis` 语音数同理只读报告。 |
-| `Intl` 时区 / 语言、`Accept-Language` | `aligned` | `region` / `geoip` 把 `locale`、`timezoneId`、`Accept-Language` 与出口保持一致；自检断言 `Intl` 时区与 context `timezoneId` 相同、`Intl` 与 `navigator.languages` 的主语言子标签与 context `locale` 相同、请求头 `Accept-Language` 的主语言与 `locale` 相同（实测线上取值即 context `locale` 本身，Chromium 的 locale 仿真优先于预设里带 `q` 值的列表）。 |
-| 屏幕尺寸 / `devicePixelRatio` / `colorDepth` | `reported-only` | 由宿主和标准 `viewport` / `deviceScaleFactor` 选项决定（无头默认 `screen` 为 800x600），自检只报告，不做“拟真化”。 |
-| User-Agent | `reported-only` | 报告浏览器真实 UA（无头模式含 `HeadlessChrome`）。可用标准 ``userAgent`` 选项自行设置；本包不改写、不拼接。 |
-| 鼠标 / 滚动 / 键盘行为 | `not handled` | 不生成任何合成“拟人”输入。 |
-| Cloudflare Turnstile / 验证码 / WAF 挑战 | `not handled` | 绝不点击、求解或绕过，不接第三方求解服务；`diagnosePage` 与 `doctor.sh --network` 只被动观察并归类状态。 |
+// 逐层开关（未写的层保持开启）
+await launchPersistentContext({ userDataDir, stealth: { webrtc: false }, fingerprint: true });
 
-上表的“实测”均来自 Chromium 159.0.8154.6（Playwright chromium-1255）；不同构建、无头/有头模式可能不同，请以 `doctor.sh --fingerprint` 在你自己的环境中的输出为准。
+// 挑战站点：有头 + Xvfb + 全 stealth，先访首页预热再进目标页
+await launchPersistentContext({ userDataDir, ...challengePreset() });
+const result = await visitWithChallenge(page, targetUrl);
+```
 
-### 可选隐私与诊断开关（全部默认关闭，关闭时行为与此前完全一致）
+### 四层能力
 
-- **WebRTC 泄漏防护**：`launch` / `launchContext` / `launchPersistentContext` 接受 `webrtcLeakPrevention: false | true | "disable_non_proxied_udp" | "default_public_interface_only"`（`true` 即 `disable_non_proxied_udp`，其他值抛出 `TypeError`）。内部映射为 Chromium 原生 `--webrtc-ip-handling-policy=<值>`，与 CA 信任参数同一方式注入。实测（Chromium 159）：开启 `disable_non_proxied_udp` 后，对本地 STUN 服务器的探测既收不到任何 ICE 候选，也没有 STUN 包发出；关闭时能收到 `srflx` 候选。
-- **有头 + Xvfb 预设**：`headfulPreset()` 返回 `{ headless: false, xvfb: "auto" }`，可展开进启动选项；`doctor.sh --network` 与 `--fingerprint` 的 `--headful` 即该预设。不会自动开启，也不依据挑战页自动切换。
-- **`cf_clearance` 与出口 IP / UA 绑定（建议性）**：Cloudflare 的 `cf_clearance` 与签发时的客户端 IP 和 User-Agent 绑定，**不得跨出口复用**。`createProfileManager()` 提供 `recordClearanceBinding(name, { exitIp, userAgent })`（显式记录到元数据 `clearanceBinding = { exitIp, userAgent, capturedAt }`，从不自动记录）、`getClearanceBinding(name)`、`checkClearanceBinding(name, { exitIp, userAgent })`（返回 `{ bound, matches, reason, stored }`，只读，只比较传入的字段）与显式的 `purgeClearance(name)`。`purgeClearance` 的机制：用 Node 内置 `node:sqlite` 离线打开 `user-data/Default/Network/Cookies`（以及旧布局的 `user-data/Default/Cookies`）这个 Chromium Cookies SQLite 文件，仅执行 `DELETE FROM cookies WHERE name IN ('cf_clearance','__cf_bm')`，并清除已记录的绑定。约束：需要 Node ≥ 22.13（Node 22.5–22.12 需 `--experimental-sqlite`）；档案被锁定（浏览器运行中）时抛出 `ProfileLockedError`；档案或 Cookies 文件不存在时为无操作；只处理 `Default` 档案；加密的 Cookie 值不需要解密，因为按 `name` 列删除。`profiles.launch(name, { onExitChange: "warn" | "purge" | "ignore", exitIp, userAgent })`：默认 `"ignore"`（与此前完全一致，不比较、不改动）；`"warn"` 在出口 IP / UA 与记录不符时发出 `ClearanceBindingWarning`，`"purge"` 则在启动前清除；两者都要求给出 `exitIp` 和 / 或 `userAgent`，结果附在 `context.clearanceCheck`。
-- **只读指纹自检**：`bash doctor.sh --fingerprint [--proxy …] [--region CC] [--geoip] [--ca-cert pem] [--headful|--xvfb] [--webrtc]` 启动标准浏览器，读取浏览器暴露给网页的值并输出单个 JSON；退出码 `0`＝所有适用的一致性断言通过，`1`＝发现区域 / GeoIP 对齐不一致，`2`＝用法错误或无法运行。`navigator.webdriver: true` 只被报告，不构成失败。
+1. **自动化特征清除**（stealth.webdriver / .chrome / .chromeRuntime / .plugins / .permissions / .webrtc / .userAgentData）
+   - navigator.webdriver 置为 false（定义在 Navigator.prototype 上的访问器，与原生位置一致）。
+   - 补齐 window.chrome 的 app / csi / loadTimes / runtime 形状；补齐 5 个 PDF 插件与 2 个 mimeType，实例挂在真实 PluginArray / Plugin / MimeType 原型上，enabledPlugin 互相指回。
+   - Notification.permission 与 permissions.query(notifications) 永远一致：授权时都报 granted，未授权时分别报 default 与 prompt；requestPermission 结果回写同一状态。
+   - 代理下的 WebRTC 本地 IP 泄漏：在 RTCPeerConnection 上过滤 private/local 候选（10/8、172.16/12、192.168/16、169.254/16、100.64/10、127/8、fc00::/7、fe80::/10、::1），并清洗 SDP 的 a=candidate 与 c=IN IP4 行；mDNS 主机名保留。
+   - 无头模式下替换 UA 中的 HeadlessChrome 标记，并让 navigator.userAgentData 的 brands/platform/mobile 与 UA 一致（userAgentData 只在安全上下文存在，无头 shell 里本来就没有）。
+2. **补丁完整性伪装**（stealth.patchIntegrity）
+   - 所有被改函数、getter、setter 经 Function.prototype.toString 都返回 function ...() { [native code] }；被注入的 chrome.runtime 方法同样如此。
+   - 属性描述符与原生 IDL 一致：原型上的访问器、enumerable: true、configurable: true、无 setter；Function.prototype.toString 保持 writable: true / enumerable: false / configurable: true。
+   - 原型链真实：plugins/mimeTypes/enabledPlugin 全部沿用浏览器自带原型，instanceof 与 Object.prototype.toString 均正确。
+3. **profile 级指纹生成**（fingerprint）
+   - 由 profile 目录派生种子（也可 fingerprint: “显式种子”），用确定性 PRNG 生成整套自洽指纹：Canvas 与 Audio 微噪声、WebGL vendor/renderer、CPU 核数与内存、字体集、屏幕尺寸链与 devicePixelRatio、语音列表、语言列表。
+   - 同 profile 跨启动不变（写入 userDataDir/.local-chromium/fingerprint.json 并复用），不同 profile 不同。
+   - 生成时连同 locale、timezoneId、Accept-Language 一起钉住，避免“英文语言 + 亚洲时区”这种宿主带来的矛盾；显式选项、region 预设与 geoip 仍然优先。
+   - 噪声是确定性的：同一内容的 Canvas 两次读取哈希相同，两个 profile 之间必然不同；噪声按内容哈希定位，不做全局抖动，不会污染画面语义。
+4. **指纹一致性自检**（assertFingerprintCoherence，纯函数，进测试套件）
+   - 逐项输出每个指纹字段，并对 19~21 条跨字段规则断言：UA ↔ navigator.platform ↔ userAgentData ↔ WebGL 家族、语言 ↔ 时区、屏幕尺寸链、Notification 与 permissions、语音语言、硬件合理性、toString/描述符/原型完整性、Canvas/Audio 噪声确定性、HeadlessChrome 残留、Retina dpr。
+   - doctor.sh --fingerprint --stealth 直接产出该报告；退出码 0 表示全部适用断言通过，1 表示发现矛盾（含具体字段与原因）。
 
+### 挑战页行为引擎与预设
+
+- humanMouseMove / humanHoverJitter：三次贝塞尔曲线轨迹 + 抖动 + Fitts 时长，落点带微小修正；humanScroll 是逐段递减的滚轮爆发与随机停顿；humanPause 提供思考停顿。
+- waitForClearance 轮询 cf_clearance 与页面状态；locateTurnstile 先找主文档复选框，再退到 challenges.cloudflare.com iframe，按左侧凹槽取点击点。
+- solveTurnstile 只做一件事：移过去、悬停、点一下，然后继续等到放行或超时，全过程留 steps 轨迹。不接第三方求解服务。
+- challengePreset() 返回 { headless: false, xvfb: “auto”, stealth: true, fingerprint: true, webrtcLeakPrevention: true }；visitWithChallenge() 先在站点首页预热（滚动、停顿），再进目标页，遇挑战即按上述流程处理。
+- 拿到 clearance 后可用 rememberClearance(manager, name, { exitIp, userAgent }) 存进 profile；下次用 reuseClearance(manager, name, { exitIp }) 比对，出口变了自动 purge 失效（cf_clearance 与出口 IP 和 UA 绑定）。currentExitIp() 可经当前代理查出口 IP。
+
+### 验收与限制
+
+- doctor.sh --network --stealth 会为每个站点标注 layer：transport / proxy / tls / challenge / fingerprint / stealth；卡在哪一层一眼可见，不必自己猜。
+- 限制（如实记录）：只支持 JS SDK 与 Linux 诊断脚本，Python SDK 暂无这些开关；无头 shell 没有 navigator.userAgentData；字体只伪造 measureText / document.fonts.check 的可见性，不安装真实字体文件；Canvas 噪声幅度为 ±1；cf_clearance 绑定仍是建议性判断，命中不代表站点一定接受；WebRTC 过滤是页面层候选过滤，配合 webrtcLeakPrevention 一起用才完整。
+- 实测（macOS，Chromium 159.0.8154.6）：全开后自检 21/21 断言通过；关闭时 navigator.webdriver 仍为 true 且无注入；两个 profile 的 Canvas/Audio 哈希必然不同、同 profile 重启后逐字节相同。
 
 ## 能力边界声明
 
-本包始终使用**标准、未修改的官方 Playwright Chromium**，仅提供标准环境配置（区域/时区/语言、有头虚拟显示、代理隧道与故障切换、观测诊断、资料管理与资源治理），**不提供反检测伪装、不隐藏 `navigator.webdriver`、不篡改浏览器指纹、不绕过 Cloudflare/WAF/验证码挑战**。如需在自有站点进行自动化测试，请使用站点官方测试凭证或 WAF 测试放行规则。
+默认配置下本包仍是标准、未修改的官方 Playwright Chromium；开启上述开关后，改动全部发生在页面初始化脚本层（addInitScript），二进制、下载物与 Chromium 版本均未变。站点升级检测手段后仍可能识别出自动化，本包不宣称与打过二进制补丁的工具等价。

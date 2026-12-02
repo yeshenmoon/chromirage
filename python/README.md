@@ -85,6 +85,8 @@ asyncio.run(main())
 - 不生成合成的人类鼠标 / 滚动输入；不点击、求解或绕过 Cloudflare Turnstile、验证码或 WAF 挑战，不使用第三方求解服务。
 - 因此它**与打过补丁的 Chromium 类反检测工具不对等，也不宣称对等**：被站点识别为自动化流量、遇到挑战页都是可能且正常的结果。包内只做被动观测与诚实报告。
 
+**版本说明**：1.2 起 JavaScript SDK 已内置 stealth / 指纹 / 挑战行为层（`stealth`、`fingerprint`、`challengePreset`、`visitWithChallenge` 等），Python SDK **尚未提供**这些开关，下表标注针对 Python 入口。检查的是同一个浏览器时，可用随包 `bash doctor.sh --fingerprint --stealth` 看到完整的跨字段自检结果。
+
 下表逐项说明各指纹 / 自动化表面如何处理。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
 
 | 表面 | 本包的处理方式 | 说明 |
@@ -116,6 +118,6 @@ asyncio.run(main())
 
 ## 能力边界声明
 
-本包始终启动**标准、未修改的官方 Playwright Chromium**，不提供反检测伪装、不隐藏 `navigator.webdriver`、不篡改浏览器指纹，也不绕过网站挑战或访问控制。
+本包始终启动**标准、未修改的官方 Playwright Chromium**，不做二进制补丁。Python 入口目前只提供环境对齐、虚拟显示、代理容错、观测诊断与资源治理；automation 痕迹伪装、指纹伪造与挑战点击在 JS 入口提供（`stealth: true` / `fingerprint: true` / `challengePreset()`）。
 
 源码包包含可选示例 `examples/import_shim/cloakbrowser.py`。如果旧示例仅使用这里列出的六个入口和参数，将该示例文件放在旧脚本旁边，即可继续使用 `from cloakbrowser import …`。wheel 只安装 `local_chromium`；示例文件仅对手动放置它的目录生效。

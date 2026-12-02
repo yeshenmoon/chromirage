@@ -1,5 +1,97 @@
 # Changelog
 
+## 1.2.0 (unreleased) — anti-detection layers on top of 1.1.0
+
+Everything below is **opt-in and off by default**; with every new option off the arguments passed to
+`chromium.launch` / `chromium.launchPersistentContext` are unchanged and `navigator.webdriver` stays `true`
+(asserted by tests). The binary stays the official, unmodified Playwright Chromium (chromium-1255, Chrome for
+Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a Node-side helper.
+
+### Added
+
+1. **Automation-signal concealment (`stealth`)** — `launch`, `launchContext`, `launchPersistentContext` accept
+   `false` (default) / `true` / `{webdriver, chrome, chromeRuntime, plugins, permissions, webrtc, patchIntegrity,
+   userAgentData}` booleans plus a `plugins` name list. Hides `navigator.webdriver`, restores `window.chrome`
+   (`app`/`csi`/`loadTimes`/`runtime`), installs the 5-plugin / 2-mimeType PDF set on the real `PluginArray` /
+   `MimeTypeArray` / `Plugin` / `MimeType` prototypes, keeps `Notification.permission` and
+   `permissions.query('notifications')` in agreement (granted/granted, default/prompt), drops the
+   `HeadlessChrome` UA token and aligns `navigator.userAgentData`, and filters private/local WebRTC candidates
+   plus SDP (`a=candidate`, `c=IN IP4`) while keeping mDNS host names.
+   - Files: `packages/standard-chromium-local/stealth.js`, `index.js`, `index.d.ts`, `package.json`.
+2. **Patch-integrity disguise (`stealth.patchIntegrity`)** — every patched function/getter/setter reports
+   `function ...() { [native code] }` through `Function.prototype.toString`, attributes are redefined with native
+   IDL descriptors (prototype accessor, enumerable, configurable, no setter; `toString` stays writable and
+   non-enumerable), and plugin objects keep their real prototype chain (`instanceof`, `Symbol.toStringTag`).
+3. **Per-profile fingerprint generator (`fingerprint`)** — deterministic from a profile-derived (or explicit)
+   seed: Canvas/Audio micro-noise, WebGL vendor+renderer, CPU cores, device memory, installed font set,
+   screen/availWidth/availHeight/colorDepth/dpr chain, viewport, speech voices and language list. Persisted to
+   `<userDataDir>/.local-chromium/fingerprint.json`, so one profile keeps one identity across restarts while
+   different profiles differ. The generated locale, `timezoneId` and `Accept-Language` are pinned to the same
+   identity; explicit options, `region` and `geoip` still win.
+   - Canvas noise is content-hashed and therefore stable per drawing; `getImageData` and `toDataURL`/`toBlob`
+     return the same pixels; audio noise is applied once per channel; WebGL `readPixels` is perturbed the same way.
+   - Files: `packages/standard-chromium-local/fingerprint.js`.
+4. **Cross-field fingerprint self-check (`consistency.js`)** — one page-side reader plus a pure assertion engine
+   covering UA <-> `navigator.platform` <-> `userAgentData` <-> WebGL family, language <-> time zone,
+   screen chain, Notification/permission agreement, voice language, hardware plausibility, native-toString and
+   descriptor/prototype integrity, Canvas/Audio determinism, `HeadlessChrome` residue and Retina dpr. Run it with
+   `bash doctor.sh --fingerprint --stealth` (exit 0 = all assertions pass, 1 = a contradiction, 2 = usage error)
+   or call `assertFingerprintCoherence()` directly; it is covered by the test suite.
+   - Files: `packages/standard-chromium-local/consistency.js`, `linux/fingerprint-check.mjs`.
+5. **Behaviour engine (`behavior.js`)** — cubic-Bezier mouse paths with jitter, Fitts-like timing, hover
+   correction, uneven wheel bursts with pauses, `cf_clearance` polling, Turnstile locating (main-document checkbox
+   first, then the `challenges.cloudflare.com` iframe) and a single humanised click followed by waiting for release
+   or timeout. No third-party solving service.
+6. **Challenge preset (`challenge.js`)** — `challengePreset()` returns
+   `{headless:false, xvfb:'auto', stealth:true, fingerprint:true, webrtcLeakPrevention:true}`;
+   `visitWithChallenge()` warms up on the site's own home page (scroll, pause) before the target, then handles an
+   interstitial. `rememberClearance()` / `reuseClearance()` store the clearance in the profile and purge it
+   automatically when the exit IP or UA changed; `currentExitIp()` reads the exit through the browser.
+7. **doctor upgrade** — `doctor.sh --network --stealth` and `doctor.sh --fingerprint --stealth`. The network run
+   adds a `layer` per result (`transport` / `proxy` / `tls` / `challenge` / `fingerprint` / `stealth`), a
+   `summary.layerCounts`, and a `selfCheck` block with the full consistency report (`summary.stealthOk`).
+   `check_payload` also requires the new modules so a partial unzip fails loudly.
+
+### Intentionally NOT implemented
+
+- No binary/Chromium patch, no proxy rotation logic beyond the existing failover, and no third-party CAPTCHA
+  solving: the click path is local, the challenge is still judged by the site.
+- No IPv6 rewrite of the User-Agent beyond the platform-native one, no mobile/device emulation profiles, and
+  no timezone/IP database beyond the existing `region` presets and `geoip` lookup.
+- Python SDK does not expose the new options yet (documented in `python/README.md`); the doctor scripts still
+  check the same browser for Python users.
+
+### Verification
+
+Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.6.
+
+| Check | Result |
+| --- | --- |
+| JS unit tests (`npm test`) | **118 tests, 26 suites: 117 pass, 0 fail, 1 skipped** (Xvfb is Linux-only), baseline 1.1.0 was 87 with 1 environmental failure |
+| `node --check` | every new/changed `.js`/`.mjs` file passes |
+| `bash -n` | `doctor.sh`, `runtime-common.sh` pass |
+| Feature-off parity | stealth adds no Chromium switch (`args` identical); UA/viewport only change when a layer is on; plain runs keep `navigator.webdriver === true` |
+| Self-check, layers on | `doctor.sh --fingerprint --stealth` equivalent: **21/21 assertions**, exit 0, `navigator.webdriver: false`, `HeadlessChrome` gone |
+| Self-check, layers off | read-only run: 10 assertions pass, exit 0, `navigator.webdriver` reported `true` |
+| Live site | `doctor.sh --network --stealth https://example.com/` → `ok`, `layer: ok`, `stealthOk: true`, 21/21 |
+| Bot-detection page (`https://bot.sannysoft.com/`, headless) | **without layers: 4 failed checks** — `WebDriver: present (failed)`, `HEADCHR_UA: FAIL`, `CHR_MEMORY: FAIL`, old/`HeadlessChrome` UA; **with `stealth` + `fingerprint`: 0 of 57 rows failed** |
+| Live Turnstile (`https://nowsecure.nl/`, headful + `challengePreset()`) | interstitial detected → checkbox located and clicked → `cf_clearance` received → reload shows the site → `cleared: true`, `layer: ok`; headless + stealth also clears it |
+| Layer annotation | `https://nowsecure.nl/` through passive `--network --stealth` (no click) → `interstitial_timeout`, `layer: challenge` (not `fingerprint`), `stealthOk: true` |
+| Fingerprint stability | same seed: Canvas/Audio hashes byte-identical across two launches and across a persistent-profile restart |
+| Fingerprint separation | two seeds: Canvas `dataURL`/`imageData` and Audio hashes all differ |
+| WebRTC | candidates and SDP contain no 10/172.16-31/192.168/169.254/100.64-127 address |
+| Notifications | granted → `granted`/`granted`; unset → `default`/`prompt`; never disagree |
+| Challenge flow | local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok`; no-click run times out as `interstitial_timeout` |
+| Bundle build + unpacked smoke | `scripts/package-linux.py` → 210 files, all five new modules present; unpacked copy runs `node fingerprint-check.mjs --stealth --region JP` → exit 0, 21/21, `navigator.webdriver: false` |
+
+### Known limits
+
+- `navigator.userAgentData` is absent in the headless shell build, so its checks are skipped there (present headful).
+- Font spoofing changes `measureText`/`document.fonts.check` visibility only; no font files are installed.
+- Canvas noise is ±1 on a few pixels; a hash-only detector still sees per-profile difference, a full pixel diff
+  sees a near-identical image.
+- `cf_clearance` binding remains advisory: a matching IP/UA does not guarantee acceptance.
+- WebRTC filtering is a page-level candidate filter; combine it with `webrtcLeakPrevention` for the native policy.
 ## 1.1.0 (unreleased) - privacy and diagnostic options on top of cd212bb
 
 Everything below is **opt-in and off by default**. With every new option left off, the arguments passed to

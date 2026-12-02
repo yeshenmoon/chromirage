@@ -1,0 +1,589 @@
+// Automation-signal concealment for the standard Playwright Chromium.
+//
+// Everything here is opt-in (launch option "stealth") and implemented by one init script that runs
+// before any page script: it removes the "driven by automation" tells, restores the object shapes a
+// real Chrome exposes (window.chrome, plugins/mimeTypes, userAgentData), keeps the notification
+// permission surfaces agreeing with each other, and stops WebRTC from reporting a private/local IP
+// when traffic leaves through the configured proxy.
+//
+// Every patched function, getter and setter reports "function ...() { [native code] }" through
+// Function.prototype.toString, and every property is (re)defined with the descriptor a native IDL
+// attribute uses (accessor + enumerable + configurable on the prototype), so property-descriptor and
+// prototype-chain probes see the same shape a non-automated Chrome has.
+
+const STEALTH_FLAGS = Object.freeze([
+  // navigator.webdriver -> false
+  "webdriver",
+  // window.chrome with app/csi/loadTimes
+  "chrome",
+  // window.chrome.runtime (absent in headless Chromium)
+  "chromeRuntime",
+  // navigator.plugins / navigator.mimeTypes -> the built-in PDF viewer set
+  "plugins",
+  // Notification.permission and permissions.query("notifications") always agree
+  "permissions",
+  // RTCPeerConnection never surfaces a private/local IP in candidates or SDP
+  "webrtc",
+  // Function.prototype.toString / descriptor / prototype-chain integrity for everything above
+  "patchIntegrity",
+  // navigator.userAgentData (brands/platform/mobile) agrees with the User-Agent header
+  "userAgentData",
+]);
+
+const PLUGIN_DEFAULTS = Object.freeze([
+  "PDF Viewer",
+  "Chrome PDF Viewer",
+  "Chromium PDF Viewer",
+  "Microsoft Edge PDF Viewer",
+  "WebKit built-in PDF",
+]);
+
+function blankSettings() {
+  const out = {};
+  for (const flag of STEALTH_FLAGS) out[flag] = true;
+  return out;
+}
+
+/**
+ * Validate the stealth option.
+ *
+ * - undefined / false / null -> null (feature off, launch arguments unchanged)
+ * - true -> every layer on
+ * - object -> every layer on except the ones explicitly set to false
+ *
+ * Returns { enabled: true, settings, plugins } or null.
+ */
+export function resolveStealthOption(value) {
+  if (value === undefined || value === false || value === null) return null;
+  const settings = blankSettings();
+  if (value === true) return { enabled: true, settings, plugins: [...PLUGIN_DEFAULTS] };
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("stealth must be a boolean or an object of per-layer booleans");
+  }
+  for (const [key, flag] of Object.entries(value)) {
+    if (!STEALTH_FLAGS.includes(key) && key !== "plugins") {
+      throw new TypeError(
+        "stealth: unsupported option \"" + key + "\". Supported: " + [...STEALTH_FLAGS, "plugins"].join(", ") + "."
+      );
+    }
+    if (key === "plugins") {
+      if (!Array.isArray(flag) || flag.length === 0 || !flag.every(name => typeof name === "string" && name.trim())) {
+        throw new TypeError("stealth.plugins must be a non-empty array of plugin names");
+      }
+      continue;
+    }
+    if (typeof flag !== "boolean") {
+      throw new TypeError("stealth." + key + " must be a boolean");
+    }
+    settings[key] = flag;
+  }
+  const plugins = Array.isArray(value.plugins) ? value.plugins.map(name => name.trim()) : [...PLUGIN_DEFAULTS];
+  return { enabled: true, settings, plugins };
+}
+
+/** Map an "ordered" Playwright permission list onto the notification permission the page must report. */
+export function notificationPermissionFrom(permissions) {
+  if (!Array.isArray(permissions)) return "default";
+  for (const entry of permissions) {
+    if (typeof entry !== "string") continue;
+    if (entry === "notifications" || entry.startsWith("notifications:")) {
+      const [, state] = entry.split(":");
+      if (state === "denied") return "denied";
+      return "granted";
+    }
+  }
+  return "default";
+}
+
+/**
+ * The page-side init function. It is serialised with Function.prototype.toString and evaluated in the
+ * page, so it must not close over anything from this module.
+ */
+function stealthInit(config) {
+  const cfg = config || {};
+  const settings = cfg.settings || {};
+  const PATCHED = new WeakMap();
+  const ORIGINAL_TO_STRING = Function.prototype.toString;
+
+  function markNative(fn, label, arity) {
+    const name = label || "anonymous";
+    PATCHED.set(fn, "function " + name + "() { [native code] }");
+    try {
+      Object.defineProperty(fn, "name", { value: name, configurable: true });
+    } catch (error) {
+      /* frozen function */
+    }
+    if (typeof arity === "number") {
+      try {
+        Object.defineProperty(fn, "length", { value: arity, configurable: true });
+      } catch (error) {
+        /* frozen function */
+      }
+    }
+    return fn;
+  }
+
+  function define(target, prop, descriptor) {
+    try {
+      Object.defineProperty(target, prop, descriptor);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function accessor(target, prop, get, set) {
+    return define(target, prop, {
+      get: markNative(get, "get " + prop),
+      set: set ? markNative(set, "set " + prop) : undefined,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+
+  function wrapMethod(target, prop, factory) {
+    const original = target && target[prop];
+    if (typeof original !== "function") return false;
+    const wrapper = factory(original);
+    if (typeof wrapper !== "function") return false;
+    markNative(wrapper, prop, original.length);
+    return define(target, prop, {
+      value: wrapper,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+
+  // ---------------------------------------------------------------- patch integrity
+  if (settings.patchIntegrity !== false) {
+    const toStringWrapper = markNative(function toString() {
+      if (PATCHED.has(this)) return PATCHED.get(this);
+      return ORIGINAL_TO_STRING.call(this);
+    }, "toString", 0);
+    define(Function.prototype, "toString", {
+      value: toStringWrapper,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+  }
+
+  // ---------------------------------------------------------------- navigator.webdriver
+  if (settings.webdriver !== false) {
+    accessor(Navigator.prototype, "webdriver", function webdriver() {
+      return false;
+    });
+  }
+
+  // ---------------------------------------------------------------- window.chrome
+  function installChromeObject() {
+    let chromeObject = typeof window.chrome === "object" && window.chrome !== null ? window.chrome : null;
+    if (!chromeObject) {
+      chromeObject = {};
+      define(window, "chrome", { value: chromeObject, writable: true, enumerable: true, configurable: true });
+    }
+    if (!chromeObject.app) {
+      define(chromeObject, "app", {
+        value: {
+          isInstalled: false,
+          InstallState: { DISABLED: "disabled", INSTALLED: "installed", NOT_INSTALLED: "not_installed" },
+          RunningState: { CANNOT_RUN: "cannot_run", READY_TO_RUN: "ready_to_run", RUNNING: "running" },
+          getDetails: markNative(function getDetails() {
+            return null;
+          }, "getDetails", 0),
+          getIsInstalled: markNative(function getIsInstalled() {
+            return false;
+          }, "getIsInstalled", 0),
+          installState: markNative(function installState(callback) {
+            if (typeof callback === "function") callback("not_installed");
+          }, "installState", 1),
+          runningState: markNative(function runningState() {
+            return "cannot_run";
+          }, "runningState", 0),
+        },
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    if (!chromeObject.csi) {
+      define(chromeObject, "csi", {
+        value: markNative(function csi() {
+          return {
+            onloadT: Date.now(),
+            startE: Date.now(),
+            pageT: Math.round(performance.now()),
+            tran: 15,
+          };
+        }, "csi", 0),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    if (!chromeObject.loadTimes) {
+      define(chromeObject, "loadTimes", {
+        value: markNative(function loadTimes() {
+          const timing = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || null;
+          const requestTime = timing && typeof timing.requestStart === "number" ? timing.requestStart / 1000 : 0;
+          return {
+            requestTime,
+            startLoadTime: requestTime,
+            commitLoadTime: requestTime,
+            finishDocumentLoadTime: requestTime,
+            finishLoadTime: requestTime,
+            firstPaintTime: requestTime,
+            firstPaintAfterLoadTime: 0,
+            navigationType: "Other",
+            wasFetchedViaSpdy: true,
+            wasNpnNegotiated: true,
+            npnNegotiatedProtocol: "h2",
+            wasAlternateProtocolAvailable: false,
+            connectionInfo: "h2",
+          };
+        }, "loadTimes", 0),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    if (settings.chromeRuntime !== false && !chromeObject.runtime) {
+      const noopEvent = () => ({ addListener() {}, removeListener() {}, hasListener() { return false; }, hasListeners() { return false; } });
+      const runtime = {
+        OnInstalledReason: { CHROME_UPDATE: "chrome_update", INSTALL: "install", SHARED_MODULE_UPDATE: "shared_module_update", UPDATE: "update" },
+        OnRestartRequiredReason: { APP_UPDATE: "app_update", OS_UPDATE: "os_update", PERIODIC: "periodic" },
+        PlatformArch: { ARM: "arm", ARM64: "arm64", MIPS: "mips", MIPS64: "mips64", X86_32: "x86-32", X86_64: "x86-64" },
+        PlatformOs: { ANDROID: "android", CROS: "cros", LINUX: "linux", MAC: "mac", OPENBSD: "openbsd", WIN: "win" },
+        RequestUpdateCheckStatus: { NO_UPDATE: "no_update", THROTTLED: "throttled", UPDATE_AVAILABLE: "update_available" },
+        connect: markNative(function connect() {
+          return {
+            onDisconnect: noopEvent(),
+            onMessage: noopEvent(),
+            postMessage: markNative(function postMessage() {}, "postMessage", 1),
+            disconnect: markNative(function disconnect() {}, "disconnect", 0),
+            name: "",
+            sender: undefined,
+          };
+        }, "connect", 1),
+        sendMessage: markNative(function sendMessage() {}, "sendMessage", 2),
+        getManifest: markNative(function getManifest() {
+          return null;
+        }, "getManifest", 0),
+        getURL: markNative(function getURL(path) {
+          return "";
+        }, "getURL", 1),
+        id: undefined,
+      };
+      define(chromeObject, "runtime", { value: runtime, writable: true, enumerable: true, configurable: true });
+    }
+  }
+  if (settings.chrome !== false || settings.chromeRuntime !== false) installChromeObject();
+
+  // ---------------------------------------------------------------- plugins / mimeTypes
+  if (settings.plugins !== false) {
+    const mimeDefs = [
+      { type: "application/pdf", suffixes: "pdf", description: "Portable Document Format" },
+      { type: "text/pdf", suffixes: "pdf", description: "Portable Document Format" },
+    ];
+    const names = (cfg.plugins && cfg.plugins.length ? cfg.plugins : ["PDF Viewer"]).slice(0, 8);
+
+    function writeCollection(target, items) {
+      for (let index = 0; index < items.length; index++) {
+        define(target, String(index), { value: items[index], enumerable: true, configurable: true });
+      }
+      define(target, "length", { value: items.length, enumerable: false, configurable: true });
+      define(target, "item", {
+        value: markNative(function item(index) {
+          return items[index >>> 0] || null;
+        }, "item", 1),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      define(target, "namedItem", {
+        value: markNative(function namedItem(name) {
+          const wanted = String(name).toLowerCase();
+          for (const entry of items) {
+            const key = entry.type || entry.name || "";
+            if (String(key).toLowerCase() === wanted) return entry;
+          }
+          return null;
+        }, "namedItem", 1),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+
+    function makeMimeType(definition, plugin) {
+      const mime = Object.create(MimeType.prototype);
+      define(mime, "type", { value: definition.type, enumerable: true, configurable: true });
+      define(mime, "suffixes", { value: definition.suffixes, enumerable: true, configurable: true });
+      define(mime, "description", { value: definition.description, enumerable: true, configurable: true });
+      accessor(mime, "enabledPlugin", function enabledPlugin() {
+        return plugin;
+      });
+      return mime;
+    }
+
+    const plugins = [];
+    const firstMimes = [];
+    for (const name of names) {
+      const plugin = Object.create(Plugin.prototype);
+      const mimes = mimeDefs.map(definition => makeMimeType(definition, plugin));
+      define(plugin, "name", { value: name, enumerable: true, configurable: true });
+      define(plugin, "filename", { value: "internal-pdf-viewer", enumerable: true, configurable: true });
+      define(plugin, "description", { value: "Portable Document Format", enumerable: true, configurable: true });
+      writeCollection(plugin, mimes);
+      plugins.push(plugin);
+      if (firstMimes.length === 0) firstMimes.push(...mimes);
+    }
+
+    const pluginArray = Object.create(PluginArray.prototype);
+    writeCollection(pluginArray, plugins);
+    define(pluginArray, "refresh", {
+      value: markNative(function refresh() {}, "refresh", 0),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+
+    const mimeTypeArray = Object.create(MimeTypeArray.prototype);
+    writeCollection(mimeTypeArray, firstMimes);
+
+    accessor(Navigator.prototype, "plugins", function plugins() {
+      return pluginArray;
+    });
+    accessor(Navigator.prototype, "mimeTypes", function mimeTypes() {
+      return mimeTypeArray;
+    });
+  }
+
+  // ---------------------------------------------------------------- notifications / permissions
+  if (settings.permissions !== false) {
+    const state = { notifications: cfg.notificationPermission || "default" };
+    const known = new Set(["notifications"]);
+
+    function makeStatus(value) {
+      const status = Object.create(PermissionStatus.prototype);
+      accessor(status, "state", function state() {
+        return value;
+      });
+      return status;
+    }
+
+    // Notification.permission uses "default" where permissions.query uses "prompt"; keep the two views
+    // in sync instead of exposing the raw query vocabulary.
+    const asQueryState = value => (value === "default" ? "prompt" : value);
+    const asNotificationPermission = value => (value === "prompt" ? "default" : value);
+
+    const originalQuery = typeof Permissions === "function" ? Permissions.prototype.query : null;
+    if (originalQuery) {
+      const queryWrapper = markNative(function query(descriptor) {
+        const name = descriptor && descriptor.name;
+        if (name && known.has(name)) return Promise.resolve(makeStatus(asQueryState(state[name])));
+        return originalQuery.call(this, descriptor);
+      }, "query", originalQuery.length);
+      define(Permissions.prototype, "query", {
+        value: queryWrapper,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+
+    // Learn the real state once, so a context that was actually granted a permission reports it.
+    try {
+      if (originalQuery) {
+        originalQuery
+          .call(navigator.permissions, { name: "notifications" })
+          .then(status => {
+            if (status && typeof status.state === "string") state.notifications = asNotificationPermission(status.state);
+          })
+          .catch(() => {});
+      }
+    } catch (error) {
+      /* permissions object unavailable */
+    }
+
+    if (typeof Notification === "function") {
+      accessor(Notification, "permission", function permission() {
+        return state.notifications;
+      });
+      wrapMethod(Notification, "requestPermission", original =>
+        function requestPermission(callback) {
+          let result;
+          try {
+            result = original.call(Notification, callback);
+          } catch (error) {
+            result = Promise.resolve(state.notifications);
+          }
+          return Promise.resolve(result).then(value => {
+            if (typeof value === "string") state.notifications = value;
+            return state.notifications;
+          });
+        }
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------- WebRTC
+  if (settings.webrtc !== false) {
+    const RTC = window.RTCPeerConnection;
+    const isPrivateV4 = address => {
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(address)) return false;
+      const parts = address.split(".").map(Number);
+      if (parts.some(part => part > 255)) return false;
+      const [a, b] = parts;
+      return (
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        a === 0
+      );
+    };
+    const isPrivateV6 = address => {
+      const value = String(address).toLowerCase();
+      return value === "::1" || value.startsWith("fe80") || value.startsWith("fc") || value.startsWith("fd") || value === "::";
+    };
+    const isPrivateAddress = address => isPrivateV4(address) || isPrivateV6(address);
+
+    // Returns the candidate string to keep, or null to drop it.
+    const scrubCandidate = candidate => {
+      if (typeof candidate !== "string" || !candidate) return null;
+      const parts = candidate.split(" ");
+      const typIndex = parts.indexOf("typ");
+      const type = typIndex > 0 ? parts[typIndex + 1] : "";
+      const address = parts[4] || "";
+      if ((type === "host" || type === "srflx" || type === "relay") && isPrivateAddress(address)) return null;
+      return candidate;
+    };
+    const scrubSdp = sdp => {
+      if (typeof sdp !== "string" || !sdp) return sdp;
+      return sdp
+        .split(/\r\n|\n/)
+        .filter(line => {
+          if (!line.startsWith("a=candidate:")) return true;
+          const parts = line.split(" ");
+          const address = parts[4] || parts[6] || "";
+          return !isPrivateAddress(address);
+        })
+        .map(line => {
+          if (!line.startsWith("c=IN IP4 ")) return line;
+          const address = line.slice("c=IN IP4 ".length).trim();
+          return isPrivateAddress(address) ? "c=IN IP4 0.0.0.0" : line;
+        })
+        .join("\r\n");
+    };
+
+    if (typeof RTC === "function") {
+      for (const method of ["createOffer", "createAnswer"]) {
+        wrapMethod(RTC.prototype, method, original =>
+          function patched(description, ...rest) {
+            const result = original.call(this, description, ...rest);
+            if (result && typeof result.then === "function") {
+              return result.then(value =>
+                value && typeof value.sdp === "string" ? { ...value, sdp: scrubSdp(value.sdp) } : value
+              );
+            }
+            return result;
+          }
+        );
+      }
+      wrapMethod(RTC.prototype, "setLocalDescription", original =>
+        function setLocalDescription(description, ...rest) {
+          if (description && typeof description.sdp === "string") {
+            description = { ...description, sdp: scrubSdp(description.sdp) };
+          }
+          return original.call(this, description, ...rest);
+        }
+      );
+
+      const wrapListener = listener => {
+        if (typeof listener !== "function") return listener;
+        if (listener.__lcIceWrap) return listener.__lcIceWrap;
+        const wrapped = markNative(function icecandidate(event) {
+          if (!event || !event.candidate) return listener.call(this, event);
+          if (scrubCandidate(event.candidate.candidate) === null) return undefined;
+          return listener.call(this, event);
+        }, "icecandidate", 1);
+        try {
+          Object.defineProperty(listener, "__lcIceWrap", { value: wrapped, configurable: true });
+        } catch (error) {
+          /* frozen listener */
+        }
+        return wrapped;
+      };
+      wrapMethod(RTC.prototype, "addEventListener", original =>
+        function addEventListener(type, listener, ...rest) {
+          if (type === "icecandidate") return original.call(this, type, wrapListener(listener), ...rest);
+          return original.call(this, type, listener, ...rest);
+        }
+      );
+      const descriptor = Object.getOwnPropertyDescriptor(RTC.prototype, "onicecandidate");
+      if (descriptor && descriptor.get && descriptor.set) {
+        define(RTC.prototype, "onicecandidate", {
+          get: markNative(descriptor.get, "get onicecandidate"),
+          set: markNative(function onicecandidate(listener) {
+            if (typeof listener !== "function") return descriptor.set.call(this, listener);
+            const wrapped = wrapListener(listener);
+            return descriptor.set.call(this, wrapped);
+          }, "set onicecandidate"),
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- navigator.userAgentData
+  if (settings.userAgentData !== false && cfg.uaMetadata && navigator.userAgentData) {
+    const meta = cfg.uaMetadata;
+    const proto = Object.getPrototypeOf(navigator.userAgentData);
+    const brandList = Array.isArray(meta.brands) ? meta.brands : [];
+    if (brandList.length && proto) {
+      accessor(proto, "brands", function brands() {
+        return brandList.map(entry => ({ brand: entry[0], version: entry[1] }));
+      });
+      accessor(proto, "mobile", function mobile() {
+        return Boolean(meta.mobile);
+      });
+      accessor(proto, "platform", function platform() {
+        return String(meta.platform || "");
+      });
+      wrapMethod(proto, "getHighEntropyValues", original =>
+        function getHighEntropyValues(hints) {
+          return Promise.resolve(original.call(this, hints)).then(values => {
+            const merged = { ...values };
+            merged.brands = brandList.map(entry => ({ brand: entry[0], version: entry[1] }));
+            merged.platform = String(meta.platform || values.platform || "");
+            if (meta.platformVersion) merged.platformVersion = meta.platformVersion;
+            if (meta.uaFullVersion) merged.uaFullVersion = meta.uaFullVersion;
+            merged.mobile = Boolean(meta.mobile);
+            merged.architecture = meta.architecture || values.architecture || "x86";
+            merged.bitness = meta.bitness || values.bitness || "64";
+            merged.model = "";
+            merged.wow64 = false;
+            return merged;
+          });
+        }
+      );
+    }
+  }
+}
+
+/** Wrap the page-side init function into a self-contained script for addInitScript(). */
+export function buildStealthScript(option, { permissions, userAgentData } = {}) {
+  if (!option) return null;
+  const config = {
+    settings: { ...option.settings },
+    plugins: option.plugins,
+    notificationPermission: notificationPermissionFrom(permissions),
+    uaMetadata: userAgentData || null,
+  };
+  return "(" + stealthInit.toString() + ")(" + JSON.stringify(config) + ");";
+}

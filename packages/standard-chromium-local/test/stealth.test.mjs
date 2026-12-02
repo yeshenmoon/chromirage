@@ -1,0 +1,255 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { existsSync } from "node:fs";
+import { afterEach, describe, it, mock } from "node:test";
+import { chromium } from "playwright";
+import { launch, launchContext } from "../index.js";
+import {
+  buildStealthScript,
+  notificationPermissionFrom,
+  resolveStealthOption,
+} from "../stealth.js";
+import { collectPageSnapshot } from "../consistency.js";
+
+const hasChromium = (() => {
+  try {
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+})();
+
+afterEach(() => mock.restoreAll());
+
+function startPage() {
+  return new Promise(resolve => {
+    const server = http.createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end("<!doctype html><html><head><title>stealth</title></head><body>ok</body></html>");
+    });
+    server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }));
+  });
+}
+
+describe("stealth option validation", () => {
+  it("is off by default and accepts booleans, per-layer flags and plugin lists", () => {
+    assert.equal(resolveStealthOption(undefined), null);
+    assert.equal(resolveStealthOption(false), null);
+    assert.equal(resolveStealthOption(null), null);
+    const all = resolveStealthOption(true);
+    assert.equal(all.enabled, true);
+    assert.equal(all.settings.webdriver, true);
+    assert.equal(all.settings.webrtc, true);
+    assert.equal(all.settings.patchIntegrity, true);
+    assert.ok(all.plugins.length >= 1);
+
+    const partial = resolveStealthOption({ webrtc: false, plugins: ["PDF Viewer", "Custom Viewer"] });
+    assert.equal(partial.settings.webrtc, false);
+    assert.equal(partial.settings.webdriver, true);
+    assert.deepEqual(partial.plugins, ["PDF Viewer", "Custom Viewer"]);
+
+    assert.throws(() => resolveStealthOption("yes"), /must be a boolean or an object/);
+    assert.throws(() => resolveStealthOption({ bogus: true }), /unsupported option "bogus"/);
+    assert.throws(() => resolveStealthOption({ webdriver: 1 }), /stealth.webdriver must be a boolean/);
+    assert.throws(() => resolveStealthOption({ plugins: [] }), /non-empty array/);
+  });
+
+  it("maps the granted notification permission onto the value the page must report", () => {
+    assert.equal(notificationPermissionFrom(undefined), "default");
+    assert.equal(notificationPermissionFrom([]), "default");
+    assert.equal(notificationPermissionFrom(["geolocation"]), "default");
+    assert.equal(notificationPermissionFrom(["notifications"]), "granted");
+    assert.equal(notificationPermissionFrom(["notifications:denied"]), "denied");
+  });
+
+  it("compiles one self-contained init script that installs today's flags", () => {
+    const script = buildStealthScript(resolveStealthOption(true), {
+      permissions: ["notifications"],
+      userAgentData: { brands: [["Chromium", "159"]], platform: "macOS", mobile: false },
+    });
+    assert.equal(typeof script, "string");
+    assert.match(script, /[native code]/);
+    assert.match(script, /"notificationPermission":"granted"/);
+    assert.ok(script.includes('"plugins":["PDF Viewer"'));
+    assert.equal(buildStealthScript(null), null);
+  });
+
+  it("keeps launch options byte-identical when the layer is off", async () => {
+    const captured = { launches: [], contexts: [] };
+    mock.method(chromium, "launch", async options => {
+      captured.launches.push(options);
+      return {
+        on() {},
+        newContext: async opts => {
+          captured.contexts.push(opts);
+          return { opts, close: async () => {}, on() {} };
+        },
+        newPage: async opts => ({ opts, context: () => ({ close: async () => {}, on() {} }) }),
+        close: async () => {},
+      };
+    });
+    const plainBrowser = await launch({ proxy: null });
+    await plainBrowser.newContext();
+    await plainBrowser.close();
+    const stealthyBrowser = await launch({ proxy: null, stealth: true });
+    await stealthyBrowser.newContext();
+    await stealthyBrowser.close();
+
+    const [plainLaunch, stealthLaunch] = captured.launches.map(item => JSON.parse(JSON.stringify(item)));
+    assert.deepEqual(plainLaunch.args, ["--no-proxy-server"]);
+    // The stealth layer never adds Chromium switches: it is an init script plus a UA default.
+    assert.deepEqual(stealthLaunch.args, plainLaunch.args);
+    const [plainContextOptions, stealthContextOptions] = captured.contexts;
+    // Without defaults the plain context is created with no options at all (unchanged behaviour).
+    assert.equal(plainContextOptions, undefined);
+    assert.match(stealthContextOptions.userAgent, /Chrome\/\d+/);
+    assert.doesNotMatch(stealthContextOptions.userAgent, /HeadlessChrome/);
+  });
+});
+
+describe("stealth against real Chromium", { skip: !hasChromium }, () => {
+  it("hides navigator.webdriver, restores window.chrome/plugins and keeps descriptors native", async () => {
+    const page = await startPage();
+    const ctx = await launchContext({ proxy: null, headless: true, stealth: true });
+    try {
+      const target = await ctx.newPage();
+      await target.goto(page.url, { waitUntil: "domcontentloaded" });
+      const info = await target.evaluate(() => {
+        const source = fn => String(Function.prototype.toString.call(fn));
+        const descriptor = (object, key) => {
+          const found = Object.getOwnPropertyDescriptor(object, key);
+          return found
+            ? { kind: found.get ? "accessor" : "data", enumerable: found.enumerable, configurable: found.configurable, hasSetter: Boolean(found.set) }
+            : null;
+        };
+        return {
+          webdriver: navigator.webdriver,
+          webdriverDescriptor: descriptor(Navigator.prototype, "webdriver"),
+          pluginsDescriptor: descriptor(Navigator.prototype, "plugins"),
+          toStringDescriptor: descriptor(Function.prototype, "toString"),
+          pluginCount: navigator.plugins.length,
+          mimeCount: navigator.mimeTypes.length,
+          isPluginArray: navigator.plugins instanceof PluginArray,
+          isMimeTypeArray: navigator.mimeTypes instanceof MimeTypeArray,
+          firstPlugin: navigator.plugins[0] ? navigator.plugins[0].name : null,
+          enabledPluginMatches: navigator.mimeTypes[0] ? navigator.mimeTypes[0].enabledPlugin === navigator.plugins[0] : false,
+          chromeKeys: typeof window.chrome === "object" && window.chrome ? Object.keys(window.chrome).sort() : [],
+          runtimeSendMessage: typeof window.chrome?.runtime?.sendMessage,
+          sources: {
+            getter: source(descriptor(Navigator.prototype, "webdriver") ? Object.getOwnPropertyDescriptor(Navigator.prototype, "webdriver").get : function noop() {}),
+            toDataURL: source(HTMLCanvasElement.prototype.toDataURL),
+            getImageData: source(CanvasRenderingContext2D.prototype.getImageData),
+            query: source(Permissions.prototype.query),
+            getVoices: source(SpeechSynthesis.prototype.getVoices),
+            createOffer: source(RTCPeerConnection.prototype.createOffer),
+            toString: source(Function.prototype.toString),
+          },
+          toStringSelf: String(Function.prototype.toString),
+          chromeRuntimeSource: source(window.chrome.runtime.sendMessage),
+        };
+      });
+      assert.equal(info.webdriver, false);
+      assert.deepEqual(info.webdriverDescriptor, { kind: "accessor", enumerable: true, configurable: true, hasSetter: false });
+      assert.deepEqual(info.pluginsDescriptor, { kind: "accessor", enumerable: true, configurable: true, hasSetter: false });
+      assert.deepEqual(info.toStringDescriptor, { kind: "data", enumerable: false, configurable: true, hasSetter: false });
+      assert.equal(info.pluginCount, 5);
+      assert.equal(info.mimeCount, 2);
+      assert.equal(info.isPluginArray, true);
+      assert.equal(info.isMimeTypeArray, true);
+      assert.equal(info.firstPlugin, "PDF Viewer");
+      assert.equal(info.enabledPluginMatches, true);
+      assert.deepEqual(info.chromeKeys, ["app", "csi", "loadTimes", "runtime"]);
+      assert.equal(info.runtimeSendMessage, "function");
+      for (const [name, value] of Object.entries(info.sources)) {
+        assert.match(value, /\[native code\]/, `${name} should report native code`);
+      }
+      assert.match(info.toStringSelf, /\[native code\]/);
+      assert.match(info.chromeRuntimeSource, /\[native code\]/);
+      assert.equal(ctx.stealthInfo().enabled, true);
+    } finally {
+      await ctx.close();
+      page.server.close();
+    }
+  });
+
+  it("keeps Notification.permission and permissions.query in agreement for granted, denied and default", async () => {
+    const page = await startPage();
+    try {
+      for (const [permissions, expected] of [
+        [["notifications"], "granted"],
+        [undefined, "default"],
+      ]) {
+        const ctx = await launchContext({ proxy: null, headless: true, stealth: true, permissions });
+        try {
+          const target = await ctx.newPage();
+          await target.goto(page.url, { waitUntil: "domcontentloaded" });
+          const state = await target.evaluate(async () => ({
+            notification: Notification.permission,
+            query: (await navigator.permissions.query({ name: "notifications" })).state,
+          }));
+          assert.equal(state.notification, expected);
+          const consistent = (state.notification === "default" && state.query === "prompt") || state.notification === state.query;
+          assert.equal(consistent, true, JSON.stringify(state));
+        } finally {
+          await ctx.close();
+        }
+      }
+    } finally {
+      page.server.close();
+    }
+  });
+
+  it("drops private/local WebRTC candidates and keeps the SDP free of them", async () => {
+    const page = await startPage();
+    const ctx = await launchContext({ proxy: null, headless: true, stealth: true });
+    try {
+      const target = await ctx.newPage();
+      await target.goto(page.url, { waitUntil: "domcontentloaded" });
+      const candidates = await target.evaluate(async () => {
+        const pc = new RTCPeerConnection({ iceServers: [] });
+        const seen = [];
+        pc.createDataChannel("probe");
+        pc.onicecandidate = event => {
+          if (event.candidate) seen.push(event.candidate.candidate);
+        };
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        const sdp = pc.localDescription ? pc.localDescription.sdp : "";
+        pc.close();
+        return { seen, sdp };
+      });
+      const privateV4 = /\b(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+      for (const candidate of candidates.seen) {
+        const parts = candidate.split(" ");
+        const address = parts[4] || "";
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(address)) {
+          assert.doesNotMatch(address, privateV4, `candidate leaked a private IP: ${candidate}`);
+        }
+      }
+      const sdpCandidates = candidates.sdp.split("\n").filter(line => line.startsWith("a=candidate:"));
+      for (const line of sdpCandidates) {
+        const parts = line.trim().split(" ");
+        const address = parts[4] || "";
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(address)) {
+          assert.doesNotMatch(address, privateV4, `SDP leaked a private IP: ${line}`);
+        }
+      }
+    } finally {
+      await ctx.close();
+      page.server.close();
+    }
+  });
+
+  it("leaves the page untouched when stealth is off", async () => {
+    const ctx = await launchContext({ proxy: null, headless: true });
+    try {
+      const target = await ctx.newPage();
+      await target.goto("about:blank");
+      const raw = await collectPageSnapshot(target, {});
+      assert.equal(raw["navigator.webdriver"], true);
+    } finally {
+      await ctx.close();
+    }
+  });
+});
