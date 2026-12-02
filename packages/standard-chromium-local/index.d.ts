@@ -776,6 +776,10 @@ export function launchPersistentContext(options: LaunchPersistentContextOptions)
 // ---------------------------------------------------------------- consistency self-check
 
 export const REGION_TIMEZONES: Readonly<Record<string, readonly string[]>>;
+/** Page-side reader source; the Python SDK vendors this exact string. */
+export const FINGERPRINT_SNAPSHOT_SOURCE: string;
+/** Self-contained assertion engine source; the Python SDK evaluates it in the page. */
+export const FINGERPRINT_COHERENCE_SOURCE: string;
 
 export interface ConsistencyCheck {
   id: string;

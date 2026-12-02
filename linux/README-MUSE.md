@@ -104,7 +104,7 @@ doctor 的输出是给验收对表用的：卡在哪一层直接写在每个站�
 
 ### 限制
 
-- 这些开关只在 JS SDK 与 Linux 诊断脚本里；Python SDK 暂无。
+- 两个 SDK 都提供这些开关并执行同一份页面补丁；行为引擎与自检也有 Python 版本（同步 + async）。
 - 假 MediaStream 没有真实帧（video.srcObject 会黑屏，只适用于结构检测），且仅在无采集设备或权限被拒时启用；Canvas 噪声只改已绘制像素。
 - 无头 shell 没有 navigator.userAgentData（有头下有）；字体只伪造可见性；Canvas 噪声为 ±1。
 - 不接第三方打码/求解服务；站点升级检测后仍可能被识别。

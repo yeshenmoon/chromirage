@@ -129,7 +129,7 @@ asserts the manifest hashes, so drift fails on both sides.
   no timezone/IP database beyond the existing `region` presets and `geoip` lookup.
 - The fake MediaStream has no frames (`video.srcObject` renders black) and is only used for structure and
   enumeration probes; Worker script URLs remain blob URLs (only `self.location` is restored).
-- Python SDK does not expose the new options yet (documented in `python/README.md`); the doctor scripts still
+- Python and JS expose the same options and run the same patches; the doctor scripts still
   check the same browser for Python users.
 
 ### Verification

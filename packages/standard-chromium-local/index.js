@@ -82,7 +82,13 @@ export {
   userAgentFor,
 } from "./fingerprint.js";
 export { buildStealthScript, notificationPermissionFrom, resolveStealthOption } from "./stealth.js";
-export { assertFingerprintCoherence, collectPageSnapshot, REGION_TIMEZONES } from "./consistency.js";
+export {
+  FINGERPRINT_COHERENCE_SOURCE,
+  FINGERPRINT_SNAPSHOT_SOURCE,
+  assertFingerprintCoherence,
+  collectPageSnapshot,
+  REGION_TIMEZONES,
+} from "./consistency.js";
 export {
   bezierPath,
   createRng,

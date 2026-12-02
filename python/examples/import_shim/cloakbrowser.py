@@ -27,6 +27,22 @@ from local_chromium import (
     resolve_region_settings,
     resolve_webrtc_policy,
     validate_profile_name,
+    assert_fingerprint_coherence,
+    bezier_path,
+    challenge_layer,
+    challenge_preset,
+    collect_page_snapshot,
+    current_exit_ip,
+    human_mouse_move,
+    human_scroll,
+    locate_turnstile,
+    remember_clearance,
+    resolve_fingerprint_option,
+    resolve_stealth_option,
+    reuse_clearance,
+    solve_turnstile,
+    visit_with_challenge,
+    wait_for_clearance,
 )
 
 __all__ = [

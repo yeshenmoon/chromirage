@@ -85,24 +85,24 @@ asyncio.run(main())
 - 不生成合成的人类鼠标 / 滚动输入；不点击、求解或绕过 Cloudflare Turnstile、验证码或 WAF 挑战，不使用第三方求解服务。
 - 因此它**与打过补丁的 Chromium 类反检测工具不对等，也不宣称对等**：被站点识别为自动化流量、遇到挑战页都是可能且正常的结果。包内只做被动观测与诚实报告。
 
-**版本说明**：1.2 起 JavaScript 与 Python 两个 SDK 都提供 stealth / 指纹层，且**执行同一份页面补丁**——Python 侧把 JS 的页面函数源码原样内置（`scripts/sync_page_scripts.py` 生成，JS 测试会断言两边逐字节一致），指纹算法也逐位对齐并有跨语言 fixture 互测。挑战页行为引擎在两侧都提供（同步与 async 各一套函数），语义与 JS 一致。下表逐项说明各表面如何处理，两个 SDK 结论相同。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
+**版本说明**：1.2 起 JavaScript 与 Python 两个 SDK 都提供 stealth / 指纹层，且**执行同一份页面补丁**——Python 侧把 JS 的页面函数源码原样内置（`scripts/sync_page_scripts.py` 生成，JS 测试会断言两边逐字节一致），指纹算法也逐位对齐并有跨语言 fixture 互测。挑战页行为引擎在两侧都提供（同步与 async 各一套函数），语义与 JS 一致。下表逐项说明各表面如何处理，两个 SDK 结论相同。标记含义：`aligned`＝按出口一致地设置；`stealth`＝`stealth=True` 时的页面补丁；`fingerprint`＝指纹层按 profile 种子生成；`opt-in, Chromium-native`＝开启后只使用 Chromium 自带开关；`reported-only`＝只报告不修改；`not handled`＝不处理。所有补丁默认关闭。
 
 | 表面 | 本包的处理方式 | 说明 |
 | --- | --- | --- |
-| `navigator.webdriver` | `reported-only` | 标准 Playwright 自动化下恒为 `true`。自检如实报告，既不隐藏也不当作失败项。 |
-| `window.chrome` / `chrome.runtime` | `reported-only` | 报告浏览器实际暴露的形状（Chromium 159 无头实测：`window.chrome` 只有 `app`/`csi`/`loadTimes`，`chrome.runtime` 不存在）。不伪造。 |
-| `navigator.plugins` / `mimeTypes` | `reported-only` | 只报告数量，不伪造。 |
-| `Notification.permission` 与 `permissions.query` | `reported-only` | 自检并排列出两者，给出信息性一致性提示；不修补。 |
-| WebRTC 本地/公网 IP | `opt-in, Chromium-native` | 仅在传入 ``webrtc_leak_prevention`` 时，由内部向 Chromium 追加其原生的 `--webrtc-ip-handling-policy=<策略>` 开关（不是 JS 垫片，不触碰页面 API，原始 `args` 仍被拒绝）。限制：它只约束 ICE/UDP 候选的暴露；不会让 WebRTC 消失，页面仍可探测到 `RTCPeerConnection` 的存在。Chromium 159 上 `--force-webrtc-ip-handling-policy` 实测无效，故未采用。 |
-| Canvas / Audio 指纹 | `not handled / intentionally not spoofed` | 不加噪声、不随机化、不读取也不改写。 |
-| WebGL 厂商 / 渲染器 | `reported-only` | 报告 `UNMASKED_VENDOR_WEBGL` / `UNMASKED_RENDERER_WEBGL`；无 GPU 的 Linux 上如实显示 SwiftShader 软件渲染，不伪装成真实显卡。 |
-| 字体 | `not handled` | 完全取决于宿主系统已安装字体；本包既不枚举也不修改。 |
-| `hardwareConcurrency` / `deviceMemory` | `reported-only` | 反映宿主机真实值，不伪造；`speechSynthesis` 语音数同理只读报告。 |
+| `navigator.webdriver` | `stealth` | 默认仍为 `true`（只读取）；`stealth=True` 后在 `Navigator.prototype` 上定义回 `false`，描述符与原生一致、`toString` 报 native。 |
+| `window.chrome` / `chrome.runtime` | `stealth` | 无头壳缺的部分补成完整形状（`app`/`csi`/`loadTimes`/`runtime`），方法全部报 native。 |
+| `navigator.plugins` / `mimeTypes` | `stealth` | 挂 5 个 PDF 插件 / 2 个 mimeType 在真实 `PluginArray` / `Plugin` / `MimeType` 原型上，`enabledPlugin` 互指，`pdfViewerEnabled` 同步为 true。 |
+| `Notification.permission` 与 `permissions.query` | `stealth` | 两视图同源（授权时都 granted；未授权分别 default / prompt），`requestPermission` 回写同一状态。 |
+| WebRTC 本地/公网 IP | `stealth` + `opt-in, Chromium-native` | 页面层过滤 private/local 候选与 SDP，代理下自动追加 Chromium 原生 `--webrtc-ip-handling-policy`（显式 `webrtc_leak_prevention` 优先）。仍保留 `RTCPeerConnection` 本身。 |
+| Canvas / Audio 指纹 | `fingerprint` | 按 profile 种子加确定性微噪声，只落已绘制中间调像素；同一内容两次读取一致、跨 profile 必然不同。 |
+| WebGL 厂商 / 渲染器 | `fingerprint` | 按平台选真实 GPU 字符串，并补齐软件渲染器会隐藏的 `WEBGL_debug_renderer_info`。 |
+| 字体 | `fingerprint` | 伪造型号对应的字体集：`measureText` 与 `document.fonts.check` 对声明字体给出独有结果（不安装真实字体文件）。 |
+| `hardwareConcurrency` / `deviceMemory` / 语音列表 | `fingerprint` | 按种子从合理目录取值并注入页面与 Worker，语音列表与语言一致。 |
 | `Intl` 时区 / 语言、`Accept-Language` | `aligned` | `region` / `geoip` 把 `locale`、`timezoneId`、`Accept-Language` 与出口保持一致；自检断言 `Intl` 时区与 context `timezoneId` 相同、`Intl` 与 `navigator.languages` 的主语言子标签与 context `locale` 相同、请求头 `Accept-Language` 的主语言与 `locale` 相同（实测线上取值即 context `locale` 本身，Chromium 的 locale 仿真优先于预设里带 `q` 值的列表）。 |
-| 屏幕尺寸 / `devicePixelRatio` / `colorDepth` | `reported-only` | 由宿主和标准 `viewport` / `deviceScaleFactor` 选项决定（无头默认 `screen` 为 800x600），自检只报告，不做“拟真化”。 |
-| User-Agent | `reported-only` | 报告浏览器真实 UA（无头模式含 `HeadlessChrome`）。可用标准 ``user_agent`` 选项自行设置；本包不改写、不拼接。 |
-| 鼠标 / 滚动 / 键盘行为 | `not handled` | 不生成任何合成“拟人”输入。 |
-| Cloudflare Turnstile / 验证码 / WAF 挑战 | `not handled` | 绝不点击、求解或绕过，不接第三方求解服务；`diagnosePage` 与 `doctor.sh --network` 只被动观察并归类状态。 |
+| 屏幕尺寸 / `devicePixelRatio` / `colorDepth` / 窗口外框 | `fingerprint` / `stealth` | 生成自洽的屏幕链与 viewport；无头时补 `outerWidth`/`outerHeight` 的浏览器外框与 `screen.availTop`。 |
+| User-Agent | `stealth` / `fingerprint` | 去掉 `HeadlessChrome` 标记并让 `navigator.userAgentData` 与之一致；显式 `user_agent` 仍优先。 |
+| 鼠标 / 滚动行为 | 行为引擎 | `human_mouse_move` / `human_scroll` / `human_hover_jitter`：贝塞尔轨迹、Fitts 时长、逐段滚轮与随机停顿。 |
+| Cloudflare Turnstile / 挑战页 | 行为引擎 | `visit_with_challenge` 预热后进页面，轮询 `cf_clearance`，看到复选框就点一次并等到放行或超时；不接第三方打码。 |
 
 上表的“实测”均来自 Chromium 159.0.8154.6（Playwright chromium-1255）；不同构建、无头/有头模式可能不同，请以 `doctor.sh --fingerprint` 在你自己的环境中的输出为准。
 
@@ -136,6 +136,6 @@ asyncio.run(main())
 
 ## 能力边界声明
 
-本包始终启动**标准、未修改的官方 Playwright Chromium**，不做二进制补丁：automation 痕迹伪装、指纹与挑战预设都发生在 `add_init_script` 页面层（`stealth=True` / `fingerprint=True` / `challenge_preset()`），关闭时启动参数与 1.1 完全一致。挑战页点击流程在 JS 入口提供。
+本包始终启动**标准、未修改的官方 Playwright Chromium**，不做二进制补丁：automation 痕迹伪装、指纹与挑战预设都发生在 `add_init_script` 页面层（`stealth=True` / `fingerprint=True` / `challenge_preset()`），关闭时启动参数与 1.1 完全一致。挑战页点击、clearance 复用与自检两个入口都有（同步与 async）。
 
 源码包包含可选示例 `examples/import_shim/cloakbrowser.py`。如果旧示例仅使用这里列出的六个入口和参数，将该示例文件放在旧脚本旁边，即可继续使用 `from cloakbrowser import …`。wheel 只安装 `local_chromium`；示例文件仅对手动放置它的目录生效。
