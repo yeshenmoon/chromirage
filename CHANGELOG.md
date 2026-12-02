@@ -95,6 +95,25 @@ Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a
    `Window.prototype.devicePixelRatio`) are read through descriptors, because reading a native accessor on the
    prototype itself throws `Illegal invocation`; `mediaDevices` is injected only in secure contexts.
 
+### Python SDK parity
+
+The Python entry points now accept `stealth=` and `fingerprint=` (same semantics and same `TypeError`
+messages as JS) and install the **same page patches**: the JS module exports its init function source and
+`scripts/sync_page_scripts.py` vendors it into `python/src/local_chromium/_page_scripts/`, so there is no
+hand-maintained second copy. A JS test asserts the vendored bytes equal the JS source and a Python test
+asserts the manifest hashes, so drift fails on both sides.
+
+- `_stealth.py` / `_fingerprint.py` mirror the JS validation, config building, derivation (same PRNG,
+  catalogues and call order) and profile persistence.
+- `python/tests/fixtures/fingerprints.json` is generated from the JS implementation by
+  `scripts/gen_fingerprint_fixtures.py` and asserted by **both** suites, so a divergent fingerprint fails
+  immediately.
+- Region/time-zone data is exported to `_page_scripts/regions.json` instead of being duplicated.
+- `challenge_preset()` is available in Python; the page-level behaviour engine (human mouse, Turnstile click,
+  clearance polling) stays JS-only for now.
+- Tests cover the real browser (webdriver, plugins, permissions, device gaps, media devices, workers,
+  artifacts), deterministic fingerprints and persistence across launches.
+
 ### Intentionally NOT implemented
 
 - No binary/Chromium patch, no proxy rotation logic beyond the existing failover, and no third-party CAPTCHA
@@ -128,6 +147,8 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | Notifications | granted → `granted`/`granted`; unset → `default`/`prompt`; never disagree |
 | Challenge flow | local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok`; no-click run times out as `interstitial_timeout` |
 | Bundle build + unpacked smoke | `scripts/package-linux.py` → 210 files, all five new modules present; unpacked copy runs `node fingerprint-check.mjs --stealth --region JP` → exit 0, 21/21, `navigator.webdriver: false` |
+| Python SDK | `PYTHONPATH=python/src python -m unittest discover -s python/tests` → **101 tests, 0 failures, 2 skipped** (venv with playwright 1.65.2) |
+| Python parity | 5 fingerprint cases byte-identical to the JS implementation; vendored page scripts byte-identical and asserted from both suites; a real-browser test covers webdriver, plugins, worker identity and media-device ids |
 | Hardening pass | 121 tests (120 pass, 1 skipped, 0 fail); self-check now **32/32**; sannysoft A/B with layers on: **3 runs, 0 fail, 0 warn** (off: 4 failed); worker probe reports `webdriver: false` with the page's cores/memory/language, 3 media devices with 64-hex ids, no leftover globals |
 
 ### Known limits

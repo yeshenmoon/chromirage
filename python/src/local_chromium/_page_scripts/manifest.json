@@ -1,0 +1,25 @@
+{
+  "source": "packages/standard-chromium-local",
+  "files": {
+    "stealth_init.js": {
+      "module": "stealth.js",
+      "export": "STEALTH_INIT_SOURCE",
+      "sha256": "d239cea48c0a56159139a79391fd04200797d2e65d92b2abf8a97ac26fe9cb64",
+      "bytes": 42384
+    },
+    "fingerprint_init.js": {
+      "module": "fingerprint.js",
+      "export": "FINGERPRINT_INIT_SOURCE",
+      "sha256": "3615787acdf0c76de90073076696a821e6b11e35bc9f03fd7e8f5dc2093a8560",
+      "bytes": 15085
+    }
+  },
+  "data": {
+    "regions.json": {
+      "module": "consistency.js",
+      "export": "REGION_TIMEZONES",
+      "sha256": "797a9f151c7fae63d7359cfd95a04e3005ed584dda74c7d86348b98e09a79223",
+      "bytes": 1574
+    }
+  }
+}

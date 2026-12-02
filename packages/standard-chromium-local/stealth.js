@@ -1138,6 +1138,9 @@ function stealthInit(config) {
   }
 }
 
+/** The page-side init function as source text. The Python SDK vendors this exact string. */
+export const STEALTH_INIT_SOURCE = stealthInit.toString();
+
 /** Wrap the page-side init function into a self-contained script for addInitScript(). */
 export function buildStealthScript(
   option,

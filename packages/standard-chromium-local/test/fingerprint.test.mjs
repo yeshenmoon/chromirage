@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { chromium } from "playwright";
 import { launchContext, launchPersistentContext } from "../index.js";
 import {
+  FINGERPRINT_INIT_SOURCE,
   FINGERPRINT_VERSION,
   deriveFingerprint,
   fingerprintFilePath,
@@ -39,6 +40,14 @@ async function inPage(options) {
 }
 
 describe("fingerprint option validation", () => {
+  it("keeps the Python vendored copy byte-identical to the JS source", () => {
+    const vendored = new URL(
+      "../../../python/src/local_chromium/_page_scripts/fingerprint_init.js",
+      import.meta.url
+    );
+    assert.equal(readFileSync(vendored, "utf8"), FINGERPRINT_INIT_SOURCE, "run scripts/sync_page_scripts.py");
+  });
+
   it("accepts booleans, seeds and explicit overrides, and rejects nonsense", () => {
     assert.equal(resolveFingerprintOption(undefined), null);
     assert.equal(resolveFingerprintOption(false), null);

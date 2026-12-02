@@ -4,11 +4,15 @@ import { existsSync } from "node:fs";
 import { afterEach, describe, it, mock } from "node:test";
 import { chromium } from "playwright";
 import { launch, launchContext } from "../index.js";
+import { readFileSync } from "node:fs";
 import {
+  STEALTH_INIT_SOURCE,
   buildStealthScript,
   notificationPermissionFrom,
   resolveStealthOption,
 } from "../stealth.js";
+
+const VENDORED_STEALTH = new URL("../../../python/src/local_chromium/_page_scripts/stealth_init.js", import.meta.url);
 import { collectPageSnapshot } from "../consistency.js";
 
 const hasChromium = (() => {
@@ -87,6 +91,14 @@ describe("stealth option validation", () => {
     assert.deepEqual(switchOf(1), [], "stealth.webrtc:false keeps the native policy off as well");
     assert.deepEqual(switchOf(2), [], "without stealth no Chromium switch is added");
     assert.deepEqual(switchOf(3), ["--webrtc-ip-handling-policy=default_public_interface_only"], "explicit option wins");
+  });
+
+  it("keeps the Python vendored copy byte-identical to the JS source", () => {
+    assert.equal(
+      readFileSync(VENDORED_STEALTH, "utf8"),
+      STEALTH_INIT_SOURCE,
+      "run scripts/sync_page_scripts.py after editing stealth.js"
+    );
   });
 
   it("compiles one self-contained init script that installs today's flags", () => {

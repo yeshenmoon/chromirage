@@ -1,0 +1,110 @@
+{
+  "JP": [
+    "Asia/Tokyo"
+  ],
+  "CN": [
+    "Asia/Shanghai",
+    "Asia/Urumqi"
+  ],
+  "TW": [
+    "Asia/Taipei"
+  ],
+  "HK": [
+    "Asia/Hong_Kong"
+  ],
+  "KR": [
+    "Asia/Seoul"
+  ],
+  "SG": [
+    "Asia/Singapore"
+  ],
+  "IN": [
+    "Asia/Kolkata",
+    "Asia/Calcutta"
+  ],
+  "DE": [
+    "Europe/Berlin",
+    "Europe/Vienna"
+  ],
+  "AT": [
+    "Europe/Vienna",
+    "Europe/Berlin"
+  ],
+  "CH": [
+    "Europe/Zurich"
+  ],
+  "FR": [
+    "Europe/Paris"
+  ],
+  "NL": [
+    "Europe/Amsterdam"
+  ],
+  "ES": [
+    "Europe/Madrid"
+  ],
+  "IT": [
+    "Europe/Rome"
+  ],
+  "SE": [
+    "Europe/Stockholm"
+  ],
+  "GB": [
+    "Europe/London"
+  ],
+  "IE": [
+    "Europe/Dublin"
+  ],
+  "US": [
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "America/Phoenix",
+    "America/Anchorage",
+    "Pacific/Honolulu"
+  ],
+  "CA": [
+    "America/Toronto",
+    "America/Vancouver",
+    "America/Edmonton",
+    "America/Winnipeg",
+    "America/Halifax"
+  ],
+  "MX": [
+    "America/Mexico_City",
+    "America/Tijuana",
+    "America/Monterrey"
+  ],
+  "BR": [
+    "America/Sao_Paulo",
+    "America/Bahia",
+    "America/Fortaleza"
+  ],
+  "AU": [
+    "Australia/Sydney",
+    "Australia/Melbourne",
+    "Australia/Brisbane",
+    "Australia/Perth",
+    "Australia/Adelaide"
+  ],
+  "NZ": [
+    "Pacific/Auckland"
+  ],
+  "ZA": [
+    "Africa/Johannesburg"
+  ],
+  "RU": [
+    "Europe/Moscow",
+    "Asia/Novosibirsk",
+    "Asia/Yekaterinburg"
+  ],
+  "TR": [
+    "Europe/Istanbul"
+  ],
+  "AE": [
+    "Asia/Dubai"
+  ],
+  "IL": [
+    "Asia/Jerusalem"
+  ]
+}

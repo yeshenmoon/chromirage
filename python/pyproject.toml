@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "local-chromium"
-version = "1.1.0"
+version = "1.2.0"
 description = "Launch locally installed Playwright Chromium browsers with managed cleanup"
 requires-python = ">=3.10"
 readme = "README.md"

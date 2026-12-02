@@ -85,9 +85,7 @@ asyncio.run(main())
 - 不生成合成的人类鼠标 / 滚动输入；不点击、求解或绕过 Cloudflare Turnstile、验证码或 WAF 挑战，不使用第三方求解服务。
 - 因此它**与打过补丁的 Chromium 类反检测工具不对等，也不宣称对等**：被站点识别为自动化流量、遇到挑战页都是可能且正常的结果。包内只做被动观测与诚实报告。
 
-**版本说明**：1.2 起 JavaScript SDK 已内置 stealth / 指纹 / 挑战行为层（`stealth`、`fingerprint`、`challengePreset`、`visitWithChallenge` 等），Python SDK **尚未提供**这些开关，下表标注针对 Python 入口。检查的是同一个浏览器时，可用随包 `bash doctor.sh --fingerprint --stealth` 看到完整的跨字段自检结果。
-
-下表逐项说明各指纹 / 自动化表面如何处理。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
+**版本说明**：1.2 起 JavaScript 与 Python 两个 SDK 都提供 stealth / 指纹层，且**执行同一份页面补丁**——Python 侧把 JS 的页面函数源码原样内置（`scripts/sync_page_scripts.py` 生成，JS 测试会断言两边逐字节一致），指纹算法也逐位对齐并有跨语言 fixture 互测。挑战页行为引擎（`visit_with_challenge` 等）目前只在 JS 侧；Python 有 `challenge_preset()`。下表逐项说明各表面如何处理，两个 SDK 结论相同。标记含义：`aligned`＝本包按出口一致地设置；`reported-only`＝自检会报告，但不做任何修改；`opt-in, Chromium-native`＝默认关闭，开启后只使用 Chromium 自带开关；`not handled / intentionally not spoofed`＝不处理（含 JS 层无法触及或有意不伪造）。
 
 | 表面 | 本包的处理方式 | 说明 |
 | --- | --- | --- |
@@ -113,11 +111,21 @@ asyncio.run(main())
 - **WebRTC 泄漏防护**：`launch*` 系列接受 `webrtc_leak_prevention=False | True | "disable_non_proxied_udp" | "default_public_interface_only"`（`True` 即 `disable_non_proxied_udp`，其他值抛出 `TypeError`）。内部映射为 Chromium 原生 `--webrtc-ip-handling-policy=<值>`，与 CA 信任参数同一方式注入，原始 `args` 仍被拒绝。它是 Chromium 自带策略，不是 JS 垫片。
 - **有头 + Xvfb 预设**：`headful_preset()` 返回 `{"headless": False, "xvfb": "auto"}`，用 `launch(**headful_preset())` 即可；不会自动开启。
 - **`cf_clearance` 与出口 IP / UA 绑定（建议性）**：Cloudflare 的 `cf_clearance` 与签发时的客户端 IP 和 User-Agent 绑定，**不得跨出口复用**。`ProfileManager` 提供 `record_clearance_binding(name, exit_ip=…, user_agent=…)`（显式记录到元数据 `clearance_binding = {exit_ip, user_agent, captured_at}`，从不自动记录）、`get_clearance_binding(name)`、`check_clearance_binding(name, exit_ip=…, user_agent=…)`（返回 `{"bound", "matches", "reason", "stored"}`，只读，只比较传入的字段）与显式的 `purge_clearance(name)`。`purge_clearance` 的机制：用标准库 `sqlite3` 离线打开 `user-data/Default/Network/Cookies`（以及旧布局的 `user-data/Default/Cookies`）这个 Chromium Cookies SQLite 文件，仅执行 `DELETE FROM cookies WHERE name IN ('cf_clearance','__cf_bm')`，并清除已记录的绑定。约束：档案被锁定（浏览器运行中）时抛出 `ProfileLockedError`；档案或 Cookies 文件不存在时为无操作；只处理 `Default` 档案。`ProfileManager.launch(name, on_exit_change="warn" | "purge" | "ignore", exit_ip=…)`：默认 `"ignore"`（与此前完全一致）；`"warn"` 在出口 IP / UA 与记录不符时发出 `ClearanceBindingWarning`，`"purge"` 则在启动前清除；两者都要求给出 `exit_ip` 和 / 或 `user_agent`，结果附在 `context.clearance_check`。
-- **只读指纹自检**：随 Linux 包提供 `bash doctor.sh --fingerprint`（Node 脚本，同样适用于 Python 使用者检查同一个标准 Chromium），详见 Linux 包的 `README-MUSE.md`。
+- **stealth 与指纹（与 JS 同一份补丁）**：`launch*(stealth=True, fingerprint=True)` 隐藏 `navigator.webdriver`、补 `window.chrome`/插件/权限面/无头缺口/媒体设备/Worker 身份/残留清理，并按 profile 种子生成稳定指纹（Canvas/Audio 噪声、WebGL、CPU/内存、字体、屏幕链、语音、语言）。持久化上下文把指纹写在 `userDataDir/.local-chromium/fingerprint.json`，同 profile 跨启动一致、不同 profile 不同。
+  ```python
+  from local_chromium import launch_persistent_context
+
+  ctx = launch_persistent_context(
+      "/path/to/profile", stealth=True, fingerprint=True, locale="ja-JP", region="JP"
+  )
+  print(ctx.fingerprint_info()["seed"])   # 该 profile 的固定身份
+  ```
+- **挑战预设**：`challenge_preset()` 返回 `{"headless": False, "xvfb": "auto", "stealth": True, "fingerprint": True, "webrtc_leak_prevention": True}`，用 `launch_persistent_context(dir, **challenge_preset())` 即可。代理下 stealth 会自动追加 Chromium 的原生 WebRTC 策略（显式 `webrtc_leak_prevention` 优先）。
+- **指纹自检**：随 Linux 包提供 `bash doctor.sh --fingerprint --stealth`（Node 脚本，同样适用于 Python 使用者检查同一个标准 Chromium），产出 32 条跨字段断言，详见 Linux 包的 `README-MUSE.md`。
 
 
 ## 能力边界声明
 
-本包始终启动**标准、未修改的官方 Playwright Chromium**，不做二进制补丁。Python 入口目前只提供环境对齐、虚拟显示、代理容错、观测诊断与资源治理；automation 痕迹伪装、指纹伪造与挑战点击在 JS 入口提供（`stealth: true` / `fingerprint: true` / `challengePreset()`）。
+本包始终启动**标准、未修改的官方 Playwright Chromium**，不做二进制补丁：automation 痕迹伪装、指纹与挑战预设都发生在 `add_init_script` 页面层（`stealth=True` / `fingerprint=True` / `challenge_preset()`），关闭时启动参数与 1.1 完全一致。挑战页点击流程在 JS 入口提供。
 
 源码包包含可选示例 `examples/import_shim/cloakbrowser.py`。如果旧示例仅使用这里列出的六个入口和参数，将该示例文件放在旧脚本旁边，即可继续使用 `from cloakbrowser import …`。wheel 只安装 `local_chromium`；示例文件仅对手动放置它的目录生效。

@@ -807,6 +807,9 @@ function fingerprintInit(config) {
   }
 }
 
+/** The page-side init function as source text. The Python SDK vendors this exact string. */
+export const FINGERPRINT_INIT_SOURCE = fingerprintInit.toString();
+
 /** Serialise the fingerprint init function for addInitScript(). */
 export function buildFingerprintScript(fingerprint) {
   if (!fingerprint) return null;

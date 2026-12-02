@@ -88,4 +88,8 @@ class HeadfulPresetTests(unittest.TestCase):
                 with client.launch(proxy=None, **client.headful_preset()):
                     kwargs = driver.chromium.launch.call_args.kwargs
                     self.assertIs(kwargs["headless"], False)
-                    self.assertEqual(kwargs["env"]["DISPLAY"], ":123")
+                    if sys.platform == "linux":
+                        # Xvfb only starts on Linux; elsewhere the headful preset runs without a display.
+                        self.assertEqual(kwargs["env"]["DISPLAY"], ":123")
+                    else:
+                        self.assertNotIn("env", kwargs)
