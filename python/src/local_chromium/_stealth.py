@@ -45,6 +45,11 @@ def _init_source() -> str:
     )
 
 
+def stealth_init_source() -> str:
+    """The vendored page-side init function source."""
+    return _init_source()
+
+
 def resolve_stealth_option(value: Any) -> dict[str, Any] | None:
     """Validate the stealth option; returns None when the layer is off."""
     if value is None or value is False:

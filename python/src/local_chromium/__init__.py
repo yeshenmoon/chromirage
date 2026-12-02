@@ -51,8 +51,15 @@ from ._pool import (
 from ._profiles import ClearanceBindingWarning, ProfileLockedError, ProfileManager, validate_profile_name
 from ._proxy_router import ProxyRouter
 from ._tls_trust import chromium_trust_args, describe_ca_trust, load_ca_certificates
-from ._stealth import build_stealth_script, notification_permission_from, resolve_stealth_option
+from ._stealth import (
+    STEALTH_FLAGS,
+    build_stealth_script,
+    notification_permission_from,
+    resolve_stealth_option,
+    stealth_init_source,
+)
 from ._fingerprint import (
+    FINGERPRINT_VERSION,
     build_fingerprint_script,
     derive_fingerprint,
     fingerprint_file_path,
@@ -61,17 +68,21 @@ from ._fingerprint import (
     resolve_fingerprint_option,
     save_fingerprint,
     seed_for_profile,
+    fingerprint_init_source,
     summarize_fingerprint,
     user_agent_for,
 )
 from ._consistency import (
+    REGION_TIMEZONES,
     assert_fingerprint_coherence,
     assert_fingerprint_coherence_async,
     coherence_script,
     collect_page_snapshot,
+    coherence_source,
     collect_page_snapshot_async,
     failed_checks,
     snapshot_script,
+    snapshot_source,
 )
 from ._behavior import (
     bezier_path,
@@ -129,6 +140,8 @@ __all__ = [
     # consistency self-check
     "collect_page_snapshot", "collect_page_snapshot_async", "assert_fingerprint_coherence",
     "assert_fingerprint_coherence_async", "failed_checks", "snapshot_script", "coherence_script",
+    "REGION_TIMEZONES", "FINGERPRINT_VERSION", "STEALTH_FLAGS", "stealth_init_source",
+    "fingerprint_init_source", "snapshot_source", "coherence_source",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]

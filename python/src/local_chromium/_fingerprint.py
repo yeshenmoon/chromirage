@@ -464,6 +464,11 @@ def _init_source() -> str:
     )
 
 
+def fingerprint_init_source() -> str:
+    """The vendored page-side init function source."""
+    return _init_source()
+
+
 def build_fingerprint_script(fingerprint: dict[str, Any] | None) -> str | None:
     """Serialise the page-side init call for add_init_script."""
     if not fingerprint:

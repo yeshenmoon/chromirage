@@ -30,6 +30,21 @@ def _coherence_source() -> str:
     )
 
 
+def snapshot_source() -> str:
+    """The vendored page-side reader source."""
+    return _snapshot_source()
+
+
+def coherence_source() -> str:
+    """The vendored assertion engine source."""
+    return _coherence_source()
+
+
+REGION_TIMEZONES: dict[str, list[str]] = json.loads(
+    resources.files(__package__).joinpath("_page_scripts", "regions.json").read_text(encoding="utf-8")
+)
+
+
 def snapshot_script(*, timezone: str | None = None, probe_fonts: list[str] | None = None, capture: bool = False) -> str:
     """JavaScript expression that returns the raw snapshot."""
     options = {
