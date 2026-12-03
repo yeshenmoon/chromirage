@@ -1162,6 +1162,7 @@ function stealthInit(config) {
       platform: cfg.platform || null,
       languages: Array.isArray(cfg.languages) ? cfg.languages : null,
       userAgent: cfg.userAgent || null,
+      webgl: cfg.webgl && cfg.webgl.vendor && cfg.webgl.renderer ? cfg.webgl : null,
     };
 
     function workerInit(workerCfg) {
@@ -1284,6 +1285,52 @@ function stealthInit(config) {
             return languageList[0];
           });
         }
+      }
+      if (workerCfg.webgl && workerCfg.webgl.vendor && workerCfg.webgl.renderer) {
+        const UNMASKED_VENDOR = 0x9245;
+        const UNMASKED_RENDERER = 0x9246;
+        const DEBUG_EXT = "WEBGL_debug_renderer_info";
+        const debugProto = {};
+        define(debugProto, "UNMASKED_VENDOR_WEBGL", { value: UNMASKED_VENDOR, enumerable: true });
+        define(debugProto, "UNMASKED_RENDERER_WEBGL", { value: UNMASKED_RENDERER, enumerable: true });
+        function wrapWorkerMethod(target, prop, factory) {
+          const original = target && target[prop];
+          if (typeof original !== "function") return;
+          const wrapper = factory(original);
+          if (typeof wrapper !== "function") return;
+          define(target, prop, {
+            value: mark(wrapper, prop, original.length),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+        function patchWorkerWebGL(ctor) {
+          if (typeof ctor !== "function" || !ctor.prototype) return;
+          wrapWorkerMethod(ctor.prototype, "getParameter", original =>
+            function getParameter(pname) {
+              if (pname === UNMASKED_VENDOR) return workerCfg.webgl.vendor;
+              if (pname === UNMASKED_RENDERER) return workerCfg.webgl.renderer;
+              return original.call(this, pname);
+            }
+          );
+          wrapWorkerMethod(ctor.prototype, "getExtension", original =>
+            function getExtension(name) {
+              const ext = original.call(this, name);
+              if (ext || name !== DEBUG_EXT) return ext;
+              return Object.create(debugProto);
+            }
+          );
+          wrapWorkerMethod(ctor.prototype, "getSupportedExtensions", original =>
+            function getSupportedExtensions() {
+              const list = original.call(this);
+              if (!Array.isArray(list)) return list;
+              return list.includes(DEBUG_EXT) ? list : list.concat(DEBUG_EXT);
+            }
+          );
+        }
+        patchWorkerWebGL(typeof WebGLRenderingContext === "function" ? WebGLRenderingContext : null);
+        patchWorkerWebGL(typeof WebGL2RenderingContext === "function" ? WebGL2RenderingContext : null);
       }
       // A worker started from a blob would expose blob: in self.location; report the real script URL.
       // Every WorkerLocation IDL attribute must be overridden: the inherited native getters read

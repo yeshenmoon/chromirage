@@ -107,10 +107,16 @@ def build_stealth_script(
     platform: str | None = None,
     languages: list[str] | None = None,
     user_agent: str | None = None,
+    webgl: dict[str, Any] | None = None,
 ) -> str | None:
     """Serialise the page-side init call for add_init_script."""
     if not option:
         return None
+    webgl_cfg = (
+        {"vendor": webgl["vendor"], "renderer": webgl["renderer"]}
+        if isinstance(webgl, dict) and webgl.get("vendor") and webgl.get("renderer")
+        else None
+    )
     config = {
         "settings": dict(option["settings"]),
         "plugins": list(option["plugins"]),
@@ -124,5 +130,6 @@ def build_stealth_script(
         "platform": platform,
         "languages": list(languages) if languages else None,
         "userAgent": user_agent,
+        "webgl": webgl_cfg,
     }
     return "(" + _init_source() + ")(" + json.dumps(config, separators=(",", ":")) + ");"

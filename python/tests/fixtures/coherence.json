@@ -244,6 +244,15 @@
           "severity": "assert"
         },
         {
+          "id": "webgl.hardware",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "consumer hardware GPU renderer (not a software rasterizer)",
+          "consistent": true,
+          "reason": "WebGL renderer reports a hardware GPU",
+          "severity": "assert"
+        },
+        {
           "id": "screen.chain",
           "field": "screen.*",
           "actual": {
@@ -591,9 +600,9 @@
         }
       ],
       "summary": {
-        "total": 33,
-        "assertions": 33,
-        "passed": 33,
+        "total": 34,
+        "assertions": 34,
+        "passed": 34,
         "failed": 0,
         "failedFields": [],
         "allConsistent": true,
@@ -839,6 +848,15 @@
           "expected": "vendor name repeated by the renderer string",
           "consistent": true,
           "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.hardware",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "consumer hardware GPU renderer (not a software rasterizer)",
+          "consistent": true,
+          "reason": "WebGL renderer reports a hardware GPU",
           "severity": "assert"
         },
         {
@@ -1189,9 +1207,9 @@
         }
       ],
       "summary": {
-        "total": 33,
-        "assertions": 33,
-        "passed": 30,
+        "total": 34,
+        "assertions": 34,
+        "passed": 31,
         "failed": 3,
         "failedFields": [
           "ua.platform",
@@ -1445,6 +1463,15 @@
           "expected": "vendor name repeated by the renderer string",
           "consistent": true,
           "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.hardware",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "expected": "consumer hardware GPU renderer (not a software rasterizer)",
+          "consistent": true,
+          "reason": "WebGL renderer reports a hardware GPU",
           "severity": "assert"
         },
         {
@@ -1795,9 +1822,9 @@
         }
       ],
       "summary": {
-        "total": 33,
-        "assertions": 33,
-        "passed": 32,
+        "total": 34,
+        "assertions": 34,
+        "passed": 33,
         "failed": 1,
         "failedFields": [
           "webgl.platform"
@@ -2049,6 +2076,15 @@
           "expected": "vendor name repeated by the renderer string",
           "consistent": true,
           "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.hardware",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "consumer hardware GPU renderer (not a software rasterizer)",
+          "consistent": true,
+          "reason": "WebGL renderer reports a hardware GPU",
           "severity": "assert"
         },
         {
@@ -2399,9 +2435,9 @@
         }
       ],
       "summary": {
-        "total": 33,
-        "assertions": 33,
-        "passed": 31,
+        "total": 34,
+        "assertions": 34,
+        "passed": 32,
         "failed": 2,
         "failedFields": [
           "screen.chain",
@@ -2648,6 +2684,15 @@
           "expected": "vendor name repeated by the renderer string",
           "consistent": true,
           "reason": "the vendor and renderer strings name the same GPU vendor",
+          "severity": "assert"
+        },
+        {
+          "id": "webgl.hardware",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "consumer hardware GPU renderer (not a software rasterizer)",
+          "consistent": true,
+          "reason": "WebGL renderer reports a hardware GPU",
           "severity": "assert"
         },
         {
@@ -2992,9 +3037,9 @@
         }
       ],
       "summary": {
-        "total": 33,
-        "assertions": 33,
-        "passed": 28,
+        "total": 34,
+        "assertions": 34,
+        "passed": 29,
         "failed": 5,
         "failedFields": [
           "headless.windowFrame",
@@ -3248,6 +3293,15 @@
           "consistent": true,
           "reason": "the vendor and renderer strings name the same GPU vendor",
           "severity": "assert"
+        },
+        {
+          "id": "webgl.hardware",
+          "field": "webgl.UNMASKED_RENDERER_WEBGL",
+          "actual": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+          "expected": "consumer hardware GPU renderer (not a software rasterizer)",
+          "consistent": true,
+          "reason": "WebGL renderer reports a hardware GPU",
+          "severity": "info"
         },
         {
           "id": "screen.chain",
@@ -3575,13 +3629,13 @@
         }
       ],
       "summary": {
-        "total": 31,
+        "total": 32,
         "assertions": 10,
         "passed": 10,
         "failed": 0,
         "failedFields": [],
         "allConsistent": true,
-        "informational": 21
+        "informational": 22
       }
     }
   }

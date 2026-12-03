@@ -485,7 +485,7 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
       assert.equal(new Set(out.deviceIds).size, 3, "device ids must be distinct");
       assert.deepEqual(out.leftovers, []);
       assert.equal(out.supported, true);
-      assert.match(String(out.extension), /\(Apple\)/);
+      assert.equal(out.extension, info.webgl.vendor);
       assert.equal(out.worker.webdriver, false);
       assert.equal(out.worker.cores, info.hardwareConcurrency);
       assert.equal(out.worker.memory, info.deviceMemory);
@@ -509,7 +509,8 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
       assert.equal(out.capture.active, true);
       // userAgentData is synthesised in a secure context when the build lacks it.
       assert.ok(out.uaData, "userAgentData should be present");
-      assert.equal(out.uaData.platform, "macOS");
+      const expectedPlatform = process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "Linux";
+      assert.equal(out.uaData.platform, expectedPlatform);
       assert.ok(out.uaData.brands.includes("Chromium"));
       assert.equal(typeof out.uaData.highEntropy, "string");
     } finally {
@@ -526,10 +527,10 @@ describe("stealth against real Chromium", { skip: !hasChromium }, () => {
       await target.goto(page.url, { waitUntil: "domcontentloaded" });
       const raw = await collectPageSnapshot(target, {});
       assert.equal(raw["navigator.webdriver"], true);
-      // Without the layers the shell lists placeholder devices without ids, the worker still reports
-      // webdriver, and the software renderer hides the debug extension.
-      assert.equal(raw["mediaDevices.devices"].count, 3);
-      assert.deepEqual(raw["mediaDevices.devices"].idLengths, [0, 0, 0]);
+      // Without the layers the shell lists placeholder devices (or 0 on headless Linux) with empty ids,
+      // the worker still reports webdriver, and the software renderer hides the debug extension.
+      assert.ok(Array.isArray(raw["mediaDevices.devices"].idLengths));
+      assert.ok(raw["mediaDevices.devices"].idLengths.every(length => length === 0));
       // In the shell worker navigator.webdriver is not even defined; any value other than false proves
       // the layer is inactive there.
       assert.notEqual(raw.worker && raw.worker.webdriver, false);

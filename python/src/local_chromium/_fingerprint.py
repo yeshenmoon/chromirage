@@ -91,7 +91,9 @@ HARDWARE = {
         ],
         "gpus": [
             ["Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)"],
-            ["Google Inc. (Mesa)", "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)"],
+            ["Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)"],
+            ["Google Inc. (AMD)", "ANGLE (AMD, Mesa AMD Radeon RX 6600 (radeonsi, navi23), OpenGL 4.6)"],
+            ["Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2, OpenGL 4.5.0 NVIDIA 535.129.03)"],
         ],
         "fonts": [
             "DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono", "Liberation Sans", "Liberation Serif",
@@ -348,7 +350,7 @@ def derive_fingerprint(
             "platform": UA_CH_PLATFORM[host],
             "platformVersion": "14.5.0" if host == "darwin" else "10.0.0" if host == "win32" else "6.5.0",
             "mobile": False,
-            "architecture": "x86",
+            "architecture": "arm" if host == "darwin" else "x86",
             "bitness": "64",
             "uaFullVersion": major_version + ".0.0.0",
         },
@@ -388,6 +390,12 @@ def save_fingerprint(user_data_dir: str | os.PathLike[str] | None, fingerprint: 
     return str(file)
 
 
+_SOFTWARE_RENDERER_RE = re.compile(
+    r"llvmpipe|swiftshader|software\s+(?:renderer|rasterizer)|microsoft\s+basic\s+render",
+    re.IGNORECASE,
+)
+
+
 def resolve_fingerprint(
     *,
     user_data_dir: str | os.PathLike[str] | None,
@@ -418,6 +426,13 @@ def resolve_fingerprint(
             persisted["timezoneId"] = timezone_id.strip()
         if user_agent:
             persisted["userAgent"] = user_agent
+        webgl = persisted.get("webgl")
+        if isinstance(webgl, dict) and _SOFTWARE_RENDERER_RE.search(str(webgl.get("renderer") or "")):
+            host = _normalize_platform(persisted.get("host")) or _normalize_platform(platform) or _host_platform()
+            gpu = _pick(_Rng(_seed_int(seed, "gpu-heal")), HARDWARE[host]["gpus"])
+            persisted["webgl"] = {"vendor": gpu[0], "renderer": gpu[1]}
+            if user_data_dir:
+                save_fingerprint(user_data_dir, persisted)
         return {
             "fingerprint": persisted,
             "seed": seed,
@@ -484,6 +499,7 @@ def build_fingerprint_script(fingerprint: dict[str, Any] | None) -> str | None:
         "deviceMemory": fingerprint.get("deviceMemory"),
         "platform": fingerprint.get("platform"),
         "languages": fingerprint.get("languages"),
+        "uaData": fingerprint.get("uaData"),
         "screen": fingerprint.get("screen"),
         "webgl": fingerprint.get("webgl"),
         "canvasSeed": fingerprint.get("canvasSeed"),

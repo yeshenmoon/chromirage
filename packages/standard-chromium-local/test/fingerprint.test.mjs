@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import http from "node:http";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http, { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, mock } from "node:test";
@@ -337,6 +337,193 @@ describe("fingerprint against real Chromium", { skip: !hasChromium }, () => {
     } finally {
       mock.restoreAll();
       clearGeoipCache();
+    }
+  });
+});
+
+describe("WebGL consumer GPU derivation, persistence healing and Chromium surfaces", () => {
+  it("never derives software renderers across linux, win32 and darwin and keeps uaData/platform coherent", () => {
+    const softwareRe = /llvmpipe|swiftshader|software\s+(?:renderer|rasterizer)|microsoft\s+basic\s+render/i;
+    for (const host of ["linux", "win32", "darwin"]) {
+      for (let i = 0; i < 100; i += 1) {
+        const fp = deriveFingerprint({ seed: `gpu-${host}-${i}`, platform: host, locale: "en-US" });
+        assert.doesNotMatch(fp.webgl.renderer, softwareRe, `software renderer on ${host}: ${fp.webgl.renderer}`);
+        assert.doesNotMatch(fp.webgl.vendor, /mesa|google\s*\(google\)/i, `software vendor on ${host}: ${fp.webgl.vendor}`);
+        if (host === "darwin") {
+          assert.equal(fp.platform, "MacIntel");
+          assert.equal(fp.uaData.platform, "macOS");
+          assert.equal(fp.uaData.architecture, "arm");
+          assert.match(fp.webgl.renderer, /Apple|Metal/);
+        } else if (host === "win32") {
+          assert.equal(fp.platform, "Win32");
+          assert.equal(fp.uaData.platform, "Windows");
+          assert.equal(fp.uaData.architecture, "x86");
+          assert.match(fp.webgl.renderer, /Direct3D11/);
+        } else {
+          assert.equal(fp.platform, "Linux x86_64");
+          assert.equal(fp.uaData.platform, "Linux");
+          assert.equal(fp.uaData.architecture, "x86");
+          assert.match(fp.webgl.renderer, /OpenGL/);
+        }
+      }
+    }
+  });
+
+  it("heals persisted profiles containing a legacy llvmpipe renderer on reload", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-fp-gpu-heal-"));
+    try {
+      const first = resolveFingerprint({
+        userDataDir: dir,
+        option: resolveFingerprintOption("heal-seed"),
+        platform: "linux",
+        locale: "en-US",
+      });
+      const legacy = {
+        ...first.fingerprint,
+        webgl: {
+          vendor: "Google Inc. (Mesa)",
+          renderer: "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)",
+        },
+      };
+      writeFileSync(first.path, JSON.stringify(legacy, null, 2) + "\n", "utf8");
+
+      const healed = resolveFingerprint({
+        userDataDir: dir,
+        option: resolveFingerprintOption("heal-seed"),
+        platform: "linux",
+        locale: "en-US",
+      });
+      assert.equal(healed.reused, true);
+      assert.doesNotMatch(healed.fingerprint.webgl.renderer, /llvmpipe|swiftshader/i);
+      assert.match(healed.fingerprint.webgl.renderer, /OpenGL/);
+
+      const saved = JSON.parse(readFileSync(first.path, "utf8"));
+      assert.deepEqual(saved.webgl, healed.fingerprint.webgl);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("exposes profile WebGL vendor/renderer across WebGL1, WebGL2, iframe, OffscreenCanvas and Worker", async () => {
+    const server = createServer((req, res) => {
+      if (req.url === "/worker.js") {
+        res.writeHead(200, { "content-type": "application/javascript" });
+        res.end(`
+          self.onmessage = () => {
+            const read = (kind) => {
+              try {
+                const c = new OffscreenCanvas(1, 1);
+                const gl = c.getContext(kind);
+                if (!gl) return null;
+                const ext = gl.getExtension("WEBGL_debug_renderer_info");
+                return ext ? {
+                  vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL),
+                  renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
+                } : null;
+              } catch (e) { return { error: String(e) }; }
+            };
+            self.postMessage({ gl1: read("webgl"), gl2: read("webgl2") });
+          };
+        `);
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<!doctype html><html><body>ok</body></html>");
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const ctx = await launchContext({
+      proxy: null,
+      headless: true,
+      stealth: true,
+      fingerprint: { seed: "webgl-surfaces-seed" },
+    });
+    try {
+      const info = ctx.fingerprintInfo();
+      const page = await ctx.newPage();
+      await page.goto(url, { waitUntil: "load" });
+      const observed = await page.evaluate(async () => {
+        const readCanvas = (canvas, kind) => {
+          const gl = canvas.getContext(kind);
+          if (!gl) return null;
+          const ext = gl.getExtension("WEBGL_debug_renderer_info");
+          return ext
+            ? { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) }
+            : null;
+        };
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const worker = await new Promise(resolve => {
+          const w = new Worker("/worker.js");
+          w.onmessage = e => { w.terminate(); resolve(e.data); };
+          w.onerror = e => { w.terminate(); resolve({ error: e.message }); };
+          w.postMessage(0);
+        });
+        return {
+          gl1: readCanvas(document.createElement("canvas"), "webgl"),
+          gl2: readCanvas(document.createElement("canvas"), "webgl2"),
+          iframeGl1: readCanvas(iframe.contentDocument.createElement("canvas"), "webgl"),
+          offscreen: readCanvas(new OffscreenCanvas(1, 1), "webgl"),
+          worker,
+        };
+      });
+      for (const [label, surface] of [
+        ["gl1", observed.gl1],
+        ["gl2", observed.gl2],
+        ["iframeGl1", observed.iframeGl1],
+        ["offscreen", observed.offscreen],
+        ["worker.gl1", observed.worker?.gl1],
+        ["worker.gl2", observed.worker?.gl2],
+      ]) {
+        assert.deepEqual(surface, info.webgl, `${label} should match profile WebGL`);
+      }
+    } finally {
+      await ctx.close();
+      server.close();
+    }
+  });
+
+  it("keeps platform, UA, userAgentData and WebGL coherent when fingerprint runs without stealth", async () => {
+    const server = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<!doctype html><html><body>ok</body></html>");
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const ctx = await launchContext({
+      proxy: null,
+      headless: true,
+      fingerprint: { seed: "win-only-seed", platform: "win32" },
+    });
+    try {
+      const info = ctx.fingerprintInfo();
+      const page = await ctx.newPage();
+      await page.goto(url, { waitUntil: "load" });
+      const out = await page.evaluate(async () => {
+        const gl = document.createElement("canvas").getContext("webgl");
+        const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+        const high = navigator.userAgentData
+          ? await navigator.userAgentData.getHighEntropyValues(["platform", "architecture"])
+          : null;
+        return {
+          platform: navigator.platform,
+          userAgent: navigator.userAgent,
+          uaDataPlatform: navigator.userAgentData ? navigator.userAgentData.platform : null,
+          uaDataArch: high ? high.architecture : null,
+          webgl: ext
+            ? { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) }
+            : null,
+        };
+      });
+      assert.equal(out.platform, "Win32");
+      assert.match(out.userAgent, /Windows NT/);
+      assert.equal(out.uaDataPlatform, "Windows");
+      assert.equal(out.uaDataArch, "x86");
+      assert.deepEqual(out.webgl, info.webgl);
+      assert.match(out.webgl.renderer, /Direct3D11/);
+    } finally {
+      await ctx.close();
+      server.close();
     }
   });
 });

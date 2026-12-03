@@ -197,5 +197,162 @@ class FingerprintPersistenceTests(unittest.TestCase):
             client.clear_geoip_cache()
 
 
+class WebGLConsistencyTests(unittest.TestCase):
+    def test_never_derives_software_renderer_and_matches_platform_and_uadata(self):
+        import re
+
+        software_re = re.compile(r"llvmpipe|swiftshader|software\s+(?:renderer|rasterizer)|microsoft\s+basic\s+render", re.I)
+        for host in ("linux", "win32", "darwin"):
+            for i in range(100):
+                fp = derive_fingerprint(seed=f"py-gpu-{host}-{i}", platform=host, locale="en-US")
+                self.assertIsNone(software_re.search(fp["webgl"]["renderer"]))
+                if host == "darwin":
+                    self.assertEqual(fp["platform"], "MacIntel")
+                    self.assertEqual(fp["uaData"]["platform"], "macOS")
+                    self.assertEqual(fp["uaData"]["architecture"], "arm")
+                    self.assertRegex(fp["webgl"]["renderer"], r"Apple|Metal")
+                elif host == "win32":
+                    self.assertEqual(fp["platform"], "Win32")
+                    self.assertEqual(fp["uaData"]["platform"], "Windows")
+                    self.assertEqual(fp["uaData"]["architecture"], "x86")
+                    self.assertRegex(fp["webgl"]["renderer"], r"Direct3D11")
+                else:
+                    self.assertEqual(fp["platform"], "Linux x86_64")
+                    self.assertEqual(fp["uaData"]["platform"], "Linux")
+                    self.assertEqual(fp["uaData"]["architecture"], "x86")
+                    self.assertRegex(fp["webgl"]["renderer"], r"OpenGL")
+
+    def test_heals_persisted_llvmpipe_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = resolve_fingerprint(
+                user_data_dir=tmp,
+                option=resolve_fingerprint_option("py-heal-seed"),
+                platform="linux",
+                locale="en-US",
+            )
+            legacy = dict(first["fingerprint"])
+            legacy["webgl"] = {
+                "vendor": "Google Inc. (Mesa)",
+                "renderer": "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)",
+            }
+            Path(first["path"]).write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
+
+            healed = resolve_fingerprint(
+                user_data_dir=tmp,
+                option=resolve_fingerprint_option("py-heal-seed"),
+                platform="linux",
+                locale="en-US",
+            )
+            self.assertTrue(healed["reused"])
+            self.assertNotIn("llvmpipe", healed["fingerprint"]["webgl"]["renderer"].lower())
+            saved = json.loads(Path(first["path"]).read_text(encoding="utf-8"))
+            self.assertEqual(saved["webgl"], healed["fingerprint"]["webgl"])
+
+    def test_chromium_webgl_and_worker_match_profile(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+        import local_chromium as client
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/worker.js":
+                    body = b"""
+                    self.onmessage = () => {
+                      const read = (kind) => {
+                        const c = new OffscreenCanvas(1, 1);
+                        const gl = c.getContext(kind);
+                        if (!gl) return null;
+                        const ext = gl.getExtension("WEBGL_debug_renderer_info");
+                        return ext ? {
+                          vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL),
+                          renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
+                        } : null;
+                      };
+                      self.postMessage({ gl1: read("webgl"), gl2: read("webgl2") });
+                    };
+                    """
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/javascript")
+                else:
+                    body = b"<!doctype html><html><body>ok</body></html>"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_address[1]}/"
+        try:
+            with client.launch_context(
+                proxy=None,
+                headless=True,
+                stealth=True,
+                fingerprint={"seed": "py-webgl-surfaces"},
+            ) as ctx:
+                info = ctx.fingerprint_info()
+                page = ctx.new_page()
+                page.goto(url, wait_until="load")
+                observed = page.evaluate("""async () => {
+                    const read = (c, kind) => {
+                      const gl = c.getContext(kind);
+                      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+                      return ext ? {
+                        vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL),
+                        renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
+                      } : null;
+                    };
+                    const worker = await new Promise((resolve) => {
+                      const w = new Worker("/worker.js");
+                      w.onmessage = (e) => { w.terminate(); resolve(e.data); };
+                      w.onerror = (e) => { w.terminate(); resolve({ error: e.message }); };
+                      w.postMessage(0);
+                    });
+                    return {
+                      gl1: read(document.createElement("canvas"), "webgl"),
+                      gl2: read(document.createElement("canvas"), "webgl2"),
+                      worker,
+                    };
+                }""")
+                self.assertEqual(observed["gl1"], info["webgl"])
+                self.assertEqual(observed["gl2"], info["webgl"])
+                self.assertEqual(observed["worker"]["gl1"], info["webgl"])
+                self.assertEqual(observed["worker"]["gl2"], info["webgl"])
+
+            # Fingerprint without stealth still keeps platform/UA/userAgentData/WebGL coherent.
+            with client.launch_context(
+                proxy=None,
+                headless=True,
+                fingerprint={"seed": "py-win-only", "platform": "win32"},
+            ) as ctx_win:
+                info_win = ctx_win.fingerprint_info()
+                page_win = ctx_win.new_page()
+                page_win.goto(url, wait_until="load")
+                out = page_win.evaluate("""async () => {
+                    const gl = document.createElement("canvas").getContext("webgl");
+                    const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+                    return {
+                      platform: navigator.platform,
+                      ua: navigator.userAgent,
+                      uaDataPlatform: navigator.userAgentData ? navigator.userAgentData.platform : null,
+                      webgl: ext ? {
+                        vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL),
+                        renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
+                      } : null,
+                    };
+                }""")
+                self.assertEqual(out["platform"], "Win32")
+                self.assertIn("Windows NT", out["ua"])
+                self.assertEqual(out["uaDataPlatform"], "Windows")
+                self.assertEqual(out["webgl"], info_win["webgl"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

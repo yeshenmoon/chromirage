@@ -126,6 +126,66 @@ function fingerprintInit(config) {
       return languageList[0];
     });
   }
+  if (cfg.uaData && Array.isArray(cfg.uaData.brands) && cfg.uaData.brands.length > 0) {
+    const meta = cfg.uaData;
+    const brandList = meta.brands;
+    const brandObjects = () => brandList.map(entry => ({ brand: entry[0], version: entry[1] }));
+    const highEntropy = values => {
+      const merged = { ...(values || {}) };
+      merged.brands = brandObjects();
+      merged.platform = String(meta.platform || (values && values.platform) || "");
+      if (meta.platformVersion) merged.platformVersion = meta.platformVersion;
+      if (meta.uaFullVersion) merged.uaFullVersion = meta.uaFullVersion;
+      merged.mobile = Boolean(meta.mobile);
+      merged.architecture = meta.architecture || (values && values.architecture) || "x86";
+      merged.bitness = meta.bitness || (values && values.bitness) || "64";
+      merged.model = "";
+      merged.wow64 = false;
+      return merged;
+    };
+    let target = navigator.userAgentData || null;
+    const synthetic = !target && typeof window !== "undefined" && window.isSecureContext;
+    if (synthetic) {
+      target = {};
+      define(navigator, "userAgentData", { value: target, enumerable: true, configurable: true });
+    }
+    const holder = synthetic ? target : target && Object.getPrototypeOf(target);
+    if (target && holder) {
+      accessor(holder, "brands", function brands() {
+        return brandObjects();
+      });
+      accessor(holder, "mobile", function mobile() {
+        return Boolean(meta.mobile);
+      });
+      accessor(holder, "platform", function platform() {
+        return String(meta.platform || "");
+      });
+      if (synthetic) {
+        define(target, "toJSON", {
+          value: markNative(function toJSON() {
+            return { brands: brandObjects(), mobile: Boolean(meta.mobile), platform: String(meta.platform || "") };
+          }, "toJSON", 0),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+        define(target, "getHighEntropyValues", {
+          value: markNative(function getHighEntropyValues() {
+            return Promise.resolve(highEntropy({}));
+          }, "getHighEntropyValues", 1),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      } else {
+        wrapMethod(holder, "getHighEntropyValues", original =>
+          function getHighEntropyValues(hints) {
+            return Promise.resolve(original.call(this, hints)).then(highEntropy, () => highEntropy({}));
+          }
+        );
+      }
+    }
+  }
 
   // ---------------------------------------------------------------- screen chain
   if (cfg.screen) {

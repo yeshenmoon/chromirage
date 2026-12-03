@@ -101,7 +101,7 @@
         "platform": "macOS",
         "platformVersion": "14.5.0",
         "mobile": false,
-        "architecture": "x86",
+        "architecture": "arm",
         "bitness": "64",
         "uaFullVersion": "159.0.0.0"
       }
@@ -259,8 +259,8 @@
         "height": 993
       },
       "webgl": {
-        "vendor": "Google Inc. (Mesa)",
-        "renderer": "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)"
+        "vendor": "Google Inc. (NVIDIA)",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2, OpenGL 4.5.0 NVIDIA 535.129.03)"
       },
       "canvasSeed": 143109488,
       "audioSeed": 976301035,
@@ -434,7 +434,7 @@
         "platform": "macOS",
         "platformVersion": "14.5.0",
         "mobile": false,
-        "architecture": "x86",
+        "architecture": "arm",
         "bitness": "64",
         "uaFullVersion": "159.0.0.0"
       }
@@ -557,7 +557,7 @@
         "platform": "macOS",
         "platformVersion": "14.5.0",
         "mobile": false,
-        "architecture": "x86",
+        "architecture": "arm",
         "bitness": "64",
         "uaFullVersion": "140.0.0.0"
       }

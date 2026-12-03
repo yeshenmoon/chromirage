@@ -273,9 +273,51 @@ describe("fingerprint-check against real Chromium", { skip: !hasChromium }, () =
       assert.match(report.fields["http.Accept-Language"].value, /^en-US/i);
       assert.equal(report.alignment.allConsistent, true);
       assert.equal(report.summary.allConsistent, true);
+      assert.equal(report.fields["webgl.UNMASKED_VENDOR_WEBGL"].value, report.stealth.fingerprint.webgl.vendor);
+      assert.equal(report.fields["webgl.UNMASKED_RENDERER_WEBGL"].value, report.stealth.fingerprint.webgl.renderer);
+      assert.equal(report.fields["webgl.UNMASKED_VENDOR_WEBGL"].consistent, true);
+      assert.equal(report.fields["webgl.UNMASKED_RENDERER_WEBGL"].consistent, true);
+      assert.doesNotMatch(report.fields["webgl.UNMASKED_RENDERER_WEBGL"].value, /llvmpipe|swiftshader/i);
     } finally {
       await socks.close();
       geo.server.close();
     }
+  });
+
+  it("buildReport fails alignment when observed WebGL differs from profile WebGL", () => {
+    const raw = {
+      "navigator.webdriver": false,
+      "navigator.userAgent":
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.platform": "Linux x86_64",
+      "navigator.language": "en-US",
+      "navigator.languages": ["en-US", "en"],
+      "Intl.locale": "en-US",
+      "Intl.timeZone": "America/New_York",
+      webgl: {
+        available: true,
+        vendor: "Google Inc. (Mesa)",
+        renderer: "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)",
+      },
+    };
+    const report = buildReport({
+      raw,
+      acceptLanguageHeader: "en-US,en;q=0.9",
+      expected: { locale: "en-US", localeSource: "geoip US", timezoneId: "America/New_York", timezoneSource: "geoip US" },
+      exitGeo: { timezoneId: "America/New_York", country: "US", locale: "en-US" },
+      fingerprintInfo: {
+        timezoneId: "America/New_York",
+        locale: "en-US",
+        webgl: {
+          vendor: "Google Inc. (Intel)",
+          renderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)",
+        },
+      },
+      stealth: true,
+      fingerprint: true,
+    });
+    assert.equal(report.alignment.allConsistent, false);
+    assert.equal(report.fields["webgl.UNMASKED_VENDOR_WEBGL"].consistent, false);
+    assert.equal(report.fields["webgl.UNMASKED_RENDERER_WEBGL"].consistent, false);
   });
 });

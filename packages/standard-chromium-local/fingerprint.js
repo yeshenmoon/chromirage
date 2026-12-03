@@ -84,7 +84,9 @@ const HARDWARE = Object.freeze({
     ],
     gpus: [
       ["Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)"],
-      ["Google Inc. (Mesa)", "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)"],
+      ["Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)"],
+      ["Google Inc. (AMD)", "ANGLE (AMD, Mesa AMD Radeon RX 6600 (radeonsi, navi23), OpenGL 4.6)"],
+      ["Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2, OpenGL 4.5.0 NVIDIA 535.129.03)"],
     ],
     fonts: [
       "DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono", "Liberation Sans", "Liberation Serif",
@@ -327,8 +329,8 @@ export function deriveFingerprint({
       platform: UA_CH_PLATFORM[host],
       platformVersion: host === "darwin" ? "14.5.0" : host === "win32" ? "10.0.0" : "6.5.0",
       mobile: false,
-      architecture: "x86",
-      bitness: host === "darwin" ? "64" : "64",
+      architecture: host === "darwin" ? "arm" : "x86",
+      bitness: "64",
       uaFullVersion: majorVersion + ".0.0.0",
     },
   };
@@ -364,6 +366,8 @@ export function saveFingerprint(userDataDir, fingerprint) {
   return file;
 }
 
+const SOFTWARE_RENDERER_RE = /llvmpipe|swiftshader|software\s+(?:renderer|rasterizer)|microsoft\s+basic\s+render/i;
+
 /**
  * Resolve the fingerprint for one launch: reuse what the profile persisted, otherwise derive and
  * persist. Temporary contexts (no userDataDir) derive a fresh one per seed.
@@ -392,6 +396,12 @@ export function resolveFingerprint({
       persisted.timezoneId = timezoneId.trim();
     }
     if (userAgent) persisted.userAgent = userAgent;
+    if (persisted.webgl && SOFTWARE_RENDERER_RE.test(String(persisted.webgl.renderer || ""))) {
+      const host = normalizePlatform(persisted.host) || normalizePlatform(platform) || normalizePlatform(process.platform) || "linux";
+      const [gpuVendor, gpuRenderer] = pick(mulberry32(seedInt(seed, "gpu-heal")), HARDWARE[host].gpus);
+      persisted.webgl = { vendor: gpuVendor, renderer: gpuRenderer };
+      if (userDataDir) saveFingerprint(userDataDir, persisted);
+    }
     return { fingerprint: persisted, seed, path: userDataDir ? fingerprintFilePath(userDataDir) : null, reused: true };
   }
   const fingerprint = deriveFingerprint({
@@ -561,6 +571,66 @@ function fingerprintInit(config) {
     accessor(Navigator.prototype, "language", function language() {
       return languageList[0];
     });
+  }
+  if (cfg.uaData && Array.isArray(cfg.uaData.brands) && cfg.uaData.brands.length > 0) {
+    const meta = cfg.uaData;
+    const brandList = meta.brands;
+    const brandObjects = () => brandList.map(entry => ({ brand: entry[0], version: entry[1] }));
+    const highEntropy = values => {
+      const merged = { ...(values || {}) };
+      merged.brands = brandObjects();
+      merged.platform = String(meta.platform || (values && values.platform) || "");
+      if (meta.platformVersion) merged.platformVersion = meta.platformVersion;
+      if (meta.uaFullVersion) merged.uaFullVersion = meta.uaFullVersion;
+      merged.mobile = Boolean(meta.mobile);
+      merged.architecture = meta.architecture || (values && values.architecture) || "x86";
+      merged.bitness = meta.bitness || (values && values.bitness) || "64";
+      merged.model = "";
+      merged.wow64 = false;
+      return merged;
+    };
+    let target = navigator.userAgentData || null;
+    const synthetic = !target && typeof window !== "undefined" && window.isSecureContext;
+    if (synthetic) {
+      target = {};
+      define(navigator, "userAgentData", { value: target, enumerable: true, configurable: true });
+    }
+    const holder = synthetic ? target : target && Object.getPrototypeOf(target);
+    if (target && holder) {
+      accessor(holder, "brands", function brands() {
+        return brandObjects();
+      });
+      accessor(holder, "mobile", function mobile() {
+        return Boolean(meta.mobile);
+      });
+      accessor(holder, "platform", function platform() {
+        return String(meta.platform || "");
+      });
+      if (synthetic) {
+        define(target, "toJSON", {
+          value: markNative(function toJSON() {
+            return { brands: brandObjects(), mobile: Boolean(meta.mobile), platform: String(meta.platform || "") };
+          }, "toJSON", 0),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+        define(target, "getHighEntropyValues", {
+          value: markNative(function getHighEntropyValues() {
+            return Promise.resolve(highEntropy({}));
+          }, "getHighEntropyValues", 1),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      } else {
+        wrapMethod(holder, "getHighEntropyValues", original =>
+          function getHighEntropyValues(hints) {
+            return Promise.resolve(original.call(this, hints)).then(highEntropy, () => highEntropy({}));
+          }
+        );
+      }
+    }
   }
 
   // ---------------------------------------------------------------- screen chain
@@ -899,6 +969,7 @@ export function buildFingerprintScript(fingerprint) {
     deviceMemory: fingerprint.deviceMemory,
     platform: fingerprint.platform,
     languages: fingerprint.languages,
+    uaData: fingerprint.uaData || null,
     screen: fingerprint.screen,
     webgl: fingerprint.webgl,
     canvasSeed: fingerprint.canvasSeed,

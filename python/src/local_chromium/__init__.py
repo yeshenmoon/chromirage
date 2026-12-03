@@ -926,7 +926,7 @@ def _user_agent_metadata_for(user_agent: Any, host: str) -> dict[str, Any]:
         "platform": "macOS" if host == "darwin" else "Windows" if host == "win32" else "Linux",
         "platformVersion": "14.5.0" if host == "darwin" else "10.0.0" if host == "win32" else "6.5.0",
         "mobile": False,
-        "architecture": "x86",
+        "architecture": "arm" if host == "darwin" else "x86",
         "bitness": "64",
         "uaFullVersion": major + ".0.0.0",
     }
@@ -994,6 +994,7 @@ def _prepare_page_identity(
         platform=record["platform"] if record else _navigator_platform_for(host),
         languages=record["languages"] if record else _languages_for_worker(settings),
         user_agent=settings.get("user_agent"),
+        webgl=record["webgl"] if record else None,
     )
     if stealth_script:
         scripts.append(stealth_script)

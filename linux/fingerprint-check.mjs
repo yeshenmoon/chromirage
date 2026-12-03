@@ -159,8 +159,43 @@ export function buildReport({
   }
   fields["window.chrome"] = field(raw["window.chrome"]);
   fields["chrome.runtime"] = field(raw["chrome.runtime"]);
-  fields["webgl.UNMASKED_VENDOR_WEBGL"] = field(raw.webgl?.vendor ?? null, { available: Boolean(raw.webgl?.available) });
-  fields["webgl.UNMASKED_RENDERER_WEBGL"] = field(raw.webgl?.renderer ?? null, { available: Boolean(raw.webgl?.available) });
+  const profileWebgl =
+    fingerprintInfo && fingerprintInfo.webgl && fingerprintInfo.webgl.vendor && fingerprintInfo.webgl.renderer
+      ? fingerprintInfo.webgl
+      : null;
+  if (profileWebgl) {
+    const observedVendor = raw.webgl?.vendor ?? null;
+    const observedRenderer = raw.webgl?.renderer ?? null;
+    const okVendor = observedVendor === profileWebgl.vendor;
+    const okRenderer = observedRenderer === profileWebgl.renderer;
+    assertField(
+      "webgl.UNMASKED_VENDOR_WEBGL",
+      field(observedVendor, {
+        available: Boolean(raw.webgl?.available),
+        expected: profileWebgl.vendor,
+        consistent: okVendor,
+        reason: okVendor
+          ? "observed WebGL vendor matches the generated profile"
+          : `observed WebGL vendor (${observedVendor}) differs from profile (${profileWebgl.vendor})`,
+      }),
+      { consistent: okVendor }
+    );
+    assertField(
+      "webgl.UNMASKED_RENDERER_WEBGL",
+      field(observedRenderer, {
+        available: Boolean(raw.webgl?.available),
+        expected: profileWebgl.renderer,
+        consistent: okRenderer,
+        reason: okRenderer
+          ? "observed WebGL renderer matches the generated profile"
+          : `observed WebGL renderer (${observedRenderer}) differs from profile (${profileWebgl.renderer})`,
+      }),
+      { consistent: okRenderer }
+    );
+  } else {
+    fields["webgl.UNMASKED_VENDOR_WEBGL"] = field(raw.webgl?.vendor ?? null, { available: Boolean(raw.webgl?.available) });
+    fields["webgl.UNMASKED_RENDERER_WEBGL"] = field(raw.webgl?.renderer ?? null, { available: Boolean(raw.webgl?.available) });
+  }
 
   const perm = raw["permissions.notifications"] || {};
   const permissionPairs = new Set(["default:prompt", "granted:granted", "denied:denied"]);

@@ -448,6 +448,8 @@ async function collectSnapshot(options) {
   return out;
 }
 
+const SOFTWARE_RENDERER_RE = /llvmpipe|swiftshader|software\s+(?:renderer|rasterizer)|microsoft\s+basic\s+render/i;
+
 /**
  * The whole assertion engine as one self-contained expression, so the Python SDK can evaluate the very same
  * rules inside the page instead of porting them.
@@ -458,6 +460,7 @@ export const FINGERPRINT_COHERENCE_SOURCE =
   "var HOST_BY_PLATFORM = " + JSON.stringify(HOST_BY_PLATFORM) + ";" +
   "var HOST_BY_UA_CH_PLATFORM = " + JSON.stringify(HOST_BY_UA_CH_PLATFORM) + ";" +
   "var HEADLESS_UA_TOKEN = " + HEADLESS_UA_TOKEN.toString() + ";" +
+  "var SOFTWARE_RENDERER_RE = " + SOFTWARE_RENDERER_RE.toString() + ";" +
   primarySubtag.toString() + ";" +
   regionSubtag.toString() + ";" +
   check.toString() + ";" +
@@ -511,11 +514,11 @@ function hostOfUserAgent(userAgent) {
 function hostOfRenderer(renderer) {
   if (typeof renderer !== "string") return null;
   if (/Metal|Apple/i.test(renderer)) return "darwin";
-  // Mesa/llvmpipe are Linux-only ANGLE backends and must win over the GPU-family tokens: the Linux
-  // catalogue's "ANGLE (Intel, Mesa Intel(R) UHD Graphics ...)" also contains "Intel(R) UHD".
-  if (/Mesa|llvmpipe/i.test(renderer)) return "linux";
-  if (/Direct3D|D3D11|NVIDIA|Intel\(R\) UHD|Radeon/i.test(renderer)) return "win32";
-  if (/OpenGL/i.test(renderer)) return "linux";
+  if (/Direct3D|D3D11/i.test(renderer)) return "win32";
+  // Mesa, OpenGL, and Linux drivers (radeonsi/nouveau/llvmpipe) win over GPU-family tokens like
+  // NVIDIA/Radeon/Intel(R) UHD that appear on both Windows and Linux.
+  if (/Mesa|OpenGL|llvmpipe|radeonsi|nouveau|Vulkan/i.test(renderer)) return "linux";
+  if (/NVIDIA|Intel\(R\) UHD|Radeon/i.test(renderer)) return "win32";
   return null;
 }
 
@@ -641,6 +644,20 @@ export function assertFingerprintCoherence(raw, options = {}) {
           : vendorInRenderer.includes(vendorInVendor)
             ? "the vendor and renderer strings name the same GPU vendor"
             : "the vendor string (" + vendorInVendor + ") is not repeated in the renderer (" + vendorInRenderer + ")"
+      )
+    );
+    const isSoftwareRenderer = SOFTWARE_RENDERER_RE.test(String(webgl.renderer));
+    checks.push(
+      check(
+        "webgl.hardware",
+        "webgl.UNMASKED_RENDERER_WEBGL",
+        webgl.renderer,
+        "consumer hardware GPU renderer (not a software rasterizer)",
+        !isSoftwareRenderer,
+        isSoftwareRenderer
+          ? "WebGL renderer reports software rasterizer (" + webgl.renderer + ") instead of a consumer GPU"
+          : "WebGL renderer reports a hardware GPU",
+        fingerprint ? "assert" : "info"
       )
     );
   }

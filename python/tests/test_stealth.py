@@ -1,5 +1,6 @@
 import hashlib
 import json
+import sys
 import unittest
 from pathlib import Path
 
@@ -165,7 +166,10 @@ class StealthBrowserTests(unittest.TestCase):
             self.assertEqual(result["renderer"], info["webgl"]["renderer"])
             self.assertEqual(result["deviceIds"], [64, 64, 64])
             self.assertEqual(result["chromeKeys"], ["app", "csi", "loadTimes", "runtime"])
-            self.assertEqual(result["uaData"], "macOS")
+            expected_platform = (
+                "macOS" if sys.platform == "darwin" else "Windows" if sys.platform in ("win32", "cygwin") else "Linux"
+            )
+            self.assertEqual(result["uaData"], expected_platform)
             self.assertEqual(result["pdf"], True)
             self.assertIn("[native code]", result["toString"])
             self.assertEqual(result["worker"]["webdriver"], False)

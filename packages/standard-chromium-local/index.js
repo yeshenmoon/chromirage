@@ -438,7 +438,7 @@ function userAgentMetadataFor(userAgent, host) {
     platform: host === "darwin" ? "macOS" : host === "win32" ? "Windows" : "Linux",
     platformVersion: host === "darwin" ? "14.5.0" : host === "win32" ? "10.0.0" : "6.5.0",
     mobile: false,
-    architecture: "x86",
+    architecture: host === "darwin" ? "arm" : "x86",
     bitness: "64",
     uaFullVersion: major + ".0.0.0",
   };
@@ -542,6 +542,7 @@ function preparePageIdentity({ settings, stealthOption, fingerprintOption, userD
     platform: record ? record.platform : navigatorPlatformFor(host),
     languages: record ? record.languages : languagesForWorker(settings),
     userAgent: settings.userAgent,
+    webgl: record ? record.webgl : null,
   });
   if (stealthScript) scripts.push(stealthScript);
   const fingerprintScript = buildFingerprintScript(fingerprint ? fingerprint.fingerprint : null);
