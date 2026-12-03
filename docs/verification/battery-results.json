@@ -1,0 +1,211 @@
+{
+  "proxy": "http://127.0.0.1:11102",
+  "stealth": true,
+  "fingerprint": true,
+  "rounds": [
+    {
+      "round": 1,
+      "sites": [
+        {
+          "name": "ChatGPT",
+          "ok": true,
+          "clearance": false,
+          "title": "ChatGPT: Chat, Work, Create & Code with AI",
+          "navError": null,
+          "secs": 8
+        },
+        {
+          "name": "Discord",
+          "ok": true,
+          "clearance": true,
+          "title": "Discord - Group Chat That’s All Fun & Games",
+          "navError": null,
+          "secs": 12
+        },
+        {
+          "name": "Product Hunt",
+          "ok": true,
+          "clearance": true,
+          "title": "Product Hunt – The best new products in tech.",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Udemy",
+          "ok": true,
+          "clearance": true,
+          "title": "Online Courses - Learn Anything, On Your Schedule | Udemy",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "OpenAI",
+          "ok": true,
+          "clearance": true,
+          "title": "OpenAI | Research & Deployment",
+          "navError": null,
+          "secs": 7
+        },
+        {
+          "name": "Notion",
+          "ok": true,
+          "clearance": false,
+          "title": "The AI workspace that works for you. | Notion",
+          "navError": null,
+          "secs": 12
+        },
+        {
+          "name": "Perplexity",
+          "ok": true,
+          "clearance": true,
+          "title": "Perplexity",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Hugging Face",
+          "ok": true,
+          "clearance": false,
+          "title": "Hugging Face – The AI community building the future.",
+          "navError": null,
+          "secs": 10
+        },
+        {
+          "name": "Twitch",
+          "ok": true,
+          "clearance": false,
+          "title": "Twitch",
+          "navError": null,
+          "secs": 11
+        },
+        {
+          "name": "Canva",
+          "ok": true,
+          "clearance": true,
+          "title": "Canva: Visual Suite for Everyone",
+          "navError": null,
+          "secs": 10
+        },
+        {
+          "name": "Binance",
+          "ok": true,
+          "clearance": false,
+          "title": "Binance Crypto Exchange: Buy, Sell Bitcoin, Ethereum, Stocks & More",
+          "navError": null,
+          "secs": 8
+        },
+        {
+          "name": "Coinbase",
+          "ok": true,
+          "clearance": false,
+          "title": "Coinbase | The trusted financial account for you and your agents",
+          "navError": null,
+          "secs": 8
+        }
+      ],
+      "okCount": 12
+    },
+    {
+      "round": 2,
+      "sites": [
+        {
+          "name": "ChatGPT",
+          "ok": true,
+          "clearance": false,
+          "title": "ChatGPT: Chat, Work, Create & Code with AI",
+          "navError": null,
+          "secs": 7
+        },
+        {
+          "name": "Discord",
+          "ok": true,
+          "clearance": true,
+          "title": "Discord - Group Chat That’s All Fun & Games",
+          "navError": null,
+          "secs": 11
+        },
+        {
+          "name": "Product Hunt",
+          "ok": true,
+          "clearance": true,
+          "title": "Product Hunt – The best new products in tech.",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Udemy",
+          "ok": true,
+          "clearance": true,
+          "title": "Online Courses - Learn Anything, On Your Schedule | Udemy",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "OpenAI",
+          "ok": true,
+          "clearance": true,
+          "title": "OpenAI | Research & Deployment",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Notion",
+          "ok": true,
+          "clearance": false,
+          "title": "A shared brain for your team and agents | Notion",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Perplexity",
+          "ok": true,
+          "clearance": true,
+          "title": "Perplexity",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Hugging Face",
+          "ok": true,
+          "clearance": false,
+          "title": "Hugging Face – The AI community building the future.",
+          "navError": null,
+          "secs": 10
+        },
+        {
+          "name": "Twitch",
+          "ok": true,
+          "clearance": false,
+          "title": "Twitch",
+          "navError": null,
+          "secs": 10
+        },
+        {
+          "name": "Canva",
+          "ok": true,
+          "clearance": true,
+          "title": "Canva: Visual Suite for Everyone",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Binance",
+          "ok": true,
+          "clearance": false,
+          "title": "Binance Crypto Exchange: Buy, Sell Bitcoin, Ethereum, Stocks & More",
+          "navError": null,
+          "secs": 9
+        },
+        {
+          "name": "Coinbase",
+          "ok": true,
+          "clearance": false,
+          "title": "Coinbase | The trusted financial account for you and your agents",
+          "navError": null,
+          "secs": 8
+        }
+      ],
+      "okCount": 12
+    }
+  ]
+}

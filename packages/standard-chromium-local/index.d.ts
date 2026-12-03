@@ -299,6 +299,7 @@ export function deriveFingerprint(options: {
   seed: string;
   platform?: string;
   locale?: string;
+  timezoneId?: string;
   acceptLanguage?: string;
   userAgent?: string;
   chromeVersion?: string;

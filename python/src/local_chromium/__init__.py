@@ -926,7 +926,7 @@ def _user_agent_metadata_for(user_agent: Any, host: str) -> dict[str, Any]:
         "platform": "macOS" if host == "darwin" else "Windows" if host == "win32" else "Linux",
         "platformVersion": "14.5.0" if host == "darwin" else "10.0.0" if host == "win32" else "6.5.0",
         "mobile": False,
-        "architecture": "x86",
+        "architecture": "arm" if host == "darwin" else "x86",
         "bitness": "64",
         "uaFullVersion": major + ".0.0.0",
     }
@@ -970,6 +970,7 @@ def _prepare_page_identity(
             option=fingerprint_option,
             platform=host,
             locale=settings.get("locale"),
+            timezone_id=settings.get("timezone_id"),
             accept_language=_accept_language_of(settings.get("extra_http_headers")),
             user_agent=settings.get("user_agent"),
         )
@@ -993,6 +994,7 @@ def _prepare_page_identity(
         platform=record["platform"] if record else _navigator_platform_for(host),
         languages=record["languages"] if record else _languages_for_worker(settings),
         user_agent=settings.get("user_agent"),
+        webgl=record["webgl"] if record else None,
     )
     if stealth_script:
         scripts.append(stealth_script)
@@ -1013,6 +1015,23 @@ def _auto_webrtc_policy(explicit: str | None, stealth_option: dict[str, Any] | N
         return explicit
     stealth_webrtc = bool(stealth_option and stealth_option["settings"].get("webrtc", True))
     return "disable_non_proxied_udp" if bridge is not None and stealth_webrtc else None
+
+
+def _auto_geoip_config(
+    explicit_cfg: dict[str, Any] | None,
+    fingerprint_option: dict[str, Any] | None,
+    explicit_region: Any,
+    bridge: Any,
+    explicit_off: bool = False,
+) -> dict[str, Any] | None:
+    """Mirror the JS autoGeoipConfig: align locale/timezone/Accept-Language from proxy exit GeoIP."""
+    if explicit_cfg is not None:
+        return explicit_cfg
+    if explicit_off:
+        return None
+    if not fingerprint_option or bridge is None or explicit_region is not None:
+        return None
+    return validate_geoip_option({"strict": False})
 
 
 def _install_scripts(target: Any, scripts: list[str]) -> None:
@@ -1065,7 +1084,7 @@ def launch(
     timeout: float | None = None,
     slow_mo: float | None = None,
     downloads_path: str | os.PathLike | None = None,
-    geoip: Any = False,
+    geoip: Any = UNSET,
     proxy: Any = UNSET,
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
@@ -1081,10 +1100,11 @@ def launch(
     launch_opts, xvfb_cfg = _launch_options(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
+    explicit_region = options.get("region")
     defaults = _context_options(options)
     _identity_settings = defaults
     _identity_dir = None
-    geoip_cfg = validate_geoip_option(geoip)
+    explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
     explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
@@ -1094,6 +1114,7 @@ def launch(
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
     webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
@@ -1148,7 +1169,7 @@ async def launch_async(
     timeout: float | None = None,
     slow_mo: float | None = None,
     downloads_path: str | os.PathLike | None = None,
-    geoip: Any = False,
+    geoip: Any = UNSET,
     proxy: Any = UNSET,
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
@@ -1164,10 +1185,11 @@ async def launch_async(
     launch_opts, xvfb_cfg = _launch_options(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
+    explicit_region = options.get("region")
     defaults = _context_options(options)
     _identity_settings = defaults
     _identity_dir = None
-    geoip_cfg = validate_geoip_option(geoip)
+    explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
     explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
@@ -1177,6 +1199,7 @@ async def launch_async(
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
     webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
@@ -1235,7 +1258,7 @@ def launch_context(
     timeout: float | None = None,
     slow_mo: float | None = None,
     downloads_path: str | os.PathLike | None = None,
-    geoip: Any = False,
+    geoip: Any = UNSET,
     proxy: Any = UNSET,
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
@@ -1251,10 +1274,11 @@ def launch_context(
     launch_opts, xvfb_cfg = _launch_options(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
+    explicit_region = options.get("region")
     settings = _context_options(options)
     _identity_settings = settings
     _identity_dir = None
-    geoip_cfg = validate_geoip_option(geoip)
+    explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
     explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
@@ -1264,6 +1288,7 @@ def launch_context(
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
     webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
@@ -1314,7 +1339,7 @@ async def launch_context_async(
     timeout: float | None = None,
     slow_mo: float | None = None,
     downloads_path: str | os.PathLike | None = None,
-    geoip: Any = False,
+    geoip: Any = UNSET,
     proxy: Any = UNSET,
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
@@ -1330,10 +1355,11 @@ async def launch_context_async(
     launch_opts, xvfb_cfg = _launch_options(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
+    explicit_region = options.get("region")
     settings = _context_options(options)
     _identity_settings = settings
     _identity_dir = None
-    geoip_cfg = validate_geoip_option(geoip)
+    explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
     explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
@@ -1343,6 +1369,7 @@ async def launch_context_async(
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
     webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
@@ -1398,7 +1425,7 @@ def launch_persistent_context(
     timeout: float | None = None,
     slow_mo: float | None = None,
     downloads_path: str | os.PathLike | None = None,
-    geoip: Any = False,
+    geoip: Any = UNSET,
     proxy: Any = UNSET,
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
@@ -1415,10 +1442,11 @@ def launch_persistent_context(
     launch_opts, xvfb_cfg = _launch_options(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
+    explicit_region = options.get("region")
     settings = _context_options(options, persistent=True)
     _identity_settings = settings
     _identity_dir = user_data_dir
-    geoip_cfg = validate_geoip_option(geoip)
+    explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
     explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
@@ -1428,6 +1456,7 @@ def launch_persistent_context(
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
     webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
@@ -1476,7 +1505,7 @@ async def launch_persistent_context_async(
     timeout: float | None = None,
     slow_mo: float | None = None,
     downloads_path: str | os.PathLike | None = None,
-    geoip: Any = False,
+    geoip: Any = UNSET,
     proxy: Any = UNSET,
     proxy_bypass: str | None = None,
     proxy_health_check: Any = False,
@@ -1493,10 +1522,11 @@ async def launch_persistent_context_async(
     launch_opts, xvfb_cfg = _launch_options(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
+    explicit_region = options.get("region")
     settings = _context_options(options, persistent=True)
     _identity_settings = settings
     _identity_dir = user_data_dir
-    geoip_cfg = validate_geoip_option(geoip)
+    explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
     explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
@@ -1506,6 +1536,7 @@ async def launch_persistent_context_async(
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
     webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None

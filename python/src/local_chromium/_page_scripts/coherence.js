@@ -1,4 +1,4 @@
-(function () {var REGION_TIMEZONES = {"JP":["Asia/Tokyo"],"CN":["Asia/Shanghai","Asia/Urumqi"],"TW":["Asia/Taipei"],"HK":["Asia/Hong_Kong"],"KR":["Asia/Seoul"],"SG":["Asia/Singapore"],"IN":["Asia/Kolkata","Asia/Calcutta"],"DE":["Europe/Berlin","Europe/Vienna"],"AT":["Europe/Vienna","Europe/Berlin"],"CH":["Europe/Zurich"],"FR":["Europe/Paris"],"NL":["Europe/Amsterdam"],"ES":["Europe/Madrid"],"IT":["Europe/Rome"],"SE":["Europe/Stockholm"],"GB":["Europe/London"],"IE":["Europe/Dublin"],"US":["America/New_York","America/Chicago","America/Denver","America/Los_Angeles","America/Phoenix","America/Anchorage","Pacific/Honolulu"],"CA":["America/Toronto","America/Vancouver","America/Edmonton","America/Winnipeg","America/Halifax"],"MX":["America/Mexico_City","America/Tijuana","America/Monterrey"],"BR":["America/Sao_Paulo","America/Bahia","America/Fortaleza"],"AU":["Australia/Sydney","Australia/Melbourne","Australia/Brisbane","Australia/Perth","Australia/Adelaide"],"NZ":["Pacific/Auckland"],"ZA":["Africa/Johannesburg"],"RU":["Europe/Moscow","Asia/Novosibirsk","Asia/Yekaterinburg"],"TR":["Europe/Istanbul"],"AE":["Asia/Dubai"],"IL":["Asia/Jerusalem"]};var HOST_BY_PLATFORM = {"MacIntel":"darwin","Macintosh":"darwin","Win32":"win32","Win64":"win32","Linux x86_64":"linux","Linux armv8l":"linux","Linux aarch64":"linux"};var HOST_BY_UA_CH_PLATFORM = {"macOS":"darwin","Windows":"win32","Linux":"linux","Android":"android","ChromeOS":"linux"};var HEADLESS_UA_TOKEN = /HeadlessChrome/i;function primarySubtag(tag) {
+(function () {var REGION_TIMEZONES = {"JP":["Asia/Tokyo"],"CN":["Asia/Shanghai","Asia/Urumqi"],"TW":["Asia/Taipei"],"HK":["Asia/Hong_Kong"],"KR":["Asia/Seoul"],"SG":["Asia/Singapore"],"IN":["Asia/Kolkata","Asia/Calcutta"],"DE":["Europe/Berlin","Europe/Vienna"],"AT":["Europe/Vienna","Europe/Berlin"],"CH":["Europe/Zurich"],"FR":["Europe/Paris"],"NL":["Europe/Amsterdam"],"ES":["Europe/Madrid"],"IT":["Europe/Rome"],"SE":["Europe/Stockholm"],"GB":["Europe/London"],"IE":["Europe/Dublin"],"US":["America/New_York","America/Chicago","America/Denver","America/Los_Angeles","America/Phoenix","America/Anchorage","Pacific/Honolulu"],"CA":["America/Toronto","America/Vancouver","America/Edmonton","America/Winnipeg","America/Halifax"],"MX":["America/Mexico_City","America/Tijuana","America/Monterrey"],"BR":["America/Sao_Paulo","America/Bahia","America/Fortaleza"],"AU":["Australia/Sydney","Australia/Melbourne","Australia/Brisbane","Australia/Perth","Australia/Adelaide"],"NZ":["Pacific/Auckland"],"ZA":["Africa/Johannesburg"],"RU":["Europe/Moscow","Asia/Novosibirsk","Asia/Yekaterinburg"],"TR":["Europe/Istanbul"],"AE":["Asia/Dubai"],"IL":["Asia/Jerusalem"]};var HOST_BY_PLATFORM = {"MacIntel":"darwin","Macintosh":"darwin","Win32":"win32","Win64":"win32","Linux x86_64":"linux","Linux armv8l":"linux","Linux aarch64":"linux"};var HOST_BY_UA_CH_PLATFORM = {"macOS":"darwin","Windows":"win32","Linux":"linux","Android":"android","ChromeOS":"linux"};var HEADLESS_UA_TOKEN = /HeadlessChrome/i;var SOFTWARE_RENDERER_RE = /llvmpipe|swiftshader|software\s+(?:renderer|rasterizer)|microsoft\s+basic\s+render/i;function primarySubtag(tag) {
   return typeof tag === "string" ? tag.trim().split(/[-_]/)[0].toLowerCase() : "";
 };function regionSubtag(tag) {
   if (typeof tag !== "string") return "";
@@ -24,11 +24,11 @@
 };function hostOfRenderer(renderer) {
   if (typeof renderer !== "string") return null;
   if (/Metal|Apple/i.test(renderer)) return "darwin";
-  // Mesa/llvmpipe are Linux-only ANGLE backends and must win over the GPU-family tokens: the Linux
-  // catalogue's "ANGLE (Intel, Mesa Intel(R) UHD Graphics ...)" also contains "Intel(R) UHD".
-  if (/Mesa|llvmpipe/i.test(renderer)) return "linux";
-  if (/Direct3D|D3D11|NVIDIA|Intel\(R\) UHD|Radeon/i.test(renderer)) return "win32";
-  if (/OpenGL/i.test(renderer)) return "linux";
+  if (/Direct3D|D3D11/i.test(renderer)) return "win32";
+  // Mesa, OpenGL, and Linux drivers (radeonsi/nouveau/llvmpipe) win over GPU-family tokens like
+  // NVIDIA/Radeon/Intel(R) UHD that appear on both Windows and Linux.
+  if (/Mesa|OpenGL|llvmpipe|radeonsi|nouveau|Vulkan/i.test(renderer)) return "linux";
+  if (/NVIDIA|Intel\(R\) UHD|Radeon/i.test(renderer)) return "win32";
   return null;
 };function chromeMajorOf(userAgent) {
   const match = /Chrome\/(\d+)/.exec(String(userAgent || ""));
@@ -136,6 +136,20 @@
           : vendorInRenderer.includes(vendorInVendor)
             ? "the vendor and renderer strings name the same GPU vendor"
             : "the vendor string (" + vendorInVendor + ") is not repeated in the renderer (" + vendorInRenderer + ")"
+      )
+    );
+    const isSoftwareRenderer = SOFTWARE_RENDERER_RE.test(String(webgl.renderer));
+    checks.push(
+      check(
+        "webgl.hardware",
+        "webgl.UNMASKED_RENDERER_WEBGL",
+        webgl.renderer,
+        "consumer hardware GPU renderer (not a software rasterizer)",
+        !isSoftwareRenderer,
+        isSoftwareRenderer
+          ? "WebGL renderer reports software rasterizer (" + webgl.renderer + ") instead of a consumer GPU"
+          : "WebGL renderer reports a hardware GPU",
+        fingerprint ? "assert" : "info"
       )
     );
   }

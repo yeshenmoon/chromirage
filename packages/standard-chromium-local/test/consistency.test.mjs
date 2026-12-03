@@ -335,6 +335,43 @@ describe("cross-field consistency engine", () => {
       options()
     );
     assert.equal(checkById(noExtension, "webgl.debugExtension").consistent, false);
+
+    const llvmpipe = assertFingerprintCoherence(
+      coherentRaw({
+        "navigator.platform": "Linux x86_64",
+        "navigator.userAgent":
+          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+        userAgentData: { present: true, platform: "Linux", mobile: false, brands: [{ brand: "Chromium", version: "159" }] },
+        webgl: {
+          available: true,
+          vendor: "Google Inc. (Mesa)",
+          renderer: "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)",
+        },
+      }),
+      options()
+    );
+    assert.equal(checkById(llvmpipe, "webgl.hardware").consistent, false);
+    assert.equal(checkById(llvmpipe, "webgl.hardware").severity, "assert");
+
+    for (const [vendor, renderer] of [
+      ["Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)"],
+      ["Google Inc. (AMD)", "ANGLE (AMD, Mesa AMD Radeon RX 6600 (radeonsi, navi23), OpenGL 4.6)"],
+      ["Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2, OpenGL 4.5.0 NVIDIA 535.129.03)"],
+    ]) {
+      const linuxGpu = assertFingerprintCoherence(
+        coherentRaw({
+          "navigator.platform": "Linux x86_64",
+          "navigator.userAgent":
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+          userAgentData: { present: true, platform: "Linux", mobile: false, brands: [{ brand: "Chromium", version: "159" }] },
+          webgl: { available: true, vendor, renderer },
+        }),
+        options()
+      );
+      assert.equal(checkById(linuxGpu, "webgl.platform").consistent, true, renderer);
+      assert.equal(checkById(linuxGpu, "webgl.vendorAgreement").consistent, true, renderer);
+      assert.equal(checkById(linuxGpu, "webgl.hardware").consistent, true, renderer);
+    }
   });
 
   it("only reports (never asserts) the automation surface when no stealth layer is on", () => {

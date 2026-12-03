@@ -1,0 +1,4 @@
+系统 Linux x86_64，Node v24.22.1，Playwright 1.65.1
+Chromium 程序 /home/hatch/workspace/tools/muse-local-chromium-fix-c1d9/run/Muse-Local-Chromium/.runtime/browsers/chromium-1255/chrome-linux64/chrome
+用本地页面验证 Chromium 启动、页面操作和关闭…
+{"passed":true,"platform":"linux","arch":"x64","node":"v24.22.1","browser":"159.0.8154.6","concurrentProcesses":[21415,21416],"storageIsolated":true,"survivorClick":true,"closed":true,"legacyImport":true,"contextSettings":true,"profileRestoredAfterRestart":true}

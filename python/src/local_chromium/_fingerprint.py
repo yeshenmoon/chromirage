@@ -91,7 +91,9 @@ HARDWARE = {
         ],
         "gpus": [
             ["Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)"],
-            ["Google Inc. (Mesa)", "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)"],
+            ["Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)"],
+            ["Google Inc. (AMD)", "ANGLE (AMD, Mesa AMD Radeon RX 6600 (radeonsi, navi23), OpenGL 4.6)"],
+            ["Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2, OpenGL 4.5.0 NVIDIA 535.129.03)"],
         ],
         "fonts": [
             "DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono", "Liberation Sans", "Liberation Serif",
@@ -267,6 +269,7 @@ def derive_fingerprint(
     seed: str,
     platform: Any = None,
     locale: str = "en-US",
+    timezone_id: str | None = None,
     accept_language: Any = None,
     user_agent: str | None = None,
     chrome_version: str = "159.0.0.0",
@@ -311,7 +314,8 @@ def derive_fingerprint(
     region_match = re.fullmatch(r"[A-Za-z]{2,3}[-_]([A-Za-z]{2})", str(locale or "").strip())
     locale_region = region_match.group(1).upper() if region_match else ""
     timezone_options = _region_timezones().get(locale_region) or ["UTC"]
-    timezone_id = timezone_options[int(rng() * len(timezone_options)) % len(timezone_options)]
+    seed_timezone_id = timezone_options[int(rng() * len(timezone_options)) % len(timezone_options)]
+    resolved_timezone_id = timezone_id.strip() if isinstance(timezone_id, str) and timezone_id.strip() else seed_timezone_id
 
     return {
         "version": FINGERPRINT_VERSION,
@@ -320,7 +324,7 @@ def derive_fingerprint(
         "platformName": UA_CH_PLATFORM[host],
         "host": host,
         "locale": locale or "en-US",
-        "timezoneId": timezone_id,
+        "timezoneId": resolved_timezone_id,
         "languages": languages,
         "userAgent": resolved_user_agent,
         "chromeMajor": major_version,
@@ -346,7 +350,7 @@ def derive_fingerprint(
             "platform": UA_CH_PLATFORM[host],
             "platformVersion": "14.5.0" if host == "darwin" else "10.0.0" if host == "win32" else "6.5.0",
             "mobile": False,
-            "architecture": "x86",
+            "architecture": "arm" if host == "darwin" else "x86",
             "bitness": "64",
             "uaFullVersion": major_version + ".0.0.0",
         },
@@ -386,12 +390,19 @@ def save_fingerprint(user_data_dir: str | os.PathLike[str] | None, fingerprint: 
     return str(file)
 
 
+_SOFTWARE_RENDERER_RE = re.compile(
+    r"llvmpipe|swiftshader|software\s+(?:renderer|rasterizer)|microsoft\s+basic\s+render",
+    re.IGNORECASE,
+)
+
+
 def resolve_fingerprint(
     *,
     user_data_dir: str | os.PathLike[str] | None,
     option: dict[str, Any] | None,
     platform: Any = None,
     locale: str | None = None,
+    timezone_id: str | None = None,
     accept_language: Any = None,
     user_agent: str | None = None,
 ) -> dict[str, Any] | None:
@@ -407,9 +418,21 @@ def resolve_fingerprint(
     persisted = load_fingerprint(user_data_dir, seed)
     if persisted:
         if locale:
+            persisted["locale"] = locale
             persisted["languages"] = _languages_from_accept_language(accept_language, locale)
+        elif accept_language:
+            persisted["languages"] = _languages_from_accept_language(accept_language, persisted.get("locale"))
+        if isinstance(timezone_id, str) and timezone_id.strip():
+            persisted["timezoneId"] = timezone_id.strip()
         if user_agent:
             persisted["userAgent"] = user_agent
+        webgl = persisted.get("webgl")
+        if isinstance(webgl, dict) and _SOFTWARE_RENDERER_RE.search(str(webgl.get("renderer") or "")):
+            host = _normalize_platform(persisted.get("host")) or _normalize_platform(platform) or _host_platform()
+            gpu = _pick(_Rng(_seed_int(seed, "gpu-heal")), HARDWARE[host]["gpus"])
+            persisted["webgl"] = {"vendor": gpu[0], "renderer": gpu[1]}
+            if user_data_dir:
+                save_fingerprint(user_data_dir, persisted)
         return {
             "fingerprint": persisted,
             "seed": seed,
@@ -420,6 +443,7 @@ def resolve_fingerprint(
         seed=seed,
         platform=option.get("platform") or platform,
         locale=locale,
+        timezone_id=timezone_id,
         accept_language=accept_language,
         user_agent=user_agent,
         overrides=option.get("overrides"),
@@ -435,6 +459,8 @@ def summarize_fingerprint(fingerprint: dict[str, Any] | None) -> dict[str, Any] 
     return {
         "seed": fingerprint.get("seed"),
         "platform": fingerprint.get("platform"),
+        "locale": fingerprint.get("locale"),
+        "timezoneId": fingerprint.get("timezoneId"),
         "userAgent": fingerprint.get("userAgent"),
         "hardwareConcurrency": fingerprint.get("hardwareConcurrency"),
         "deviceMemory": fingerprint.get("deviceMemory"),
@@ -473,6 +499,7 @@ def build_fingerprint_script(fingerprint: dict[str, Any] | None) -> str | None:
         "deviceMemory": fingerprint.get("deviceMemory"),
         "platform": fingerprint.get("platform"),
         "languages": fingerprint.get("languages"),
+        "uaData": fingerprint.get("uaData"),
         "screen": fingerprint.get("screen"),
         "webgl": fingerprint.get("webgl"),
         "canvasSeed": fingerprint.get("canvasSeed"),

@@ -57,6 +57,8 @@ def main():
         parser.exit(1, "npm is required to install the locked Playwright packages.\n")
     files = {name: ROOT / "linux" / name for name in LINUX_FILES}
     files["CHANGELOG.md"] = ROOT / "CHANGELOG.md"
+    files["LICENSE"] = ROOT / "LICENSE"
+    files["NOTICE"] = ROOT / "NOTICE"
     add_sdk(files, SDK)
     add_sdk(files, COMPAT)
     with tempfile.TemporaryDirectory(prefix="local-chromium-npm-") as temporary:

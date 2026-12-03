@@ -1,0 +1,41 @@
+[
+  {
+    "name": "Sannysoft",
+    "navError": null,
+    "secs": 17,
+    "webglVendorRow": "Google Inc. (AMD) WebGL Renderer ANGLE (AMD, Mesa AMD Radeon RX 6600 (radeonsi, navi23), OpenGL 4.6) Broken Image Dimens",
+    "webglRendererRow": "ANGLE (AMD, Mesa AMD Radeon RX 6600 (radeonsi, navi23), OpenGL 4.6) Broken Image Dimensions 16x16 Fingerprint Scanner tests PHANTOM_UA ok { \"userAgent\": \"Mozill",
+    "webglRows": [
+      "WebGL Vendor Google Inc. (AMD)",
+      "WebGL Renderer ANGLE (AMD, Mesa AMD Radeon RX 6600 (radeonsi, navi23), OpenGL 4.6)"
+    ],
+    "failedCells": 0,
+    "hasLlvmpipe": true,
+    "head": "Intoli.com tests + additions Test Name Result User Agent (Old) Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 WebDriver (New) missing (passed) WebDriver Advanced passed Chrome (New) present (passed) Permissions (New) prompt Plugins Length (Old) "
+  },
+  {
+    "name": "CreepJS",
+    "navError": null,
+    "secs": 14,
+    "pageTz": "America/New_York",
+    "tzHits": [
+      "obalScope Worker3b3d9892 lang/timezone: en-US (1 US dollar) America/New_York (300) confidence: m"
+    ],
+    "hasAnchorage": false,
+    "hasNewYork": true,
+    "head": "FP ID: 5e0fd6f611f4fd8c3ce20bb36e0280b667c1b3e803c99b65aa3faa6a9c0068b6 Fuzzy: 290f97eeca2c8903e50997f14d202db0eff50abb4a7c4ff800c5000000000000 774.10 ms WebRTC9fb5dc85 host connection: blocked foundation/ip: unsupported blocked sdp capabilities: 979f41d7 stun connection: blocked devices (3): mic, a"
+  },
+  {
+    "name": "iphey",
+    "navError": null,
+    "secs": 20,
+    "pageTz": "America/New_York",
+    "tzHits": [
+      "s en-US, en Language Tag en-US Timezone America/New_York Timezone Offset EST",
+      "ina City Greensboro (Downtown) Timezone America/Chicago Timezone Offset CST"
+    ],
+    "hasAnchorage": false,
+    "unreliable": true,
+    "head": "Blog Your Digital Identity Looks Unreliable See what your browser reveals about you. Run a real-time browser fingerprinting test to detect tracking risks and hidden leaks. Learn more Restart Test BROWSER Click here to see LOCATION Click here to see IP ADDRESS <exit-ip-redacted> HARDWARE Everything is fine SOFTWARE Click here to see 70 MX SCORE How trustworthy is your identity Fingerprint technology powe"
+  }
+]
