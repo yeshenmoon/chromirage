@@ -172,6 +172,146 @@ export function headfulPreset(): { headless: false; xvfb: "auto" };
 /** Validates a `webrtcLeakPrevention` value and returns the Chromium policy name, or `null` when it is off. */
 export function resolveWebrtcPolicy(value?: WebrtcLeakPrevention): "disable_non_proxied_udp" | "default_public_interface_only" | null;
 
+/**
+ * Per-layer switches for the stealth init script. Building the option object enables every layer; only the
+ * keys explicitly set to `false` are turned off. `plugins` replaces the built-in PDF plugin name list.
+ */
+export interface StealthSettings {
+  /** Define `navigator.webdriver` back to `false` on Navigator.prototype. */
+  webdriver?: boolean;
+  /** Restore the `window.chrome` shape (app/csi/loadTimes). */
+  chrome?: boolean;
+  /** Restore `window.chrome.runtime` (absent from the headless shell). */
+  chromeRuntime?: boolean;
+  /** Install the built-in PDF plugin/mimeType set on the real prototypes. */
+  plugins?: boolean | string[];
+  /** Keep `Notification.permission` and `permissions.query('notifications')` in agreement. */
+  permissions?: boolean;
+  /** Filter private/local WebRTC candidates and SDP lines. */
+  webrtc?: boolean;
+  /** Native `Function.prototype.toString`, descriptor and prototype-chain integrity for every patch. */
+  patchIntegrity?: boolean;
+  /** Align `navigator.userAgentData` with the User-Agent. */
+  userAgentData?: boolean;
+  /** Fill the headless-only gaps: deviceMemory, pdfViewerEnabled, connection/battery/heap, window frame, screen edges. */
+  deviceHints?: boolean;
+  /** `mediaDevices.enumerateDevices` lists the machine's audio/video devices with stable ids. */
+  mediaDevices?: boolean;
+  /** Apply the same concealment inside classic Workers (webdriver, hardware, platform, language, location). */
+  workers?: boolean;
+  /** Delete window/document automation leftovers (ChromeDriver cdc_, Selenium, Phantom, Nightmare, Watir). */
+  artifacts?: boolean;
+}
+
+/** `false` (default) off, `true` all layers, or an object that turns individual layers off. */
+export type StealthOption = false | true | StealthSettings;
+
+/** Validates a `stealth` value; returns `null` when the layer is off. */
+export function resolveStealthOption(value?: StealthOption | null): {
+  enabled: true;
+  settings: Required<Omit<StealthSettings, "plugins">> & { plugins: boolean };
+  plugins: string[];
+} | null;
+
+/** Maps Playwright's permission list onto the notification permission a page should report. */
+export function notificationPermissionFrom(permissions?: string[]): "default" | "granted" | "denied";
+
+/** Compiles the stealth init script for one launch (internal, exposed for tests). */
+export function buildStealthScript(
+  option: ReturnType<typeof resolveStealthOption>,
+  context?: {
+    permissions?: string[];
+    userAgentData?: Record<string, unknown> | null;
+    headless?: boolean;
+    hardwareConcurrency?: number;
+    deviceMemory?: number;
+    deviceSeed?: number;
+    platform?: string;
+    languages?: string[];
+    userAgent?: string;
+  }
+): string | null;
+
+/**
+ * Fingerprint option: `true` derives the seed from the profile directory (or a random one for temporary
+ * contexts), a string is an explicit seed, and the object form adds explicit overrides.
+ */
+export type FingerprintOption =
+  | false
+  | true
+  | string
+  | {
+      seed?: string;
+      platform?: "darwin" | "win32" | "linux" | "macOS" | "Windows" | "Linux";
+      hardwareConcurrency?: number;
+      deviceMemory?: 2 | 4 | 8 | 16 | 32;
+      fonts?: string[];
+    };
+
+/** One generated, internally consistent fingerprint. */
+export interface FingerprintRecord {
+  version: number;
+  seed: string;
+  platform: string;
+  platformName: string;
+  host: "darwin" | "win32" | "linux";
+  locale: string;
+  timezoneId: string;
+  languages: string[];
+  userAgent: string;
+  chromeMajor: string;
+  hardwareConcurrency: number;
+  deviceMemory: number;
+  screen: {
+    width: number;
+    height: number;
+    availWidth: number;
+    availHeight: number;
+    colorDepth: number;
+    pixelDepth: number;
+    devicePixelRatio: number;
+  };
+  viewport: { width: number; height: number };
+  webgl: { vendor: string; renderer: string };
+  canvasSeed: number;
+  audioSeed: number;
+  fonts: string[];
+  speechVoices: Array<{ name: string; lang: string; voiceURI: string; localService: boolean; default: boolean }>;
+  uaData: {
+    brands: Array<[string, string]>;
+    platform: string;
+    platformVersion: string;
+    mobile: boolean;
+    architecture: string;
+    bitness: string;
+    uaFullVersion: string;
+  };
+}
+
+export const FINGERPRINT_VERSION: number;
+export function resolveFingerprintOption(value?: FingerprintOption | null): {
+  enabled: true;
+  seed: string | null;
+  platform: "darwin" | "win32" | "linux" | null;
+  overrides: { hardwareConcurrency?: number; deviceMemory?: number; fonts?: string[] };
+} | null;
+export function deriveFingerprint(options: {
+  seed: string;
+  platform?: string;
+  locale?: string;
+  acceptLanguage?: string;
+  userAgent?: string;
+  chromeVersion?: string;
+  overrides?: { hardwareConcurrency?: number; deviceMemory?: number; fonts?: string[] };
+}): FingerprintRecord;
+export function seedForProfile(profileDir: string, explicitSeed?: string | null): string;
+export function fingerprintFilePath(userDataDir: string): string;
+export function loadFingerprint(userDataDir: string, seed?: string | null): FingerprintRecord | null;
+export function saveFingerprint(userDataDir: string, fingerprint: FingerprintRecord): string | null;
+export function summarizeFingerprint(fingerprint: FingerprintRecord | null): Record<string, unknown> | null;
+export function userAgentFor(options?: { platform?: string; version?: string }): string;
+export function buildFingerprintScript(fingerprint: FingerprintRecord | null): string | null;
+
 export interface RegionSettings {
   region: string;
   locale: string;
@@ -248,6 +388,20 @@ export interface LaunchOptions {
    * ICE/UDP candidates are exposed; it does not remove WebRTC from the page and does not spoof any fingerprint.
    */
   webrtcLeakPrevention?: WebrtcLeakPrevention;
+  /**
+   * Opt-in automation-signal concealment (default `false`): `navigator.webdriver`, `window.chrome`, plugins,
+   * permission surfaces, WebRTC candidate filtering, native-shaped patches, a non-headless User-Agent and an
+   * aligned `navigator.userAgentData`. With a proxy active it also enables Chromium's native
+   * `--webrtc-ip-handling-policy=disable_non_proxied_udp` unless `webrtcLeakPrevention` is explicitly set
+   * (`false` included) or `stealth.webrtc` is `false`. Disabling the layer restores 1.1.0 behaviour.
+   */
+  stealth?: StealthOption;
+  /**
+   * Opt-in per-profile fingerprint (default `false`): deterministic Canvas/Audio noise, WebGL strings,
+   * CPU/memory, fonts, screen chain, voices, languages, and the matching locale/timezone/Accept-Language.
+   * Persistent profiles keep the identity across restarts in `<userDataDir>/.local-chromium/fingerprint.json`.
+   */
+  fingerprint?: FingerprintOption;
 }
 
 type ContextSettings = Pick<
@@ -289,6 +443,10 @@ export type ManagedBrowser = Browser & {
   proxyProbe(options?: { timeoutMs?: number }): Promise<ProxyUpstreamProbe | null>;
   caTrust(): CaTrustInfo | null;
   exitGeo(): ExitGeo | null;
+  /** Present when the stealth layer is on: the active per-layer switches. */
+  stealthInfo?(): { enabled: true; settings: StealthSettings; plugins: string[] };
+  /** Present when the fingerprint layer is on: the summarized identity of this launch. */
+  fingerprintInfo?(): Record<string, unknown>;
 };
 
 export type ManagedBrowserContext = BrowserContext & {
@@ -296,6 +454,10 @@ export type ManagedBrowserContext = BrowserContext & {
   proxyProbe(options?: { timeoutMs?: number }): Promise<ProxyUpstreamProbe | null>;
   caTrust(): CaTrustInfo | null;
   exitGeo(): ExitGeo | null;
+  /** Present when the stealth layer is on: the active per-layer switches. */
+  stealthInfo?(): { enabled: true; settings: StealthSettings; plugins: string[] };
+  /** Present when the fingerprint layer is on: the summarized identity of this launch. */
+  fingerprintInfo?(): Record<string, unknown>;
   profileName?: string;
   profileDir?: string;
 };
@@ -622,3 +784,139 @@ export function createBrowserPool(options?: BrowserPoolOptions): BrowserPool;
 export function launch(options?: LaunchOptions): Promise<ManagedBrowser>;
 export function launchContext(options?: LaunchContextOptions): Promise<ManagedBrowserContext>;
 export function launchPersistentContext(options: LaunchPersistentContextOptions): Promise<ManagedBrowserContext>;
+
+// ---------------------------------------------------------------- consistency self-check
+
+export const REGION_TIMEZONES: Readonly<Record<string, readonly string[]>>;
+/** Page-side reader source; the Python SDK vendors this exact string. */
+export const FINGERPRINT_SNAPSHOT_SOURCE: string;
+/** Self-contained assertion engine source; the Python SDK evaluates it in the page. */
+export const FINGERPRINT_COHERENCE_SOURCE: string;
+
+export interface ConsistencyCheck {
+  id: string;
+  field: string;
+  actual: unknown;
+  expected: unknown;
+  consistent: boolean | null;
+  reason: string;
+  severity: "assert" | "info";
+}
+
+export interface ConsistencyReport {
+  checks: ConsistencyCheck[];
+  summary: {
+    total: number;
+    assertions: number;
+    passed: number;
+    failed: number;
+    failedFields: string[];
+    allConsistent: boolean;
+    informational: number;
+  };
+}
+
+/** Reads every fingerprint surface from a page (read-only). */
+export function collectPageSnapshot(
+  page: Page,
+  options?: { timezone?: string; probeFonts?: string[]; capture?: boolean }
+): Promise<Record<string, unknown>>;
+
+/**
+ * Pure cross-field assertions over a snapshot: UA/platform/userAgentData/WebGL, language/time zone, screen
+ * chain, permissions, voices, hardware, patch integrity, descriptor/prototype shape and noise determinism.
+ * `stealth`/`fingerprint` turn the corresponding surfaces into assertions; `aligned` asserts locale<->time zone.
+ */
+export function assertFingerprintCoherence(
+  raw: Record<string, unknown>,
+  options?: { stealth?: boolean; fingerprint?: boolean; probeFonts?: string[]; aligned?: boolean }
+): ConsistencyReport;
+
+// ---------------------------------------------------------------- humanised input
+
+export interface MousePoint { x: number; y: number }
+export type RngSource = number | (() => number);
+export interface PathPoint extends MousePoint { t: number; delayMs: number }
+export interface MouseTrace { from: MousePoint; to: MousePoint; points: number; durationMs: number; pausedMs: number }
+export interface ScrollPlanEntry { deltaY: number; pauseMs: number }
+export interface ClearanceWaitResult {
+  cleared: boolean;
+  reason: string;
+  waitedMs: number;
+  cookieNames: string[];
+  status: string;
+  title: string;
+  finalUrl: string;
+}
+export interface TurnstileLocation {
+  found: boolean;
+  kind: "checkbox" | "iframe" | null;
+  selector: string | null;
+  box: { x: number; y: number; width: number; height: number } | null;
+  point: MousePoint | null;
+}
+export interface SolveTurnstileResult {
+  attempted: boolean;
+  clicked: boolean;
+  cleared: boolean;
+  steps: Array<Record<string, unknown>>;
+  waitedMs: number;
+  located: TurnstileLocation;
+  result: ClearanceWaitResult | null;
+}
+
+export function createRng(source?: RngSource): () => number;
+export function bezierPath(from: MousePoint, to: MousePoint, options?: { steps?: number; rng?: RngSource; curvature?: number }): PathPoint[];
+export function pointerDurationMs(from: MousePoint, to: MousePoint, options?: { rng?: RngSource }): number;
+export function scrollPlan(totalDelta: number, options?: { rng?: RngSource; steps?: number }): ScrollPlanEntry[];
+export function humanMouseMove(page: Page, to: MousePoint, options?: { from?: MousePoint; rng?: RngSource; steps?: number; settlePauseMs?: number }): Promise<MouseTrace>;
+export function humanHoverJitter(page: Page, point: MousePoint, options?: { rng?: RngSource }): Promise<void>;
+export function humanScroll(page: Page, options?: { deltaY?: number; rng?: RngSource; steps?: number }): Promise<{ bursts: ScrollPlanEntry[]; scrolled: number }>;
+export function humanPause(rng?: RngSource, options?: { minMs?: number; maxMs?: number }): Promise<number>;
+export function isChallengeStatus(status: string): boolean;
+export function waitForClearance(page: Page, options?: { url?: string; timeoutMs?: number; pollIntervalMs?: number; requireCookie?: boolean }): Promise<ClearanceWaitResult>;
+export function locateTurnstile(page: Page): Promise<TurnstileLocation>;
+export function solveTurnstile(page: Page, options?: { url?: string; timeoutMs?: number; pollIntervalMs?: number; requireCookie?: boolean; rng?: RngSource }): Promise<SolveTurnstileResult>;
+
+// ---------------------------------------------------------------- challenge preset
+
+export type ChallengeLayer = "ok" | "challenge" | "fingerprint" | "tls" | "proxy" | "transport" | "other" | "unknown";
+
+/** Headful + Xvfb + stealth + fingerprint + WebRTC policy; spread into launch options. */
+export function challengePreset(overrides?: Partial<LaunchOptions>): LaunchContextOptions;
+
+/** Which layer a diagnostic result is stuck at. */
+export function challengeLayer(result: { status?: string } | null | undefined): ChallengeLayer;
+
+export interface ChallengeResult {
+  url: string;
+  elapsedMs: number;
+  warmup: { url: string; status: string; elapsedMs: number } | null;
+  initial: { status: string; httpStatus: number | null; title: string; finalUrl: string; indicators: string[]; hint: string | null; error: string | null };
+  challenge: { detected: boolean; attempted: boolean; clicked: boolean; cleared: boolean; waitedMs: number; reason: string | null; steps: Array<Record<string, unknown>> };
+  final: { status: string; httpStatus: number | null; title: string; finalUrl: string; indicators: string[]; hint: string | null; error: string | null };
+  cleared: boolean;
+  clearanceCookies: Array<{ name: string; domain: string; expires: number }>;
+  layer: ChallengeLayer;
+  steps: Array<Record<string, unknown>>;
+}
+
+export function visitWithChallenge(
+  page: Page,
+  url: string,
+  options?: { warmUp?: boolean; timeoutMs?: number; challengeTimeoutMs?: number; pollIntervalMs?: number; rng?: RngSource; expectClearance?: boolean }
+): Promise<ChallengeResult>;
+
+export interface ClearanceReuseResult {
+  profile: string;
+  bound: boolean;
+  /** `null` when neither exitIp nor userAgent was supplied: nothing was compared and nothing is purged. */
+  matches: boolean | null;
+  purged: boolean;
+  purgedCookies?: number;
+  reason: string;
+}
+
+export function reuseClearance(manager: ProfileManager, profileName: string, options?: { exitIp?: string; userAgent?: string; autoPurge?: boolean }): ClearanceReuseResult;
+export function rememberClearance(manager: ProfileManager, profileName: string, options?: { exitIp?: string; userAgent?: string }): ClearanceBinding;
+export function currentExitIp(page: Page, options?: { geoip?: { ip?: string } | null; timeoutMs?: number }): Promise<string | null>;

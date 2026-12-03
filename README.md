@@ -1,6 +1,8 @@
-# Local Chromium 1.1
+# Local Chromium 1.2
 
 Local Chromium 让桌面应用和任务脚本启动独立的标准 Chromium 浏览器。临时窗口各自隔离，持久化窗口可以在关闭并重新打开后继续使用同一份工作资料。项目采用微软 Playwright 的公开接口，使用它配套的 Chrome for Testing 159.0.8154.6，无需 CloakBrowser 授权密钥。
+
+1.2 增加面向站点自动化防火墙的可选四层能力：自动化痕迹清除、补丁完整性伪装、按 profile 持久化的指纹生成与挑战页行为引擎，并配一个逐字段自检脚本。全部默认关闭，关闭时行为与 1.1 一致。详见 [JS SDK 说明](packages/standard-chromium-local/README.md) 与 [Linux 反检测一节](linux/README-MUSE.md)。
 
 ## 为 Muse 云端电脑打包
 

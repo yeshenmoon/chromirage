@@ -1,0 +1,37 @@
+{
+  "source": "packages/standard-chromium-local",
+  "files": {
+    "stealth_init.js": {
+      "module": "stealth.js",
+      "export": "STEALTH_INIT_SOURCE",
+      "sha256": "41a4bd69aad5f4d4d0e5bddb2573e0ea79adf7cd1779715c6cba0a3b90d1730b",
+      "bytes": 61046
+    },
+    "fingerprint_init.js": {
+      "module": "fingerprint.js",
+      "export": "FINGERPRINT_INIT_SOURCE",
+      "sha256": "c3584af8e813c8770a364f17064e57c74b1353c800b0128369f8e0827e2b1a50",
+      "bytes": 17795
+    },
+    "snapshot.js": {
+      "module": "consistency.js",
+      "export": "FINGERPRINT_SNAPSHOT_SOURCE",
+      "sha256": "3af2219f9b320aa70a209b3786c555182f07674cd4231559650eacf9b58d969f",
+      "bytes": 16823
+    },
+    "coherence.js": {
+      "module": "consistency.js",
+      "export": "FINGERPRINT_COHERENCE_SOURCE",
+      "sha256": "dc6098291e9b42f96c8b515c3aefaf320e36829a25b3770ceb1d9f22aada7f0e",
+      "bytes": 33797
+    }
+  },
+  "data": {
+    "regions.json": {
+      "module": "consistency.js",
+      "export": "REGION_TIMEZONES",
+      "sha256": "797a9f151c7fae63d7359cfd95a04e3005ed584dda74c7d86348b98e09a79223",
+      "bytes": 1574
+    }
+  }
+}

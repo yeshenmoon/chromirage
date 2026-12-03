@@ -1,0 +1,566 @@
+[
+  {
+    "name": "darwin-ja",
+    "options": {
+      "seed": "alpha",
+      "platform": "darwin",
+      "locale": "ja-JP",
+      "acceptLanguage": "ja-JP,ja;q=0.9,en;q=0.8"
+    },
+    "fingerprint": {
+      "version": 1,
+      "seed": "alpha",
+      "platform": "MacIntel",
+      "platformName": "macOS",
+      "host": "darwin",
+      "locale": "ja-JP",
+      "timezoneId": "Asia/Tokyo",
+      "languages": [
+        "ja-JP",
+        "ja",
+        "en"
+      ],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "chromeMajor": "159",
+      "hardwareConcurrency": 8,
+      "deviceMemory": 8,
+      "screen": {
+        "width": 2560,
+        "height": 1440,
+        "availWidth": 2560,
+        "availHeight": 1415,
+        "colorDepth": 24,
+        "pixelDepth": 24,
+        "devicePixelRatio": 2
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1328
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "canvasSeed": 511879065,
+      "audioSeed": 3722315144,
+      "fonts": [
+        "Helvetica",
+        "Helvetica Neue",
+        "Arial",
+        "Times New Roman",
+        "Courier New",
+        "Verdana",
+        "Georgia",
+        "Trebuchet MS",
+        "Monaco",
+        "Menlo",
+        "Arial Black",
+        "Comic Sans MS",
+        "Impact",
+        "Tahoma",
+        "Palatino"
+      ],
+      "speechVoices": [
+        {
+          "name": "Kyoko",
+          "lang": "ja-JP",
+          "voiceURI": "Kyoko",
+          "localService": true,
+          "default": true
+        },
+        {
+          "name": "Otoya",
+          "lang": "ja-JA",
+          "voiceURI": "Otoya",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Google US English",
+          "lang": "en-US",
+          "voiceURI": "Google US English",
+          "localService": false,
+          "default": false
+        }
+      ],
+      "uaData": {
+        "brands": [
+          [
+            "Chromium",
+            "159"
+          ],
+          [
+            "Google Chrome",
+            "159"
+          ],
+          [
+            "Not_A Brand",
+            "99"
+          ]
+        ],
+        "platform": "macOS",
+        "platformVersion": "14.5.0",
+        "mobile": false,
+        "architecture": "x86",
+        "bitness": "64",
+        "uaFullVersion": "159.0.0.0"
+      }
+    }
+  },
+  {
+    "name": "win32-en",
+    "options": {
+      "seed": "beta",
+      "platform": "win32",
+      "locale": "en-US"
+    },
+    "fingerprint": {
+      "version": 1,
+      "seed": "beta",
+      "platform": "Win32",
+      "platformName": "Windows",
+      "host": "win32",
+      "locale": "en-US",
+      "timezoneId": "Pacific/Honolulu",
+      "languages": [
+        "en-US",
+        "en"
+      ],
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "chromeMajor": "159",
+      "hardwareConcurrency": 12,
+      "deviceMemory": 4,
+      "screen": {
+        "width": 1366,
+        "height": 768,
+        "availWidth": 1366,
+        "availHeight": 728,
+        "colorDepth": 24,
+        "pixelDepth": 24,
+        "devicePixelRatio": 1
+      },
+      "viewport": {
+        "width": 1366,
+        "height": 641
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Intel)",
+        "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+      },
+      "canvasSeed": 2883942479,
+      "audioSeed": 3330221410,
+      "fonts": [
+        "Arial",
+        "Times New Roman",
+        "Courier New",
+        "Segoe UI",
+        "Tahoma",
+        "Verdana",
+        "Georgia",
+        "Calibri",
+        "Cambria",
+        "Consolas",
+        "Microsoft Sans Serif",
+        "Trebuchet MS",
+        "Impact",
+        "Comic Sans MS",
+        "Palatino Linotype"
+      ],
+      "speechVoices": [
+        {
+          "name": "Karen",
+          "lang": "en-US",
+          "voiceURI": "Karen",
+          "localService": true,
+          "default": true
+        },
+        {
+          "name": "Daniel",
+          "lang": "en-US",
+          "voiceURI": "Daniel",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Samantha",
+          "lang": "en-US",
+          "voiceURI": "Samantha",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Google US English",
+          "lang": "en-US",
+          "voiceURI": "Google US English",
+          "localService": false,
+          "default": false
+        }
+      ],
+      "uaData": {
+        "brands": [
+          [
+            "Chromium",
+            "159"
+          ],
+          [
+            "Google Chrome",
+            "159"
+          ],
+          [
+            "Not_A Brand",
+            "99"
+          ]
+        ],
+        "platform": "Windows",
+        "platformVersion": "10.0.0",
+        "mobile": false,
+        "architecture": "x86",
+        "bitness": "64",
+        "uaFullVersion": "159.0.0.0"
+      }
+    }
+  },
+  {
+    "name": "linux-de",
+    "options": {
+      "seed": "gamma",
+      "platform": "linux",
+      "locale": "de-DE",
+      "acceptLanguage": "de-DE,de;q=0.9,en;q=0.8"
+    },
+    "fingerprint": {
+      "version": 1,
+      "seed": "gamma",
+      "platform": "Linux x86_64",
+      "platformName": "Linux",
+      "host": "linux",
+      "locale": "de-DE",
+      "timezoneId": "Europe/Vienna",
+      "languages": [
+        "de-DE",
+        "de",
+        "en"
+      ],
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "chromeMajor": "159",
+      "hardwareConcurrency": 4,
+      "deviceMemory": 16,
+      "screen": {
+        "width": 1920,
+        "height": 1080,
+        "availWidth": 1920,
+        "availHeight": 1080,
+        "colorDepth": 24,
+        "pixelDepth": 24,
+        "devicePixelRatio": 1
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 993
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Mesa)",
+        "renderer": "ANGLE (Mesa, llvmpipe (LLVM 15.0.7, 256 bits), OpenGL 4.5)"
+      },
+      "canvasSeed": 143109488,
+      "audioSeed": 976301035,
+      "fonts": [
+        "DejaVu Sans",
+        "DejaVu Serif",
+        "DejaVu Sans Mono",
+        "Liberation Sans",
+        "Liberation Serif",
+        "Liberation Mono",
+        "Noto Sans",
+        "Ubuntu",
+        "Cantarell",
+        "FreeSans",
+        "Nimbus Sans"
+      ],
+      "speechVoices": [
+        {
+          "name": "Petra",
+          "lang": "de-DE",
+          "voiceURI": "Petra",
+          "localService": true,
+          "default": true
+        },
+        {
+          "name": "Petra",
+          "lang": "de-DE",
+          "voiceURI": "Petra",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Google US English",
+          "lang": "en-US",
+          "voiceURI": "Google US English",
+          "localService": false,
+          "default": false
+        }
+      ],
+      "uaData": {
+        "brands": [
+          [
+            "Chromium",
+            "159"
+          ],
+          [
+            "Google Chrome",
+            "159"
+          ],
+          [
+            "Not_A Brand",
+            "99"
+          ]
+        ],
+        "platform": "Linux",
+        "platformVersion": "6.5.0",
+        "mobile": false,
+        "architecture": "x86",
+        "bitness": "64",
+        "uaFullVersion": "159.0.0.0"
+      }
+    }
+  },
+  {
+    "name": "darwin-overrides",
+    "options": {
+      "seed": "delta",
+      "platform": "darwin",
+      "locale": "fr-FR",
+      "overrides": {
+        "hardwareConcurrency": 16,
+        "deviceMemory": 32,
+        "fonts": [
+          "Arial",
+          "Menlo"
+        ]
+      }
+    },
+    "fingerprint": {
+      "version": 1,
+      "seed": "delta",
+      "platform": "MacIntel",
+      "platformName": "macOS",
+      "host": "darwin",
+      "locale": "fr-FR",
+      "timezoneId": "Europe/Paris",
+      "languages": [
+        "fr-FR",
+        "fr",
+        "en"
+      ],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "chromeMajor": "159",
+      "hardwareConcurrency": 16,
+      "deviceMemory": 32,
+      "screen": {
+        "width": 2560,
+        "height": 1440,
+        "availWidth": 2560,
+        "availHeight": 1415,
+        "colorDepth": 24,
+        "pixelDepth": 24,
+        "devicePixelRatio": 2
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1328
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "canvasSeed": 1323103667,
+      "audioSeed": 1188230114,
+      "fonts": [
+        "Arial",
+        "Menlo"
+      ],
+      "speechVoices": [
+        {
+          "name": "Amelie",
+          "lang": "fr-FR",
+          "voiceURI": "Amelie",
+          "localService": true,
+          "default": true
+        },
+        {
+          "name": "Amelie",
+          "lang": "fr-FR",
+          "voiceURI": "Amelie",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Amelie",
+          "lang": "fr-FR",
+          "voiceURI": "Amelie",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Thomas",
+          "lang": "fr-FR",
+          "voiceURI": "Thomas",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Google US English",
+          "lang": "en-US",
+          "voiceURI": "Google US English",
+          "localService": false,
+          "default": false
+        }
+      ],
+      "uaData": {
+        "brands": [
+          [
+            "Chromium",
+            "159"
+          ],
+          [
+            "Google Chrome",
+            "159"
+          ],
+          [
+            "Not_A Brand",
+            "99"
+          ]
+        ],
+        "platform": "macOS",
+        "platformVersion": "14.5.0",
+        "mobile": false,
+        "architecture": "x86",
+        "bitness": "64",
+        "uaFullVersion": "159.0.0.0"
+      }
+    }
+  },
+  {
+    "name": "darwin-custom-ua",
+    "options": {
+      "seed": "epsilon",
+      "platform": "darwin",
+      "locale": "zh-TW",
+      "acceptLanguage": "zh-TW,zh;q=0.9,en;q=0.8",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+    },
+    "fingerprint": {
+      "version": 1,
+      "seed": "epsilon",
+      "platform": "MacIntel",
+      "platformName": "macOS",
+      "host": "darwin",
+      "locale": "zh-TW",
+      "timezoneId": "Asia/Taipei",
+      "languages": [
+        "zh-TW",
+        "zh",
+        "en"
+      ],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+      "chromeMajor": "140",
+      "hardwareConcurrency": 12,
+      "deviceMemory": 8,
+      "screen": {
+        "width": 2560,
+        "height": 1440,
+        "availWidth": 2560,
+        "availHeight": 1415,
+        "colorDepth": 24,
+        "pixelDepth": 24,
+        "devicePixelRatio": 2
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1328
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Apple)",
+        "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+      },
+      "canvasSeed": 1682800126,
+      "audioSeed": 4090745973,
+      "fonts": [
+        "Helvetica",
+        "Helvetica Neue",
+        "Arial",
+        "Times New Roman",
+        "Courier New",
+        "Verdana",
+        "Georgia",
+        "Trebuchet MS",
+        "Monaco",
+        "Menlo",
+        "Arial Black",
+        "Comic Sans MS",
+        "Impact",
+        "Tahoma",
+        "Palatino"
+      ],
+      "speechVoices": [
+        {
+          "name": "Ting-Ting",
+          "lang": "zh-TW",
+          "voiceURI": "Ting-Ting",
+          "localService": true,
+          "default": true
+        },
+        {
+          "name": "Ting-Ting",
+          "lang": "zh-ZH",
+          "voiceURI": "Ting-Ting",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Mei-Jia",
+          "lang": "zh-ZH",
+          "voiceURI": "Mei-Jia",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Ting-Ting",
+          "lang": "zh-ZH",
+          "voiceURI": "Ting-Ting",
+          "localService": true,
+          "default": false
+        },
+        {
+          "name": "Google US English",
+          "lang": "en-US",
+          "voiceURI": "Google US English",
+          "localService": false,
+          "default": false
+        }
+      ],
+      "uaData": {
+        "brands": [
+          [
+            "Chromium",
+            "140"
+          ],
+          [
+            "Google Chrome",
+            "140"
+          ],
+          [
+            "Not_A Brand",
+            "99"
+          ]
+        ],
+        "platform": "macOS",
+        "platformVersion": "14.5.0",
+        "mobile": false,
+        "architecture": "x86",
+        "bitness": "64",
+        "uaFullVersion": "140.0.0.0"
+      }
+    }
+  }
+]

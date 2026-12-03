@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import math
 import os
+import sys
 import threading
 from typing import Any
 from weakref import WeakKeyDictionary
@@ -50,6 +51,70 @@ from ._pool import (
 from ._profiles import ClearanceBindingWarning, ProfileLockedError, ProfileManager, validate_profile_name
 from ._proxy_router import ProxyRouter
 from ._tls_trust import chromium_trust_args, describe_ca_trust, load_ca_certificates
+from ._stealth import (
+    STEALTH_FLAGS,
+    build_stealth_script,
+    notification_permission_from,
+    resolve_stealth_option,
+    stealth_init_source,
+)
+from ._fingerprint import (
+    FINGERPRINT_VERSION,
+    build_fingerprint_script,
+    derive_fingerprint,
+    fingerprint_file_path,
+    load_fingerprint,
+    resolve_fingerprint,
+    resolve_fingerprint_option,
+    save_fingerprint,
+    seed_for_profile,
+    fingerprint_init_source,
+    summarize_fingerprint,
+    user_agent_for,
+)
+from ._consistency import (
+    REGION_TIMEZONES,
+    assert_fingerprint_coherence,
+    assert_fingerprint_coherence_async,
+    coherence_script,
+    collect_page_snapshot,
+    coherence_source,
+    collect_page_snapshot_async,
+    failed_checks,
+    snapshot_script,
+    snapshot_source,
+)
+from ._behavior import (
+    bezier_path,
+    challenge_layer,
+    create_rng,
+    human_hover_jitter,
+    human_hover_jitter_async,
+    human_mouse_move,
+    human_mouse_move_async,
+    human_pause,
+    human_pause_async,
+    human_scroll,
+    human_scroll_async,
+    is_challenge_status,
+    locate_turnstile,
+    locate_turnstile_async,
+    pointer_duration_ms,
+    scroll_plan,
+    solve_turnstile,
+    solve_turnstile_async,
+    wait_for_clearance,
+    wait_for_clearance_async,
+)
+from ._challenge import (
+    challenge_preset,
+    current_exit_ip,
+    current_exit_ip_async,
+    remember_clearance,
+    reuse_clearance,
+    visit_with_challenge,
+    visit_with_challenge_async,
+)
 from ._webrtc import chromium_webrtc_args, resolve_webrtc_policy
 
 __all__ = [
@@ -61,6 +126,22 @@ __all__ = [
     "get_process_tree_rss_mb", "headful_preset", "kill_process_tree",
     "load_ca_certificates", "lookup_exit_geo", "resolve_region_settings", "resolve_webrtc_policy",
     "validate_profile_name",
+    # stealth / fingerprint surface
+    "resolve_stealth_option", "resolve_fingerprint_option", "derive_fingerprint", "summarize_fingerprint",
+    "build_stealth_script", "build_fingerprint_script", "notification_permission_from",
+    "seed_for_profile", "fingerprint_file_path", "load_fingerprint", "save_fingerprint", "user_agent_for",
+    # behaviour engine + challenge flow
+    "challenge_preset", "challenge_layer", "create_rng", "bezier_path", "pointer_duration_ms", "scroll_plan",
+    "human_mouse_move", "human_mouse_move_async", "human_hover_jitter", "human_hover_jitter_async",
+    "human_scroll", "human_scroll_async", "human_pause", "human_pause_async", "is_challenge_status",
+    "wait_for_clearance", "wait_for_clearance_async", "locate_turnstile", "locate_turnstile_async",
+    "solve_turnstile", "solve_turnstile_async", "visit_with_challenge", "visit_with_challenge_async",
+    "reuse_clearance", "remember_clearance", "current_exit_ip", "current_exit_ip_async",
+    # consistency self-check
+    "collect_page_snapshot", "collect_page_snapshot_async", "assert_fingerprint_coherence",
+    "assert_fingerprint_coherence_async", "failed_checks", "snapshot_script", "coherence_script",
+    "REGION_TIMEZONES", "FINGERPRINT_VERSION", "STEALTH_FLAGS", "stealth_init_source",
+    "fingerprint_init_source", "snapshot_source", "coherence_source",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]
@@ -440,11 +521,13 @@ class Browser(_SyncHandle):
         proxy_health_check: Any = False,
         on_proxy_error: Any = None,
         ca_trust: dict[str, Any] | None = None,
+        scripts: list[str] | None = None,
     ):
         super().__init__(
             resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust
         )
         self._defaults = defaults
+        self._scripts = list(scripts or [])
         self._proxy_health_check = proxy_health_check
         self._on_proxy_error = on_proxy_error
 
@@ -483,6 +566,7 @@ class Browser(_SyncHandle):
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
         _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
+        _install_scripts(created, self._scripts)
         return created
 
     def new_page(self, **options):
@@ -497,6 +581,7 @@ class Browser(_SyncHandle):
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
         _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
+        _install_scripts(created, self._scripts)
         return created
 
 
@@ -673,11 +758,13 @@ class AsyncBrowser(_AsyncHandle):
         proxy_health_check: Any = False,
         on_proxy_error: Any = None,
         ca_trust: dict[str, Any] | None = None,
+        scripts: list[str] | None = None,
     ):
         super().__init__(
             resource, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust
         )
         self._defaults = defaults
+        self._scripts = list(scripts or [])
         self._proxy_health_check = proxy_health_check
         self._on_proxy_error = on_proxy_error
 
@@ -716,6 +803,7 @@ class AsyncBrowser(_AsyncHandle):
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
         _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
+        await _install_scripts_async(created, self._scripts)
         return created
 
     async def new_page(self, **options):
@@ -730,6 +818,7 @@ class AsyncBrowser(_AsyncHandle):
         if ctx_bridge is not None:
             _attach_child_bridge_close(created, ctx_bridge, self._child_bridges)
         _install_hooks(created, ctx_bridge or self._bridge, self._ca_trust)
+        await _install_scripts_async(created, self._scripts)
         return created
 
 
@@ -766,6 +855,210 @@ class AsyncBrowserContext(_AsyncHandle):
         return browser is None or _is_connected(browser)
 
 
+def _accept_language_of(headers: Any) -> str | None:
+    if not isinstance(headers, dict):
+        return None
+    for key, value in headers.items():
+        if str(key).lower() == "accept-language":
+            return str(value)
+    return None
+
+
+def _accept_language_string(tags: list[str]) -> str:
+    return ",".join(tag if index == 0 else f"{tag};q={max(0.1, 1 - 0.1 * index):.1f}" for index, tag in enumerate(tags))
+
+
+def _de_headless_user_agent(user_agent: Any) -> Any:
+    return user_agent.replace("HeadlessChrome", "Chrome") if isinstance(user_agent, str) else user_agent
+
+
+def _host_platform() -> str:
+    if sys.platform == "darwin":
+        return "darwin"
+    if sys.platform in ("win32", "cygwin"):
+        return "win32"
+    return "linux"
+
+
+def _navigator_platform_for(host: str) -> str:
+    if host == "darwin":
+        return "MacIntel"
+    if host == "win32":
+        return "Win32"
+    return "Linux x86_64"
+
+
+def _languages_for_worker(settings: dict[str, Any]) -> list[str] | None:
+    header = _accept_language_of(settings.get("extra_http_headers"))
+    tags: list[str] = []
+    if header:
+        for part in header.split(","):
+            tag = part.split(";")[0].strip()
+            if tag and tag not in tags:
+                tags.append(tag)
+    locale = settings.get("locale")
+    if locale and locale not in tags:
+        tags.insert(0, locale)
+    if not tags:
+        return None
+    primary = tags[0].replace("_", "-").split("-")[0]
+    if primary and primary not in tags:
+        tags.append(primary)
+    if "en" not in tags and primary != "en":
+        tags.append("en")
+    return tags[:4]
+
+
+def _user_agent_metadata_for(user_agent: Any, host: str) -> dict[str, Any]:
+    major = "159"
+    text = str(user_agent or "")
+    if "Chrome/" in text:
+        digits = ""
+        for char in text.split("Chrome/", 1)[1]:
+            if char.isdigit():
+                digits += char
+            else:
+                break
+        if digits:
+            major = digits
+    return {
+        "brands": [["Chromium", major], ["Google Chrome", major], ["Not_A Brand", "99"]],
+        "platform": "macOS" if host == "darwin" else "Windows" if host == "win32" else "Linux",
+        "platformVersion": "14.5.0" if host == "darwin" else "10.0.0" if host == "win32" else "6.5.0",
+        "mobile": False,
+        "architecture": "x86",
+        "bitness": "64",
+        "uaFullVersion": major + ".0.0.0",
+    }
+
+
+def _apply_fingerprint_settings(settings: dict[str, Any], fingerprint: dict[str, Any]) -> None:
+    if not fingerprint:
+        return
+    viewport = settings.get("viewport")
+    if viewport is None:
+        settings["viewport"] = dict(fingerprint["viewport"])
+        settings.pop("no_viewport", None)
+    if "device_scale_factor" not in settings:
+        settings["device_scale_factor"] = fingerprint["screen"]["devicePixelRatio"]
+    if "user_agent" not in settings:
+        settings["user_agent"] = fingerprint["userAgent"]
+    if settings.get("locale") is None and fingerprint.get("locale"):
+        settings["locale"] = fingerprint["locale"]
+    if settings.get("timezone_id") is None and fingerprint.get("timezoneId"):
+        settings["timezone_id"] = fingerprint["timezoneId"]
+    if _accept_language_of(settings.get("extra_http_headers")) is None:
+        headers = dict(settings.get("extra_http_headers") or {})
+        headers["Accept-Language"] = _accept_language_string(fingerprint.get("languages") or [])
+        settings["extra_http_headers"] = headers
+
+
+def _prepare_page_identity(
+    *,
+    settings: dict[str, Any],
+    stealth_option: dict[str, Any] | None,
+    fingerprint_option: dict[str, Any] | None,
+    user_data_dir: str | os.PathLike[str] | None,
+    headless: bool,
+) -> dict[str, Any]:
+    """Mirror of the JS preparePageIdentity: mutate the context settings, return the init scripts."""
+    host = _host_platform()
+    fingerprint: dict[str, Any] | None = None
+    if fingerprint_option:
+        fingerprint = resolve_fingerprint(
+            user_data_dir=user_data_dir,
+            option=fingerprint_option,
+            platform=host,
+            locale=settings.get("locale"),
+            accept_language=_accept_language_of(settings.get("extra_http_headers")),
+            user_agent=settings.get("user_agent"),
+        )
+        _apply_fingerprint_settings(settings, fingerprint["fingerprint"])
+    elif stealth_option and settings.get("user_agent") is None:
+        settings["user_agent"] = user_agent_for(platform=host)
+    if stealth_option and settings.get("user_agent") is not None:
+        settings["user_agent"] = _de_headless_user_agent(settings.get("user_agent"))
+
+    record = fingerprint["fingerprint"] if fingerprint else None
+    user_agent_data = record["uaData"] if record else (_user_agent_metadata_for(settings.get("user_agent"), host) if stealth_option else None)
+    scripts: list[str] = []
+    stealth_script = build_stealth_script(
+        stealth_option,
+        permissions=settings.get("permissions"),
+        user_agent_data=user_agent_data,
+        headless=bool(headless),
+        hardware_concurrency=record["hardwareConcurrency"] if record else None,
+        device_memory=record["deviceMemory"] if record else 8,
+        device_seed=record["canvasSeed"] if record else None,
+        platform=record["platform"] if record else _navigator_platform_for(host),
+        languages=record["languages"] if record else _languages_for_worker(settings),
+        user_agent=settings.get("user_agent"),
+    )
+    if stealth_script:
+        scripts.append(stealth_script)
+    fingerprint_script = build_fingerprint_script(record)
+    if fingerprint_script:
+        scripts.append(fingerprint_script)
+    return {
+        "scripts": scripts,
+        "stealth": stealth_option,
+        "fingerprint": fingerprint,
+        "webrtc_policy": None,
+    }
+
+
+def _auto_webrtc_policy(explicit: str | None, stealth_option: dict[str, Any] | None, bridge: Any) -> str | None:
+    """Under a proxy the page-level filter alone is not enough; mirror the JS auto policy."""
+    if explicit:
+        return explicit
+    stealth_webrtc = bool(stealth_option and stealth_option["settings"].get("webrtc", True))
+    return "disable_non_proxied_udp" if bridge is not None and stealth_webrtc else None
+
+
+def _install_scripts(target: Any, scripts: list[str]) -> None:
+    for script in scripts:
+        try:
+            target.add_init_script(script)
+        except BaseException:
+            break
+
+
+async def _install_scripts_async(target: Any, scripts: list[str]) -> None:
+    for script in scripts:
+        try:
+            pending = target.add_init_script(script)
+            if inspect.isawaitable(pending):
+                await pending
+        except BaseException:
+            break
+
+
+def _attach_identity(target: Any, prepared: dict[str, Any] | None) -> None:
+    if target is None or not prepared:
+        return
+    stealth = prepared.get("stealth")
+    fingerprint = prepared.get("fingerprint")
+    if stealth:
+        def stealth_info() -> dict[str, Any]:
+            return {
+                "enabled": True,
+                "settings": dict(stealth["settings"]),
+                "plugins": list(stealth["plugins"]),
+                "webrtcPolicy": prepared.get("webrtc_policy"),
+            }
+        try:
+            target.stealth_info = stealth_info
+        except BaseException:
+            pass
+    if fingerprint:
+        def fingerprint_info() -> dict[str, Any] | None:
+            return summarize_fingerprint(fingerprint["fingerprint"])
+        try:
+            target.fingerprint_info = fingerprint_info
+        except BaseException:
+            pass
+
+
 def launch(
     headless: Any = UNSET,
     *,
@@ -780,6 +1073,8 @@ def launch(
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     webrtc_leak_prevention: Any = False,
+    stealth: Any = None,
+    fingerprint: Any = None,
     **options: Any,
 ) -> Browser:
     """Start an independent browser. Context options become defaults for new pages/contexts."""
@@ -787,23 +1082,37 @@ def launch(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
     defaults = _context_options(options)
+    _identity_settings = defaults
+    _identity_dir = None
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    stealth_option = resolve_stealth_option(stealth)
+    fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
+    prepared: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = lookup_exit_geo(
                 geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan), ca_trust=ca_trust
             )
             _apply_geoip_defaults(defaults, exit_geo, geoip_cfg)
+        prepared = _prepare_page_identity(
+            settings=_identity_settings,
+            stealth_option=stealth_option,
+            fingerprint_option=fingerprint_option,
+            user_data_dir=_identity_dir,
+            headless=bool(launch_opts.get("headless")),
+        )
+        prepared["webrtc_policy"] = webrtc_policy
         if xvfb_cfg is not None:
             xvfb_session = XvfbSession(xvfb_cfg)
             launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
@@ -817,7 +1126,7 @@ def launch(
         _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return Browser(
+    wrapped = Browser(
         browser,
         owner,
         defaults,
@@ -827,7 +1136,10 @@ def launch(
         proxy_health_check=proxy_health_check,
         on_proxy_error=on_proxy_error,
         ca_trust=ca_trust,
+        scripts=prepared["scripts"] if prepared else None,
     )
+    _attach_identity(wrapped, prepared)
+    return wrapped
 
 
 async def launch_async(
@@ -844,6 +1156,8 @@ async def launch_async(
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     webrtc_leak_prevention: Any = False,
+    stealth: Any = None,
+    fingerprint: Any = None,
     **options: Any,
 ) -> AsyncBrowser:
     """Start an independent asynchronous browser."""
@@ -851,17 +1165,23 @@ async def launch_async(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
     defaults = _context_options(options)
+    _identity_settings = defaults
+    _identity_dir = None
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    stealth_option = resolve_stealth_option(stealth)
+    fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
+    prepared: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = await asyncio.to_thread(
@@ -872,6 +1192,14 @@ async def launch_async(
                 ca_trust=ca_trust,
             )
             _apply_geoip_defaults(defaults, exit_geo, geoip_cfg)
+        prepared = _prepare_page_identity(
+            settings=_identity_settings,
+            stealth_option=stealth_option,
+            fingerprint_option=fingerprint_option,
+            user_data_dir=_identity_dir,
+            headless=bool(launch_opts.get("headless")),
+        )
+        prepared["webrtc_policy"] = webrtc_policy
         if xvfb_cfg is not None:
             xvfb_session = await asyncio.to_thread(XvfbSession, xvfb_cfg)
             launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
@@ -885,7 +1213,7 @@ async def launch_async(
         _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowser(
+    wrapped = AsyncBrowser(
         browser,
         owner,
         defaults,
@@ -895,7 +1223,10 @@ async def launch_async(
         proxy_health_check=proxy_health_check,
         on_proxy_error=on_proxy_error,
         ca_trust=ca_trust,
+        scripts=prepared["scripts"] if prepared else None,
     )
+    _attach_identity(wrapped, prepared)
+    return wrapped
 
 
 def launch_context(
@@ -912,6 +1243,8 @@ def launch_context(
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     webrtc_leak_prevention: Any = False,
+    stealth: Any = None,
+    fingerprint: Any = None,
     **options: Any,
 ) -> BrowserContext:
     """Open an ephemeral context in a dedicated browser."""
@@ -919,23 +1252,37 @@ def launch_context(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
     settings = _context_options(options)
+    _identity_settings = settings
+    _identity_dir = None
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    stealth_option = resolve_stealth_option(stealth)
+    fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
+    prepared: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = lookup_exit_geo(
                 geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan), ca_trust=ca_trust
             )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        prepared = _prepare_page_identity(
+            settings=_identity_settings,
+            stealth_option=stealth_option,
+            fingerprint_option=fingerprint_option,
+            user_data_dir=_identity_dir,
+            headless=bool(launch_opts.get("headless")),
+        )
+        prepared["webrtc_policy"] = webrtc_policy
         if xvfb_cfg is not None:
             xvfb_session = XvfbSession(xvfb_cfg)
             launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
@@ -954,7 +1301,11 @@ def launch_context(
         _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return BrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    _install_scripts(ctx, prepared["scripts"] if prepared else [])
+    _attach_identity(ctx, prepared)
+    wrapped = BrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    _attach_identity(wrapped, prepared)
+    return wrapped
 
 
 async def launch_context_async(
@@ -971,6 +1322,8 @@ async def launch_context_async(
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     webrtc_leak_prevention: Any = False,
+    stealth: Any = None,
+    fingerprint: Any = None,
     **options: Any,
 ) -> AsyncBrowserContext:
     """Open an asynchronous ephemeral context in a dedicated browser."""
@@ -978,17 +1331,23 @@ async def launch_context_async(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
     settings = _context_options(options)
+    _identity_settings = settings
+    _identity_dir = None
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    stealth_option = resolve_stealth_option(stealth)
+    fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
+    prepared: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = await asyncio.to_thread(
@@ -999,6 +1358,14 @@ async def launch_context_async(
                 ca_trust=ca_trust,
             )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        prepared = _prepare_page_identity(
+            settings=_identity_settings,
+            stealth_option=stealth_option,
+            fingerprint_option=fingerprint_option,
+            user_data_dir=_identity_dir,
+            headless=bool(launch_opts.get("headless")),
+        )
+        prepared["webrtc_policy"] = webrtc_policy
         if xvfb_cfg is not None:
             xvfb_session = await asyncio.to_thread(XvfbSession, xvfb_cfg)
             launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
@@ -1017,7 +1384,11 @@ async def launch_context_async(
         _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    await _install_scripts_async(ctx, prepared["scripts"] if prepared else [])
+    _attach_identity(ctx, prepared)
+    wrapped = AsyncBrowserContext(ctx, owner, parent=browser, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    _attach_identity(wrapped, prepared)
+    return wrapped
 
 
 def launch_persistent_context(
@@ -1035,6 +1406,8 @@ def launch_persistent_context(
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     webrtc_leak_prevention: Any = False,
+    stealth: Any = None,
+    fingerprint: Any = None,
     **options: Any,
 ) -> BrowserContext:
     """Open Chromium using the given profile directory and let Chromium persist its state."""
@@ -1043,23 +1416,37 @@ def launch_persistent_context(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
     settings = _context_options(options, persistent=True)
+    _identity_settings = settings
+    _identity_dir = user_data_dir
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    stealth_option = resolve_stealth_option(stealth)
+    fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = activate_proxy_plan(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
+    prepared: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = lookup_exit_geo(
                 geoip_cfg, bridge=bridge, cache_key=_proxy_cache_key(bridge, proxy_plan), ca_trust=ca_trust
             )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        prepared = _prepare_page_identity(
+            settings=_identity_settings,
+            stealth_option=stealth_option,
+            fingerprint_option=fingerprint_option,
+            user_data_dir=_identity_dir,
+            headless=bool(launch_opts.get("headless")),
+        )
+        prepared["webrtc_policy"] = webrtc_policy
         if xvfb_cfg is not None:
             xvfb_session = XvfbSession(xvfb_cfg)
             launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
@@ -1075,7 +1462,11 @@ def launch_persistent_context(
         _close_bridges(bridge, None, xvfb_session)
         owner.release()
         raise
-    return BrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    _install_scripts(ctx, prepared["scripts"] if prepared else [])
+    _attach_identity(ctx, prepared)
+    wrapped = BrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    _attach_identity(wrapped, prepared)
+    return wrapped
 
 
 async def launch_persistent_context_async(
@@ -1093,6 +1484,8 @@ async def launch_persistent_context_async(
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
     webrtc_leak_prevention: Any = False,
+    stealth: Any = None,
+    fingerprint: Any = None,
     **options: Any,
 ) -> AsyncBrowserContext:
     """Open an asynchronous Chromium context using the given profile directory."""
@@ -1101,17 +1494,23 @@ async def launch_persistent_context_async(
         headless, timeout, xvfb, slow_mo=slow_mo, downloads_path=downloads_path
     )
     settings = _context_options(options, persistent=True)
+    _identity_settings = settings
+    _identity_dir = user_data_dir
     geoip_cfg = validate_geoip_option(geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    stealth_option = resolve_stealth_option(stealth)
+    fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
     proxy_plan = resolve_proxy_plan(proxy, proxy_bypass)
     launch_patch, _, bridge = await _activate_proxy_plan_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
+    prepared: dict[str, Any] | None = None
     try:
         if geoip_cfg is not None:
             exit_geo = await asyncio.to_thread(
@@ -1122,6 +1521,14 @@ async def launch_persistent_context_async(
                 ca_trust=ca_trust,
             )
             _apply_geoip_defaults(settings, exit_geo, geoip_cfg)
+        prepared = _prepare_page_identity(
+            settings=_identity_settings,
+            stealth_option=stealth_option,
+            fingerprint_option=fingerprint_option,
+            user_data_dir=_identity_dir,
+            headless=bool(launch_opts.get("headless")),
+        )
+        prepared["webrtc_policy"] = webrtc_policy
         if xvfb_cfg is not None:
             xvfb_session = await asyncio.to_thread(XvfbSession, xvfb_cfg)
             launch_opts = {**launch_opts, "env": {**os.environ, "DISPLAY": xvfb_session.display}}
@@ -1137,7 +1544,11 @@ async def launch_persistent_context_async(
         _close_bridges(bridge, None, xvfb_session)
         await owner.release()
         raise
-    return AsyncBrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    await _install_scripts_async(ctx, prepared["scripts"] if prepared else [])
+    _attach_identity(ctx, prepared)
+    wrapped = AsyncBrowserContext(ctx, owner, bridge=bridge, xvfb_session=xvfb_session, exit_geo=exit_geo, ca_trust=ca_trust)
+    _attach_identity(wrapped, prepared)
+    return wrapped
 
 
 class BrowserPool(_BrowserPool):

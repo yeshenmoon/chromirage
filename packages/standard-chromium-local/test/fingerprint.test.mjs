@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { chromium } from "playwright";
+import { launchContext, launchPersistentContext } from "../index.js";
+import {
+  FINGERPRINT_INIT_SOURCE,
+  FINGERPRINT_VERSION,
+  deriveFingerprint,
+  fingerprintFilePath,
+  loadFingerprint,
+  resolveFingerprint,
+  resolveFingerprintOption,
+  seedForProfile,
+  summarizeFingerprint,
+  userAgentFor,
+} from "../fingerprint.js";
+import { collectPageSnapshot } from "../consistency.js";
+
+const hasChromium = (() => {
+  try {
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+})();
+
+async function inPage(options) {
+  const ctx = await launchContext({ proxy: null, headless: true, ...options });
+  try {
+    const page = await ctx.newPage();
+    await page.goto("about:blank");
+    const raw = await collectPageSnapshot(page, { probeFonts: ["Arial", "Helvetica"] });
+    return { raw, info: ctx.fingerprintInfo ? ctx.fingerprintInfo() : null };
+  } finally {
+    await ctx.close();
+  }
+}
+
+describe("fingerprint option validation", () => {
+  it("keeps the Python vendored copy byte-identical to the JS source", () => {
+    const vendored = new URL(
+      "../../../python/src/local_chromium/_page_scripts/fingerprint_init.js",
+      import.meta.url
+    );
+    assert.equal(readFileSync(vendored, "utf8"), FINGERPRINT_INIT_SOURCE, "run scripts/sync_page_scripts.py");
+  });
+
+  it("accepts booleans, seeds and explicit overrides, and rejects nonsense", () => {
+    assert.equal(resolveFingerprintOption(undefined), null);
+    assert.equal(resolveFingerprintOption(false), null);
+    assert.deepEqual(resolveFingerprintOption(true), { enabled: true, seed: null, platform: null, overrides: {} });
+    assert.equal(resolveFingerprintOption("abc").seed, "abc");
+    const configured = resolveFingerprintOption({
+      seed: "seed-1",
+      platform: "Windows",
+      hardwareConcurrency: 12,
+      deviceMemory: 16,
+      fonts: ["Arial"],
+    });
+    assert.equal(configured.platform, "win32");
+    assert.equal(configured.overrides.hardwareConcurrency, 12);
+    assert.deepEqual(configured.overrides.fonts, ["Arial"]);
+    assert.throws(() => resolveFingerprintOption("  "), /non-empty string/);
+    assert.throws(() => resolveFingerprintOption({ platform: "beos" }), /platform must be one of/);
+    assert.throws(() => resolveFingerprintOption({ hardwareConcurrency: 0 }), /between 1 and 64/);
+    assert.throws(() => resolveFingerprintOption({ deviceMemory: 3 }), /deviceMemory must be/);
+    assert.throws(() => resolveFingerprintOption({ fonts: [] }), /non-empty array/);
+    assert.throws(() => resolveFingerprintOption({ nope: 1 }), /unsupported option "nope"/);
+  });
+});
+
+describe("fingerprint derivation", () => {
+  it("is deterministic per seed and different across seeds", () => {
+    const a = deriveFingerprint({ seed: "alpha", platform: "darwin", locale: "ja-JP", acceptLanguage: "ja-JP,ja;q=0.9,en;q=0.8" });
+    const a2 = deriveFingerprint({ seed: "alpha", platform: "darwin", locale: "ja-JP", acceptLanguage: "ja-JP,ja;q=0.9,en;q=0.8" });
+    const b = deriveFingerprint({ seed: "beta", platform: "darwin", locale: "ja-JP" });
+    assert.deepEqual(a, a2);
+    assert.notEqual(a.canvasSeed, b.canvasSeed);
+    assert.notEqual(a.audioSeed, b.audioSeed);
+    assert.notEqual(a.seed, b.seed);
+    assert.equal(a.version, FINGERPRINT_VERSION);
+    assert.equal(a.platform, "MacIntel");
+    assert.deepEqual(a.languages, ["ja-JP", "ja", "en"]);
+    assert.ok(a.speechVoices.length >= 3);
+    assert.equal(a.speechVoices[0].lang, "ja-JP");
+    assert.ok(a.fonts.length > 5);
+    assert.ok(a.webgl.renderer.includes("ANGLE"));
+    assert.ok(a.screen.availHeight <= a.screen.height);
+    assert.ok(a.viewport.height <= a.screen.availHeight);
+  });
+
+  it("keeps the platform-specific chain coherent for Windows and Linux", () => {
+    for (const [platform, navigatorPlatform, token] of [
+      ["win32", "Win32", "Windows NT 10.0"],
+      ["linux", "Linux x86_64", "X11; Linux x86_64"],
+    ]) {
+      const fingerprint = deriveFingerprint({ seed: "platform-" + platform, platform, locale: "en-US" });
+      assert.equal(fingerprint.platform, navigatorPlatform);
+      assert.ok(fingerprint.userAgent.includes(token), fingerprint.userAgent);
+      assert.ok(fingerprint.webgl.renderer.match(/Direct3D|Mesa|OpenGL/), fingerprint.webgl.renderer);
+    }
+    assert.match(userAgentFor({ platform: "win32" }), /Windows NT/);
+  });
+
+  it("derives a stable seed from the profile path and summarizes without the heavy fields", () => {
+    const first = seedForProfile("/tmp/profile-a");
+    assert.equal(first, seedForProfile("/tmp/profile-a"));
+    assert.notEqual(first, seedForProfile("/tmp/profile-b"));
+    assert.equal(seedForProfile("/tmp/profile-a", "explicit"), "explicit");
+
+    const summary = summarizeFingerprint(deriveFingerprint({ seed: "s", platform: "darwin" }));
+    assert.equal(summary.seed, "s");
+    assert.equal(summary.fontCount > 0, true);
+    assert.equal(summary.fonts.length, summary.fontCount);
+  });
+});
+
+describe("fingerprint persistence", () => {
+  it("writes one fingerprint per profile directory and reuses it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-fp-"));
+    try {
+      const option = resolveFingerprintOption(true);
+      const first = resolveFingerprint({ userDataDir: dir, option, platform: "darwin", locale: "de-DE" });
+      assert.equal(first.reused, false);
+      const file = fingerprintFilePath(dir);
+      assert.equal(existsSync(file), true);
+      const stored = JSON.parse(readFileSync(file, "utf8"));
+      assert.equal(stored.seed, first.seed);
+      assert.equal(stored.version, FINGERPRINT_VERSION);
+
+      const second = resolveFingerprint({ userDataDir: dir, option, platform: "darwin", locale: "de-DE" });
+      assert.equal(second.reused, true);
+      assert.deepEqual(second.fingerprint.canvasSeed, first.fingerprint.canvasSeed);
+      assert.deepEqual(second.fingerprint.screen, first.fingerprint.screen);
+
+      const other = resolveFingerprint({ userDataDir: mkdtempSync(join(tmpdir(), "lc-fp2-")), option, platform: "darwin", locale: "de-DE" });
+      assert.notEqual(other.fingerprint.canvasSeed, first.fingerprint.canvasSeed);
+
+      assert.equal(loadFingerprint(dir, "other-seed"), null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("fingerprint against real Chromium", { skip: !hasChromium }, () => {
+  it("exposes the generated hardware, screen, WebGL, fonts and voices, and keeps the same identity across launches", async () => {
+    const first = await inPage({ fingerprint: "stable-seed", locale: "ja-JP", region: "JP" });
+    const second = await inPage({ fingerprint: "stable-seed", locale: "ja-JP", region: "JP" });
+    const info = first.info;
+    assert.ok(info, "fingerprintInfo should be attached");
+
+    const read = raw => ({
+      cores: raw["navigator.hardwareConcurrency"],
+      memory: raw["navigator.deviceMemory"],
+      platform: raw["navigator.platform"],
+      screen: [raw["screen.width"], raw["screen.height"], raw["screen.availWidth"], raw["screen.availHeight"], raw["window.devicePixelRatio"]],
+      renderer: raw["webgl"].renderer,
+      languages: raw["navigator.languages"],
+      canvas: raw["canvas.first"].dataURL,
+      voices: raw["speechSynthesis.voices"],
+    });
+    const a = read(first.raw);
+    const b = read(second.raw);
+
+    assert.equal(a.cores, info.hardwareConcurrency);
+    assert.equal(a.memory, info.deviceMemory);
+    assert.equal(a.platform, info.platform);
+    assert.deepEqual(a.screen, [info.screen.width, info.screen.height, info.screen.availWidth, info.screen.availHeight, info.screen.devicePixelRatio]);
+    assert.equal(a.renderer, info.webgl.renderer);
+    assert.deepEqual(a.languages, ["ja-JP", "ja", "en"]);
+    assert.ok(a.voices > 0);
+    assert.equal(first.raw["fonts.probe"].checked["Arial"], true);
+    assert.deepEqual(a, b);
+  });
+
+  it("gives different profiles different Canvas/Audio fingerprints", async () => {
+    const alpha = await inPage({ fingerprint: "profile-alpha" });
+    const beta = await inPage({ fingerprint: "profile-beta" });
+    assert.notEqual(alpha.raw["canvas.first"].dataURL, beta.raw["canvas.first"].dataURL);
+    assert.notEqual(alpha.raw["canvas.first"].imageData, beta.raw["canvas.first"].imageData);
+    assert.notEqual(alpha.raw["audio.first"], beta.raw["audio.first"]);
+    assert.notEqual(alpha.info.seed, beta.info.seed);
+  });
+
+  it("persists the identity in a persistent profile and reuses it after a restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-fp-profile-"));
+    try {
+      const runOnce = async () => {
+        const ctx = await launchPersistentContext({ userDataDir: dir, proxy: null, headless: true, fingerprint: true });
+        try {
+          const page = ctx.pages()[0] || (await ctx.newPage());
+          await page.goto("about:blank");
+          const raw = await collectPageSnapshot(page, {});
+          return { info: ctx.fingerprintInfo(), canvas: raw["canvas.first"], screen: raw["screen.width"], cores: raw["navigator.hardwareConcurrency"] };
+        } finally {
+          await ctx.close();
+        }
+      };
+      const one = await runOnce();
+      const two = await runOnce();
+      assert.ok(existsSync(fingerprintFilePath(dir)));
+      assert.deepEqual(one.info, two.info);
+      assert.deepEqual(one.canvas, two.canvas);
+      assert.equal(one.screen, two.screen);
+      assert.equal(one.cores, two.cores);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
