@@ -23,10 +23,15 @@ from ._behavior import (
     wait_for_clearance,
     wait_for_clearance_async,
 )
+from ._clearance import (
+    CLEARANCE_COOKIE,
+    attribute_clearance_rechallenge,
+    describe_clearance,
+    read_challenge_state,
+    read_challenge_state_async,
+)
 from ._diagnostics import classify_page_observation
 from ._profiles import ProfileLockedError
-
-CLEARANCE_COOKIE = "cf_clearance"
 
 
 def _origin_of(url: str) -> str:
@@ -168,6 +173,92 @@ async def _clearance_cookies_async(page: Any, url: str) -> list[dict[str, Any]]:
     ]
 
 
+def _jar(page: Any, url: str) -> list[dict[str, Any]]:
+    """Every cookie in the jar for ``url`` (needed to describe clearance scoping, not just its name)."""
+    context = getattr(page, "context", None)
+    if context is None:
+        return []
+    try:
+        return [dict(cookie) for cookie in context.cookies([url])]
+    except BaseException:
+        return []
+
+
+async def _jar_async(page: Any, url: str) -> list[dict[str, Any]]:
+    context = getattr(page, "context", None)
+    if context is None:
+        return []
+    try:
+        return [dict(cookie) for cookie in await context.cookies([url])]
+    except BaseException:
+        return []
+
+
+def _read_live(page: Any, url: str) -> dict[str, Any]:
+    """Read the visible document without navigating: title, URL, classification, clearance."""
+    title = ""
+    try:
+        title = page.title()
+    except BaseException:
+        pass
+    html = ""
+    try:
+        html = str(page.content())[:16384]
+    except BaseException:
+        pass
+    try:
+        final_url = page.url
+    except BaseException:
+        final_url = ""
+    jar = _jar(page, url)
+    classification = classify_page_observation(title=title, html_snippet=html, final_url=final_url)
+    return {
+        "status": classification["status"],
+        "title": title,
+        "finalUrl": final_url,
+        "indicators": classification["indicators"],
+        "clearance": describe_clearance(jar, url or final_url),
+    }
+
+
+async def _read_live_async(page: Any, url: str) -> dict[str, Any]:
+    title = ""
+    try:
+        title = await page.title()
+    except BaseException:
+        pass
+    html = ""
+    try:
+        html = str(await page.content())[:16384]
+    except BaseException:
+        pass
+    try:
+        final_url = page.url
+    except BaseException:
+        final_url = ""
+    context = getattr(page, "context", None)
+    jar: list[dict[str, Any]] = []
+    if context is not None:
+        try:
+            jar = [dict(cookie) for cookie in await context.cookies([url])]
+        except BaseException:
+            jar = []
+    classification = classify_page_observation(title=title, html_snippet=html, final_url=final_url)
+    return {
+        "status": classification["status"],
+        "title": title,
+        "finalUrl": final_url,
+        "indicators": classification["indicators"],
+        "clearance": describe_clearance(jar, url or final_url),
+    }
+
+
+def _response_summary(response: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(response, dict):
+        return {"status": None, "cfMitigated": None, "cfRay": None}
+    return response
+
+
 def visit_with_challenge(
     page: Any,
     url: str,
@@ -178,8 +269,17 @@ def visit_with_challenge(
     poll_interval_ms: float = 500,
     rng: Any = None,
     expect_clearance: bool = True,
+    settle_ms: float | None = None,
+    handoff_grace_ms: float | None = None,
 ) -> dict[str, Any]:
-    """Warm the session up on the origin, open the target and handle an interstitial if one appears."""
+    """Warm the session up on the origin, open the target and handle an interstitial if one appears.
+
+    The post-interstitial handling is observational: it never reloads the page while the challenge
+    platform is still running (that cancels the telemetry/token exchange that makes the clearance
+    usable) and it never clicks once ``cf_clearance`` exists. When clearance is present but the page is
+    still challenged, the result carries a ``rechallenge`` record (code ``clearance-rechallenge``,
+    attribution ``clearance``) describing what the site actually validated.
+    """
     if not url.startswith(("http://", "https://")):
         raise TypeError("visit_with_challenge requires an http(s) URL")
     random = create_rng(rng)
@@ -210,20 +310,55 @@ def visit_with_challenge(
         "waitedMs": 0,
         "reason": "the target rendered without an interstitial" if initial["status"] == "ok" else None,
         "steps": [],
+        "layer": None,
+        "clickDelayMs": None,
+        "interactive": False,
+        "locatedKind": None,
     }
+    final_state: dict[str, Any] = {
+        "status": initial["status"],
+        "title": initial["title"],
+        "finalUrl": initial["finalUrl"],
+        "response": _response_summary(initial.get("response")),
+    }
+    first_challenge: dict[str, Any] | None = None
+    first_clearance: dict[str, Any] | None = None
+    first_clearance_at: float | None = None
+    last_challenge: dict[str, Any] | None = None
+    handoffs = 0
 
     if challenge["detected"]:
-        time.sleep(min(2.0, 1.5 + random() * 0.8))
-        after = _navigate(page, page.url or url, timeout_ms)
-        if after["status"] not in ("interstitial", "interstitial_timeout"):
-            challenge.update(
-                {
-                    "cleared": after["status"] == "ok",
-                    "waitedMs": round((time.monotonic() - started) * 1000),
-                    "reason": "the interstitial resolved on its own",
-                }
-            )
-        else:
+        first_challenge = read_challenge_state(page)
+        initial_clearance = describe_clearance(_jar(page, url), url)
+        if initial_clearance.get("present"):
+            first_clearance = initial_clearance
+            first_clearance_at = time.monotonic()
+
+        # A passive settle budget, not a navigation: "Performing security verification" usually finishes on
+        # its own, and reloading while the platform is running the challenge cancels its exchange.
+        settle_budget = round(1500 + random() * 800) if settle_ms is None else max(0, settle_ms)
+        time.sleep(settle_budget / 1000)
+        live = _read_live(page, url)
+        final_state = {
+            "status": live["status"],
+            "title": live["title"],
+            "finalUrl": live["finalUrl"],
+            "response": _response_summary(initial.get("response")),
+            "clearance": live["clearance"],
+        }
+        last_challenge = read_challenge_state(page) or last_challenge
+
+        def _observe(observation: dict[str, Any]) -> None:
+            nonlocal first_clearance, first_clearance_at, last_challenge, handoffs
+            if observation.get("challenge"):
+                last_challenge = observation["challenge"]
+            state_clearance = (observation.get("state") or {}).get("clearance") or {}
+            if state_clearance.get("present") and first_clearance_at is None:
+                first_clearance_at = time.monotonic()
+                first_clearance = state_clearance
+            handoffs = max(handoffs, int(observation.get("handoffs") or 0))
+
+        if is_challenge_status(live["status"]):
             solved = solve_turnstile(
                 page,
                 url=url,
@@ -231,32 +366,111 @@ def visit_with_challenge(
                 poll_interval_ms=poll_interval_ms,
                 require_cookie=expect_clearance,
                 rng=random,
+                challenge_age_ms=(time.monotonic() - started) * 1000,
+                handoff_grace_ms=handoff_grace_ms,
+                on_observation=_observe,
+                response=initial.get("response"),
             )
-            challenge.update(
-                {
-                    "attempted": solved["attempted"],
-                    "clicked": solved["clicked"],
-                    "cleared": solved["cleared"],
-                    "waitedMs": solved["waitedMs"],
-                    "reason": solved["result"]["reason"]
-                    if solved["result"]
-                    else ("no Turnstile checkbox on screen" if not solved["located"]["found"] else "no result"),
-                    "steps": solved["steps"],
+            challenge.update({
+                "attempted": solved["attempted"],
+                "clicked": solved["clicked"],
+                "cleared": solved["cleared"],
+                "waitedMs": solved["waitedMs"],
+                "reason": solved["result"]["reason"]
+                if solved["result"]
+                else ("no result" if solved["located"].get("found") else "no Turnstile control on screen"),
+                "steps": solved["steps"],
+                "clickDelayMs": solved.get("clickDelayMs"),
+                "interactive": bool(solved["located"].get("interactive")),
+                "locatedKind": solved["located"].get("kind"),
+            })
+            if solved["result"]:
+                result = solved["result"]
+                challenge["layer"] = challenge_layer(result)
+                final_state = {
+                    "status": result["status"],
+                    "title": result["title"],
+                    "finalUrl": result["finalUrl"],
+                    "response": _response_summary(result.get("response")),
                 }
-            )
+        else:
+            challenge.update({
+                "cleared": live["status"] == "ok",
+                "waitedMs": round((time.monotonic() - started) * 1000),
+                "reason": "the interstitial resolved on its own",
+            })
+
+        if not first_clearance:
+            seen = describe_clearance(_jar(page, url), url)
+            if seen.get("present"):
+                first_clearance = seen
+                if first_clearance_at is None:
+                    first_clearance_at = time.monotonic()
+
+        # One last observational read — deliberately not a navigation. Forcing a reload right after clearance
+        # is what makes the platform's finalisation miss, and is why a fresh cookie can still be challenged.
+        observed = _read_live(page, url)
+        if observed["status"] != "unknown":
+            final_state = {
+                "status": observed["status"],
+                "title": observed["title"],
+                "finalUrl": observed["finalUrl"],
+                "response": final_state.get("response"),
+                "clearance": observed["clearance"],
+            }
+        if is_challenge_status(final_state["status"]):
+            last_challenge = read_challenge_state(page) or last_challenge
     elif initial["status"] == "blocked":
         challenge["reason"] = "hard block: no interstitial, the site refused the request"
 
-    final_state = _navigate(page, page.url or url, timeout_ms)
-    cookies = _clearance_cookies(page, url)
-    # A detected challenge must not count as cleared just because the final navigation looks "ok":
-    # require the clearance cookie when expect_clearance is set (mirror of challenge.js).
-    has_clearance_cookie = any(cookie.get("name") == CLEARANCE_COOKIE for cookie in cookies)
+    jar = _jar(page, url)
+    cookies = [
+        {"name": cookie.get("name"), "domain": cookie.get("domain"), "expires": cookie.get("expires")}
+        for cookie in jar
+        if cookie.get("name") in ("cf_clearance", "__cf_bm")
+    ]
+    final_clearance = describe_clearance(jar, url)
+    has_clearance_cookie = any(cookie.get("name") == CLEARANCE_COOKIE for cookie in jar)
+
     cleared = bool(
-        (challenge["cleared"] and looks_cleared(final_state) and (has_clearance_cookie or not expect_clearance))
+        (
+            (challenge["cleared"] or (looks_cleared(final_state) and (final_clearance.get("wouldSend") or not expect_clearance)))
+            and looks_cleared(final_state)
+            and (has_clearance_cookie or not expect_clearance)
+        )
         if challenge["detected"]
         else final_state["status"] == "ok"
     )
+    # `looks_cleared` is the verdict, not a raw status check: real sites keep loading the challenge script
+    # on their own pages, which makes the HTML heuristic say "interstitial" on a page that is the site.
+    interstitial_false_positive = bool(cleared and is_challenge_status(final_state["status"]))
+
+    rechallenge = None
+    if not cleared:
+        rechallenge = attribute_clearance_rechallenge(
+            status=final_state["status"],
+            url=url,
+            page_title=final_state.get("title"),
+            clearance=final_clearance,
+            issued_clearance=first_clearance,
+            clearance_age_ms=None if first_clearance_at is None else (time.monotonic() - first_clearance_at) * 1000,
+            response=final_state.get("response"),
+            challenge=last_challenge,
+            first_challenge=first_challenge,
+            interaction={
+                "clicked": challenge["clicked"] is True,
+                "interactive": challenge["interactive"] is not False,
+                "clickDelayMs": challenge.get("clickDelayMs"),
+                "pageFocused": (last_challenge or {}).get("focused") if last_challenge else None,
+                "forcedNavigations": 0,
+                "softReloads": handoffs,
+                "pendingChallengeRequests": 0,
+            },
+        )
+
+    layer_target = {**final_state, "rechallenge": rechallenge}
+    if rechallenge:
+        layer_target["attribution"] = rechallenge["attribution"]
     return {
         "url": url,
         "elapsedMs": round((time.monotonic() - started) * 1000),
@@ -265,8 +479,10 @@ def visit_with_challenge(
         "challenge": challenge,
         "final": final_state,
         "cleared": cleared,
+        "interstitialFalsePositive": interstitial_false_positive,
         "clearanceCookies": cookies,
-        "layer": "ok" if cleared else challenge_layer(final_state),
+        "layer": "ok" if cleared else challenge_layer(layer_target),
+        "rechallenge": rechallenge,
         "steps": steps,
     }
 
@@ -281,6 +497,8 @@ async def visit_with_challenge_async(
     poll_interval_ms: float = 500,
     rng: Any = None,
     expect_clearance: bool = True,
+    settle_ms: float | None = None,
+    handoff_grace_ms: float | None = None,
 ) -> dict[str, Any]:
     import asyncio
 
@@ -314,20 +532,53 @@ async def visit_with_challenge_async(
         "waitedMs": 0,
         "reason": "the target rendered without an interstitial" if initial["status"] == "ok" else None,
         "steps": [],
+        "layer": None,
+        "clickDelayMs": None,
+        "interactive": False,
+        "locatedKind": None,
     }
+    final_state: dict[str, Any] = {
+        "status": initial["status"],
+        "title": initial["title"],
+        "finalUrl": initial["finalUrl"],
+        "response": _response_summary(initial.get("response")),
+    }
+    first_challenge: dict[str, Any] | None = None
+    first_clearance: dict[str, Any] | None = None
+    first_clearance_at: float | None = None
+    last_challenge: dict[str, Any] | None = None
+    handoffs = 0
 
     if challenge["detected"]:
-        await asyncio.sleep(min(2.0, 1.5 + random() * 0.8))
-        after = await _navigate_async(page, page.url or url, timeout_ms)
-        if after["status"] not in ("interstitial", "interstitial_timeout"):
-            challenge.update(
-                {
-                    "cleared": after["status"] == "ok",
-                    "waitedMs": round((time.monotonic() - started) * 1000),
-                    "reason": "the interstitial resolved on its own",
-                }
-            )
-        else:
+        first_challenge = await read_challenge_state_async(page)
+        initial_clearance = describe_clearance(await _jar_async(page, url), url)
+        if initial_clearance.get("present"):
+            first_clearance = initial_clearance
+            first_clearance_at = time.monotonic()
+
+        settle_budget = round(1500 + random() * 800) if settle_ms is None else max(0, settle_ms)
+        await asyncio.sleep(settle_budget / 1000)
+        live = await _read_live_async(page, url)
+        final_state = {
+            "status": live["status"],
+            "title": live["title"],
+            "finalUrl": live["finalUrl"],
+            "response": _response_summary(initial.get("response")),
+            "clearance": live["clearance"],
+        }
+        last_challenge = await read_challenge_state_async(page) or last_challenge
+
+        def _observe(observation: dict[str, Any]) -> None:
+            nonlocal first_clearance, first_clearance_at, last_challenge, handoffs
+            if observation.get("challenge"):
+                last_challenge = observation["challenge"]
+            state_clearance = (observation.get("state") or {}).get("clearance") or {}
+            if state_clearance.get("present") and first_clearance_at is None:
+                first_clearance_at = time.monotonic()
+                first_clearance = state_clearance
+            handoffs = max(handoffs, int(observation.get("handoffs") or 0))
+
+        if is_challenge_status(live["status"]):
             solved = await solve_turnstile_async(
                 page,
                 url=url,
@@ -335,30 +586,109 @@ async def visit_with_challenge_async(
                 poll_interval_ms=poll_interval_ms,
                 require_cookie=expect_clearance,
                 rng=random,
+                challenge_age_ms=(time.monotonic() - started) * 1000,
+                handoff_grace_ms=handoff_grace_ms,
+                on_observation=_observe,
+                response=initial.get("response"),
             )
-            challenge.update(
-                {
-                    "attempted": solved["attempted"],
-                    "clicked": solved["clicked"],
-                    "cleared": solved["cleared"],
-                    "waitedMs": solved["waitedMs"],
-                    "reason": solved["result"]["reason"]
-                    if solved["result"]
-                    else ("no Turnstile checkbox on screen" if not solved["located"]["found"] else "no result"),
-                    "steps": solved["steps"],
+            challenge.update({
+                "attempted": solved["attempted"],
+                "clicked": solved["clicked"],
+                "cleared": solved["cleared"],
+                "waitedMs": solved["waitedMs"],
+                "reason": solved["result"]["reason"]
+                if solved["result"]
+                else ("no result" if solved["located"].get("found") else "no Turnstile control on screen"),
+                "steps": solved["steps"],
+                "clickDelayMs": solved.get("clickDelayMs"),
+                "interactive": bool(solved["located"].get("interactive")),
+                "locatedKind": solved["located"].get("kind"),
+            })
+            if solved["result"]:
+                result = solved["result"]
+                challenge["layer"] = challenge_layer(result)
+                final_state = {
+                    "status": result["status"],
+                    "title": result["title"],
+                    "finalUrl": result["finalUrl"],
+                    "response": _response_summary(result.get("response")),
                 }
-            )
+        else:
+            challenge.update({
+                "cleared": live["status"] == "ok",
+                "waitedMs": round((time.monotonic() - started) * 1000),
+                "reason": "the interstitial resolved on its own",
+            })
+
+        if not first_clearance:
+            seen = describe_clearance(await _jar_async(page, url), url)
+            if seen.get("present"):
+                first_clearance = seen
+                if first_clearance_at is None:
+                    first_clearance_at = time.monotonic()
+
+        observed = await _read_live_async(page, url)
+        if observed["status"] != "unknown":
+            final_state = {
+                "status": observed["status"],
+                "title": observed["title"],
+                "finalUrl": observed["finalUrl"],
+                "response": final_state.get("response"),
+                "clearance": observed["clearance"],
+            }
+        if is_challenge_status(final_state["status"]):
+            last_challenge = await read_challenge_state_async(page) or last_challenge
     elif initial["status"] == "blocked":
         challenge["reason"] = "hard block: no interstitial, the site refused the request"
 
-    final_state = await _navigate_async(page, page.url or url, timeout_ms)
-    cookies = await _clearance_cookies_async(page, url)
-    has_clearance_cookie = any(cookie.get("name") == CLEARANCE_COOKIE for cookie in cookies)
+    jar = await _jar_async(page, url)
+    cookies = [
+        {"name": cookie.get("name"), "domain": cookie.get("domain"), "expires": cookie.get("expires")}
+        for cookie in jar
+        if cookie.get("name") in ("cf_clearance", "__cf_bm")
+    ]
+    final_clearance = describe_clearance(jar, url)
+    has_clearance_cookie = any(cookie.get("name") == CLEARANCE_COOKIE for cookie in jar)
+
     cleared = bool(
-        (challenge["cleared"] and looks_cleared(final_state) and (has_clearance_cookie or not expect_clearance))
+        (
+            (challenge["cleared"] or (looks_cleared(final_state) and (final_clearance.get("wouldSend") or not expect_clearance)))
+            and looks_cleared(final_state)
+            and (has_clearance_cookie or not expect_clearance)
+        )
         if challenge["detected"]
         else final_state["status"] == "ok"
     )
+    # `looks_cleared` is the verdict, not a raw status check: real sites keep loading the challenge script
+    # on their own pages, which makes the HTML heuristic say "interstitial" on a page that is the site.
+    interstitial_false_positive = bool(cleared and is_challenge_status(final_state["status"]))
+
+    rechallenge = None
+    if not cleared:
+        rechallenge = attribute_clearance_rechallenge(
+            status=final_state["status"],
+            url=url,
+            page_title=final_state.get("title"),
+            clearance=final_clearance,
+            issued_clearance=first_clearance,
+            clearance_age_ms=None if first_clearance_at is None else (time.monotonic() - first_clearance_at) * 1000,
+            response=final_state.get("response"),
+            challenge=last_challenge,
+            first_challenge=first_challenge,
+            interaction={
+                "clicked": challenge["clicked"] is True,
+                "interactive": challenge["interactive"] is not False,
+                "clickDelayMs": challenge.get("clickDelayMs"),
+                "pageFocused": (last_challenge or {}).get("focused") if last_challenge else None,
+                "forcedNavigations": 0,
+                "softReloads": handoffs,
+                "pendingChallengeRequests": 0,
+            },
+        )
+
+    layer_target = {**final_state, "rechallenge": rechallenge}
+    if rechallenge:
+        layer_target["attribution"] = rechallenge["attribution"]
     return {
         "url": url,
         "elapsedMs": round((time.monotonic() - started) * 1000),
@@ -367,8 +697,10 @@ async def visit_with_challenge_async(
         "challenge": challenge,
         "final": final_state,
         "cleared": cleared,
+        "interstitialFalsePositive": interstitial_false_positive,
         "clearanceCookies": cookies,
-        "layer": "ok" if cleared else challenge_layer(final_state),
+        "layer": "ok" if cleared else challenge_layer(layer_target),
+        "rechallenge": rechallenge,
         "steps": steps,
     }
 

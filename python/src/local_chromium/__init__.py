@@ -105,6 +105,28 @@ from ._behavior import (
     solve_turnstile_async,
     wait_for_clearance,
     wait_for_clearance_async,
+    wait_for_stable_widget,
+    wait_for_stable_widget_async,
+)
+from ._clearance import (
+    CHALLENGE_STATUSES,
+    CLEARANCE_ATTRIBUTION,
+    CLEARANCE_BUNDLE_COOKIE,
+    CLEARANCE_COOKIE,
+    CLEARANCE_RECHALLENGE_CODE,
+    FINALIZE_GRACE_MS,
+    HANDOFF_IDLE_MS,
+    MIN_INTERACTION_DELAY_MS,
+    WIDGET_STABLE_MS,
+    attribute_clearance_rechallenge,
+    challenge_stage_of,
+    challenge_state_script,
+    challenge_state_source,
+    clearance_value_changed,
+    describe_clearance,
+    looks_like_challenge_screen,
+    read_challenge_state,
+    read_challenge_state_async,
 )
 from ._challenge import (
     challenge_preset,
@@ -137,6 +159,13 @@ __all__ = [
     "wait_for_clearance", "wait_for_clearance_async", "locate_turnstile", "locate_turnstile_async",
     "solve_turnstile", "solve_turnstile_async", "visit_with_challenge", "visit_with_challenge_async",
     "reuse_clearance", "remember_clearance", "current_exit_ip", "current_exit_ip_async",
+    "wait_for_stable_widget", "wait_for_stable_widget_async",
+    # clearance diagnosis (post-clearance re-challenge attribution)
+    "CLEARANCE_COOKIE", "CLEARANCE_BUNDLE_COOKIE", "CLEARANCE_RECHALLENGE_CODE", "CLEARANCE_ATTRIBUTION",
+    "FINALIZE_GRACE_MS", "MIN_INTERACTION_DELAY_MS", "HANDOFF_IDLE_MS", "WIDGET_STABLE_MS",
+    "describe_clearance", "clearance_value_changed", "challenge_stage_of", "attribute_clearance_rechallenge",
+    "looks_like_challenge_screen",
+    "read_challenge_state", "read_challenge_state_async", "challenge_state_script", "challenge_state_source",
     # consistency self-check
     "collect_page_snapshot", "collect_page_snapshot_async", "assert_fingerprint_coherence",
     "assert_fingerprint_coherence_async", "failed_checks", "snapshot_script", "coherence_script",

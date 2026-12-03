@@ -24,6 +24,12 @@
       "export": "FINGERPRINT_COHERENCE_SOURCE",
       "sha256": "113afd39075f0052916abc25fab60a3ceb7e2e3ce0a2bfacad56c346a7745ffa",
       "bytes": 34452
+    },
+    "challenge_state.js": {
+      "module": "clearance.js",
+      "export": "CHALLENGE_STATE_SOURCE",
+      "sha256": "873eff36b798c4718c29f513c0d2bf8a66917181267489fd00f716fd8e9e9ee1",
+      "bytes": 3049
     }
   },
   "data": {

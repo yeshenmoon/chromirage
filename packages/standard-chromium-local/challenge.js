@@ -9,6 +9,12 @@
 
 import { classifyPageObservation } from "./diagnostics.js";
 import {
+  CLEARANCE_COOKIE,
+  attributeClearanceRechallenge,
+  describeClearance,
+  readChallengeState,
+} from "./clearance.js";
+import {
   createRng,
   humanPause,
   humanScroll,
@@ -16,6 +22,48 @@ import {
   looksCleared,
   solveTurnstile,
 } from "./behavior.js";
+
+/** Read the visible document state (title, url, cookie jar, clearance view) without navigating. */
+async function readPageState(page, url) {
+  let title = "";
+  let html = "";
+  let finalUrl = "";
+  try {
+    finalUrl = page.url();
+  } catch {
+    /* closed */
+  }
+  try {
+    title = await page.title();
+  } catch {
+    /* navigating */
+  }
+  try {
+    html = String(await page.content()).slice(0, 16384);
+  } catch {
+    /* navigating */
+  }
+  let cookieList = [];
+  try {
+    const context = typeof page.context === "function" ? page.context() : null;
+    if (context && typeof context.cookies === "function") {
+      const target = url || finalUrl;
+      const list = target && /^https?:/i.test(target) ? await context.cookies([target]) : await context.cookies();
+      cookieList = Array.isArray(list) ? list : [];
+    }
+  } catch {
+    /* cookie store unavailable */
+  }
+  const classification = classifyPageObservation({ title, htmlSnippet: html, finalUrl });
+  return {
+    title,
+    finalUrl,
+    cookieList,
+    clearance: describeClearance(cookieList, url || finalUrl),
+    status: classification.status,
+    indicators: classification.indicators,
+  };
+}
 
 /** Launch defaults for a challenged site: real (headful) window, virtual display on Linux, full stealth. */
 export function challengePreset(overrides = {}) {
@@ -37,6 +85,9 @@ export function challengeLayer(result) {
       return "ok";
     case "interstitial":
     case "interstitial_timeout":
+      // A page that has (or had) cf_clearance but is challenged again is not a plain challenge: it never
+      // even reached the challenge verdict, so it gets its own layer instead of being lumped in.
+      if (result.rechallenge || result.attribution === "clearance") return "clearance";
       return "challenge";
     case "blocked":
       return "fingerprint";
@@ -81,8 +132,17 @@ async function navigate(page, url, timeoutMs) {
     /* closed */
   }
   const httpStatus = response ? response.status() : null;
+  let headers = {};
+  try {
+    headers = response && typeof response.headers === "function" ? response.headers() : {};
+  } catch {
+    headers = {};
+  }
+  const lower = {};
+  for (const [key, value] of Object.entries(headers || {})) lower[String(key).toLowerCase()] = String(value);
   const classification = classifyPageObservation({
     httpStatus,
+    headers: lower,
     title,
     htmlSnippet: html,
     finalUrl,
@@ -96,7 +156,28 @@ async function navigate(page, url, timeoutMs) {
     indicators: classification.indicators,
     hint: classification.hint ?? null,
     error: error ? error.message || String(error) : null,
+    response: {
+      status: httpStatus,
+      cfMitigated: lower["cf-mitigated"] || null,
+      cfRay: lower["cf-ray"] || null,
+    },
   };
+}
+
+async function readClearanceCookies(page, url) {
+  try {
+    const context = page.context();
+    const list = await context.cookies([url]);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function summarizeClearanceCookies(cookies) {
+  return (Array.isArray(cookies) ? cookies : [])
+    .filter(cookie => /^(cf_clearance|__cf_bm)$/.test(cookie.name))
+    .map(cookie => ({ name: cookie.name, domain: cookie.domain, expires: cookie.expires }));
 }
 
 /**
@@ -109,6 +190,12 @@ async function navigate(page, url, timeoutMs) {
  *   pollIntervalMs    - clearance poll interval (default 500)
  *   rng               - seed or PRNG for the input model
  *   expectClearance   - after clearing, keep the cookie requirement (default true)
+ *   settleMs          - quiet time before the first look at an interstitial (default 1500-2300ms)
+ *   handoffGraceMs    - minimum age of the clearance before any hand-off reload (default 2500)
+ *
+ * `rechallenge` is the independent attribution record for "cf_clearance exists yet the site still serves
+ * the challenge": its `code` is stable ("clearance-rechallenge"), `primaryCause` names what the site most
+ * likely rejected, and `validated` lists what was actually observed at the point of re-challenge.
  */
 export async function visitWithChallenge(page, url, options = {}) {
   if (!page || typeof page.goto !== "function") throw new TypeError("visitWithChallenge requires a Playwright Page");
@@ -120,12 +207,20 @@ export async function visitWithChallenge(page, url, options = {}) {
     pollIntervalMs = 500,
     rng: rngSource,
     expectClearance = true,
+    settleMs = null,
+    handoffGraceMs,
   } = options;
   const rng = createRng(rngSource);
   const target = new URL(url);
   const origin = target.origin + "/";
   const startedAt = Date.now();
   const steps = [];
+  let firstChallenge = null;
+  let firstClearance = null;
+  let firstClearanceAt = null;
+  let lastChallenge = null;
+  let handoffs = 0;
+  let forcedNavigations = 0;
 
   let warmup = null;
   if (warmUp) {
@@ -143,6 +238,7 @@ export async function visitWithChallenge(page, url, options = {}) {
 
   const initial = await navigate(page, url, timeoutMs);
   steps.push({ step: "target", url, status: initial.status, httpStatus: initial.httpStatus });
+  const challengeSeenAt = Date.now();
 
   let challenge = {
     detected: isChallengeStatus(initial.status),
@@ -152,21 +248,50 @@ export async function visitWithChallenge(page, url, options = {}) {
     waitedMs: 0,
     reason: initial.status === "ok" ? "the target rendered without an interstitial" : null,
     steps: [],
+    layer: null,
+  };
+
+  let finalState = {
+    status: initial.status,
+    title: initial.title,
+    finalUrl: initial.finalUrl,
+    response: initial.response,
   };
 
   if (challenge.detected) {
-    // Give an auto-resolving interstitial a moment before touching anything.
-    await sleep(Math.min(2000, 1500 + rng() * 800));
-    const after = await navigate(page, page.url() || url, timeoutMs).catch(() => initial);
-    if (after.status !== "interstitial" && after.status !== "interstitial_timeout") {
-      challenge = { ...challenge, cleared: after.status === "ok", waitedMs: Date.now() - startedAt, reason: "the interstitial resolved on its own" };
-    } else {
+    firstChallenge = await readChallengeState(page);
+    const initialClearance = describeClearance(await readClearanceCookies(page, url), url);
+    if (initialClearance.present) {
+      firstClearance = initialClearance;
+      firstClearanceAt = Date.now();
+    }
+    // Give an auto-resolving interstitial a moment before touching anything: "Performing security
+    // verification" usually finishes on its own, and an interaction before it does only hurts. This is a
+    // passive wait plus one read of the live DOM — not a navigation, because reloading while the platform
+    // is still running the challenge cancels the exchange that produces the clearance.
+    const settleBudget = settleMs === null ? Math.round(1500 + rng() * 800) : Math.max(0, settleMs);
+    await sleep(settleBudget);
+    finalState = await readPageState(page, url);
+    lastChallenge = (await readChallengeState(page)) || lastChallenge;
+
+    if (isChallengeStatus(finalState.status)) {
       const solved = await solveTurnstile(page, {
         url,
         timeoutMs: challengeTimeoutMs,
         pollIntervalMs,
         requireCookie: expectClearance,
         rng,
+        response: initial.response,
+        challengeAgeMs: Date.now() - challengeSeenAt,
+        ...(Number.isFinite(handoffGraceMs) ? { handoffGraceMs } : {}),
+        onObservation: observation => {
+          if (observation.challenge) lastChallenge = observation.challenge;
+          if (observation.state?.clearance?.present && firstClearanceAt === null) {
+            firstClearanceAt = observation.at;
+            firstClearance = observation.state.clearance;
+          }
+          handoffs = Math.max(handoffs, observation.handoffs || 0);
+        },
       });
       challenge = {
         detected: true,
@@ -174,35 +299,109 @@ export async function visitWithChallenge(page, url, options = {}) {
         clicked: solved.clicked,
         cleared: solved.cleared,
         waitedMs: solved.waitedMs,
-        reason: solved.result ? solved.result.reason : solved.located && solved.located.found ? "no result" : "no Turnstile checkbox on screen",
+        reason: solved.result
+          ? solved.result.reason
+          : solved.located && solved.located.found
+            ? "no result"
+            : "no Turnstile control on screen",
         steps: solved.steps,
+        layer: solved.result && solved.result.status ? challengeLayer(solved.result) : null,
+        clickDelayMs: Number.isFinite(solved.clickDelayMs) ? solved.clickDelayMs : null,
+        interactive: Boolean(solved.located && solved.located.interactive),
+        locatedKind: solved.located ? solved.located.kind : null,
       };
+      finalState = solved.result
+        ? {
+          status: solved.result.status,
+          title: solved.result.title,
+          finalUrl: solved.result.finalUrl,
+          response: solved.result.response || initial.response,
+        }
+        : finalState;
+    } else {
+      challenge = {
+        ...challenge,
+        cleared: finalState.status === "ok",
+        waitedMs: Date.now() - startedAt,
+        reason: "the interstitial resolved on its own",
+      };
+    }
+
+    if (!firstClearance) {
+      const seen = describeClearance(await readClearanceCookies(page, url), url);
+      if (seen.present) {
+        firstClearance = seen;
+        if (firstClearanceAt === null) firstClearanceAt = Date.now();
+      }
+    }
+
+    // One last observational read — deliberately not a navigation. A forced reload right after clearance
+    // is exactly what makes the platform's finalisation exchange miss, and is the reason a fresh cookie
+    // can still be answered with a challenge.
+    const observed = await readPageState(page, url);
+    if (observed.status !== "unknown") {
+      finalState = {
+        status: observed.status,
+        title: observed.title,
+        finalUrl: observed.finalUrl,
+        response: finalState.response,
+        clearance: observed.clearance,
+      };
+    }
+    if (isChallengeStatus(finalState.status)) {
+      lastChallenge = (await readChallengeState(page)) || lastChallenge;
     }
   } else if (initial.status === "blocked") {
     challenge.reason = "hard block: no interstitial, the site refused the request";
   }
 
-  const finalState = await navigate(page, page.url() || url, timeoutMs).catch(() => initial);
-  const finalCookies = await (async () => {
-    try {
-      const context = page.context();
-      const list = await context.cookies([url]);
-      return list.filter(cookie => /^(cf_clearance|__cf_bm)$/.test(cookie.name)).map(cookie => ({
-        name: cookie.name,
-        domain: cookie.domain,
-        expires: cookie.expires,
-      }));
-    } catch {
-      return [];
-    }
-  })();
+  const finalCookieList = await readClearanceCookies(page, url);
+  const finalCookies = summarizeClearanceCookies(finalCookieList);
+  const finalClearance = describeClearance(finalCookieList, url);
 
-  // A detected challenge is cleared only when the final page itself is usable and the configured
-  // cookie requirement is satisfied. A stale cookie on an Access denied page is not a pass.
-  const hasClearanceCookie = finalCookies.some(cookie => cookie.name === "cf_clearance");
+  // A detected challenge is cleared only when the page itself is usable, the configured cookie
+  // requirement is satisfied, and no re-challenge was observed on the final read.
+  //
+  // `looksCleared()` is the verdict, not a raw status check: real sites (nowsecure.nl is the canonical
+  // example) keep loading `turnstile/v0/api.js`, which makes the HTML heuristic say "interstitial" on the
+  // *site's own* page. That helper accepts any non-challenge title, so a genuine re-challenge (whose title
+  // is "Just a moment…" / "Performing security verification") still fails it, while a false positive passes.
+  const hasClearanceCookie = finalCookies.some(cookie => cookie.name === CLEARANCE_COOKIE);
+  // `challenge.cleared` is the challenge flow's own verdict, but a challenge that resolved without ever
+  // showing a control never gets to set it. The final observable state is authoritative, so accept either:
+  // a cleared flow, or a live page whose clearance is actually carried and whose title is no longer a
+  // challenge title.
+  const flowCleared = challenge.cleared === true;
+  const liveAndUsable = looksCleared(finalState) && (finalClearance.wouldSend || !expectClearance);
   const cleared = challenge.detected
-    ? challenge.cleared && looksCleared(finalState) && (hasClearanceCookie || !expectClearance)
+    ? (flowCleared || liveAndUsable) && looksCleared(finalState) && (hasClearanceCookie || !expectClearance)
     : finalState.status === "ok";
+  // Record when the "interstitial" label came from script presence rather than a real challenge screen.
+  const interstitialFalsePositive = cleared && isChallengeStatus(finalState.status);
+
+  const rechallenge = cleared
+    ? null
+    : attributeClearanceRechallenge({
+      status: finalState.status,
+      pageTitle: finalState.title,
+      url,
+      clearance: finalClearance,
+      issuedClearance: firstClearance,
+      clearanceAgeMs: firstClearanceAt === null ? null : Date.now() - firstClearanceAt,
+      response: finalState.response,
+      challenge: lastChallenge,
+      firstChallenge,
+      interaction: {
+        clicked: challenge.clicked === true,
+        interactive: challenge.interactive !== false,
+        clickDelayMs: Number.isFinite(challenge.clickDelayMs) ? challenge.clickDelayMs : null,
+        pageFocused: lastChallenge ? lastChallenge.focused : null,
+        forcedNavigations,
+        softReloads: handoffs,
+        pendingChallengeRequests: 0,
+      },
+    });
+
   return {
     url,
     elapsedMs: Date.now() - startedAt,
@@ -211,8 +410,10 @@ export async function visitWithChallenge(page, url, options = {}) {
     challenge,
     final: finalState,
     cleared,
+    interstitialFalsePositive,
     clearanceCookies: finalCookies,
-    layer: cleared ? "ok" : challengeLayer(finalState),
+    layer: cleared ? "ok" : challengeLayer({ ...finalState, rechallenge }),
+    rechallenge,
     steps,
   };
 }

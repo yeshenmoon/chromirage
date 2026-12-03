@@ -95,6 +95,53 @@ Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a
    `Window.prototype.devicePixelRatio`) are read through descriptors, because reading a native accessor on the
    prototype itself throws `Illegal invocation`; `mediaDevices` is injected only in secure contexts.
 
+### Clearance re-challenge (`clearance-rechallenge`)
+
+The hardest Managed Challenge tier could issue `cf_clearance` and still answer the next document request with
+the same interstitial ("Performing security verification" looping until timeout). The cause is the *second*
+validation Cloudflare runs after the cookie is set, not the first one, so nothing here retries or brute-forces
+the challenge: the flow was changed to stop interrupting it and to report precisely what was rejected.
+
+1. **No navigation cancels the finalisation exchange** — `waitForClearance()` used to `page.goto()` as soon as
+   `cf_clearance` showed up, which aborts the challenge platform's in-flight telemetry/token POST while it is
+   still finalising. Clearance is now observed passively; the only hand-off allowed is a single `reload()` and
+   only when the platform is quiet (`challenge.running !== true`), the page has not changed for
+   `HANDOFF_IDLE_MS` (400ms) and the cookie is older than `FINALIZE_GRACE_MS` (2500ms). `visitWithChallenge()`
+   likewise replaces its post-click reload with a passive settle read.
+2. **Clearance carriage is checked, not assumed** — `describeClearance(cookies, url)` answers whether the
+   browser's jar would actually attach the cookie to *this* document request: domain/leading-dot matching,
+   path prefix, `Secure` vs an HTTPS target, expiry, and value. `wouldSend: false` names the exact mismatch:
+   `no-domain-match`, `path-mismatch`, `secure-context-mismatch`, `expired` (or `absent` when the jar has no
+   `cf_clearance` for this origin at all).
+3. **Interactions cannot fire blind** — `locateTurnstile()` now separates real controls (`#challenge-stage
+   input[type='checkbox']`, the `challenges.cloudflare.com` iframe) from non-interactive containers
+   (`.cf-turnstile`, `#turnstile-wrapper`) and reports `interactive: false` for the latter, so the wrapper is
+   never clicked. `waitForStableWidget()` additionally requires the widget box to hold still for
+   `WIDGET_STABLE_MS` (500ms) *and* `MIN_INTERACTION_DELAY_MS` (1200ms) to have elapsed, and `solveTurnstile()`
+   refuses to click at all once the jar already holds a clearance.
+4. **New attribution code** — `CLEARANCE_RECHALLENGE_CODE` (`"clearance-rechallenge"`) with attribution layer
+   `"clearance"`, produced by `attributeClearanceRechallenge()`. `challengeLayer()` therefore returns
+   `"clearance"` instead of lumping this in with `"challenge"`, and `visitWithChallenge()` / `diagnosePage()`
+   return a `rechallenge` record whose `primaryCause` distinguishes `challenge-never-completed` (the decisive
+   one: the widget never produced its response token, so the issued cookie was never finalised),
+   `clearance-not-attached`, `navigation-interrupted-telemetry`, `click-on-non-interactive-widget`,
+   `interaction-too-fast`, `page-not-focused`, `clearance-not-finalised`, `clearance-reissued`,
+   `new-challenge-chain` and `server-rejected-clearance`. The record also carries `validated` — the observed
+   `_cf_chl_opt` snapshot (`cType`, `cvId`, `cRay`, `cNounce`, `cITime`, `stage`), Turnstile response token
+   length, response `cf-mitigated` / `cf-ray` headers, interaction timing and the cookie's own attributes — so a
+   re-challenge can be told apart from a stale cookie or a wrong-domain write without guessing.
+5. **Two rules that had to be right for the attribution to mean anything** — a real site keeps loading
+   `turnstile/v0/api.js` on its *own* pages (nowsecure.nl does), so the HTML heuristic calls it "interstitial".
+   `looksLikeChallengeScreen()` now decides what a challenge screen is by title, shared by `looksCleared()` and
+   the attribution, and `visitWithChallenge()` reports `interstitialFalsePositive` instead of blaming the
+   clearance for that. And a challenge that never renders a control is *not* a challenge with nothing to do:
+   `solveTurnstile()` used to return immediately on "not found", which abandoned auto-resolving Managed
+   Challenges half-way; it now keeps observing passively for the rest of the budget.
+6. **Read-only probe** — `CHALLENGE_STATE_SOURCE` / `readChallengeState()` collect the above with no clicks, no
+   focus changes and no navigation.
+   - Files: `packages/standard-chromium-local/clearance.js`, `behavior.js`, `challenge.js`, `diagnostics.js`,
+     `python/src/local_chromium/_clearance.py`, `_behavior.py`, `_challenge.py`, `_diagnostics.py`.
+
 ### Python SDK parity
 
 The Python entry points now accept `stealth=` and `fingerprint=` (same semantics and same `TypeError`
@@ -114,6 +161,9 @@ asserts the manifest hashes, so drift fails on both sides.
   title heuristic, Turnstile locating (checkbox first, then the challenge iframe at the left gutter), one
   humanised click, home-page warm-up, and `reuse_clearance`/`remember_clearance`/`current_exit_ip`.
   Every entry point exists in sync and `*_async` form; `challenge_preset()` moves to `_challenge.py`.
+- `_clearance.py` mirrors `clearance.js` field for field (`describe_clearance`, `attribute_clearance_rechallenge`,
+  `challenge_stage_of`, `read_challenge_state` sync + async) and the page probe is vendored from the JS source as
+  `_page_scripts/challenge_state.js`, so the attribution rules cannot drift between the two SDKs.
 - The self-check engine travels the same way: `collectPageSnapshot` and `assertFingerprintCoherence` are
   exported as source, vendored as `snapshot.js` / `coherence.js` and evaluated **inside the page** from
   Python, so there is no ported copy of the rules at all. `python/tests/fixtures/coherence.json` holds six
@@ -159,6 +209,15 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | Python self-check parity | 6 coherence reports byte-identical between the two SDKs; a live stealth launch in Python reports 20+ passing assertions and no failure |
 | Python challenge flow | Local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok` — sync **and** async; the timeout path reports `interstitial_timeout`; wheel-burst scrolling verified |
 | Hardening pass | 121 tests (120 pass, 1 skipped, 0 fail); self-check now **32/32**; sannysoft A/B with layers on: **3 runs, 0 fail, 0 warn** (off: 4 failed); worker probe reports `webdriver: false` with the page's cores/memory/language, 3 media devices with 64-hex ids, no leftover globals |
+| Clearance re-challenge pass | JS `node --test test/`: **174 tests, 173 pass, 0 fail, 1 skipped** (Xvfb is Linux-only) — 35 of them new; Python: **130 tests, 0 failures, 2 skipped**; `fingerprint-check` against real Chromium: 10 pass, 1 skipped, no inconsistency |
+| Clearance flow (real Chromium, local Turnstile-shaped page) | interstitial → checkbox located as a real control (`kind: "checkbox"`, `interactive: true`) → one humanised click after the 1200ms/500ms stability gates → `cf_clearance` → **passive settle, no competing navigation** → `cleared: true`, `layer: ok`, `rechallenge: null` |
+| Wrapper is not a control | `.cf-turnstile` / `#turnstile-wrapper` resolve to `interactive: false`, `kind: "container"` and are never clicked; once the jar holds a clearance, no click is attempted at all |
+| Re-challenge attribution | a clearance that is not carried (`no-domain-match`, `path-mismatch`, `secure-context-mismatch`, `expired`) reports `code: "clearance-rechallenge"`, `attribution: "clearance"`, `layer: "clearance"` and the matching `primaryCause`; the record lists the `_cf_chl_opt` snapshot, token length, `cf-mitigated`/`cf-ray` and cookie attributes |
+| Live `nopecha.com/demo/cloudflare` (the reported case, headless + stealth + fingerprint, 3 rounds) | 1/3 cleared (`layer: ok`); the other 2 returned the independent code with `primaryCause: "challenge-never-completed"` — `cf_clearance` **was attached** to the document request, `cf-mitigated: challenge`, `cf-ray` rotated, **Turnstile token length 0**, and **0 forced navigations / 0 in-page reloads**: the widget never finished and the site reloaded itself, so the clearance was never finalised. No retry or brute force is performed. |
+| Live `nopecha` clearance carriage (decisive probe) | after clearance was issued, an explicit document request carrying the 440-char cookie returned `403` + `cf-mitigated: challenge`; the cookie value was **not** reissued and the UA was identical across every reload (1 value for both `navigator.userAgent` and request UA) — the failure is the unfinalised token, not carriage or identity drift |
+| Live `nowsecure.nl` (baseline, 2 rounds) | `cleared: true`, `layer: ok` — and now correctly labelled `interstitialFalsePositive: true` instead of being reported as a re-challenge |
+| Feature-off parity | every new path is read-only or gated on a detected challenge: with no challenge, no probe runs and no navigation is added, so 1.1 behaviour is unchanged |
+| HTML-heuristic false positive | a local site that loads the challenge script on its own page is `cleared: true`, `layer: ok`, `rechallenge: null` with the real browser; a non-challenge title makes `attributeClearanceRechallenge()` return `null` |
 
 ### Known limits
 
@@ -167,6 +226,13 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 - Canvas noise is ±1 on a few pixels; a hash-only detector still sees per-profile difference, a full pixel diff
   sees a near-identical image.
 - `cf_clearance` binding remains advisory: a matching IP/UA does not guarantee acceptance.
+- On the reported `nopecha.com/demo/cloudflare` case the remaining failure is the Turnstile widget not
+  producing a response token before the site reloads itself (`challenge-never-completed`). This build no longer
+  interferes with that exchange and reports it precisely, but it does not `eval()` challenge platform code,
+  install paid/alternate solvers or retry to force an unfinished token through.
+- The 12-site residential-exit benchmark was **not** re-run here (no US residential exit in this environment);
+  the local Turnstile-shaped page, the live `nowsecure.nl` baseline and the unit/behaviour suites stand in for
+  it. Re-run it on the acceptance box before shipping, twice in a row.
 - WebRTC filtering is a page-level candidate filter; combine it with `webrtcLeakPrevention` for the native policy.
 ## 1.1.0 (unreleased) - privacy and diagnostic options on top of cd212bb
 

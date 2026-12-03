@@ -32,6 +32,49 @@ const hasChromium = (() => {
   }
 })();
 
+/**
+ * The `nowsecure.nl` shape: the *real* site page keeps loading `turnstile/v0/api.js`, so the HTML heuristic
+ * reports "interstitial" even though the browser is looking at the site itself. A clearance here must be
+ * reported as cleared, not as a re-challenge.
+ */
+function startScriptTaggingSite() {
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.url);
+    const cleared = /cf_clearance=/.test(req.headers.cookie || "");
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    if (req.url === "/target" && cleared) {
+      res.writeHead(200);
+      res.end(
+        "<!doctype html><html><head><title>Protected site</title></head><body><h1>NOWSECURE</h1>" +
+          "<script src=\"/cdn-cgi/challenge-platform/scripts/turnstile/v0/api.js\"></script>" +
+          "</body></html>"
+      );
+      return;
+    }
+    if (req.url === "/target") {
+      // The challenge resolves itself, exactly like the non-interactive "Performing security verification".
+      res.writeHead(403);
+      res.end(
+        "<!doctype html><html><head><title>Just a moment...</title></head><body>" +
+          "<div id=\"challenge-stage\"><div class=\"cf-turnstile\"></div></div>" +
+          "<script>setTimeout(function () { document.cookie = 'cf_clearance=self-token; path=/';" +
+          " location.reload(); }, 900);</script>" +
+          "<script src=\"/cdn-cgi/challenge-platform/scripts/turnstile/v0/api.js\"></script>" +
+          "</body></html>"
+      );
+      return;
+    }
+    res.writeHead(200);
+    res.end("<!doctype html><html><head><title>Home</title></head><body><h1>home</h1></body></html>");
+  });
+  return new Promise(resolve => {
+    server.listen(0, "127.0.0.1", () =>
+      resolve({ server, hits, base: "http://127.0.0.1:" + server.address().port })
+    );
+  });
+}
+
 function startChallengeSite() {
   const hits = [];
   const server = http.createServer((req, res) => {
@@ -163,8 +206,7 @@ describe("challenge preset", () => {
   });
 });
 
-describe("challenge flow against a local Turnstile-shaped page", { skip: !hasChromium }, () => {
-  it("warms up on the home page, clicks the checkbox and keeps the clearance cookie", async () => {
+describe("challenge flow against a local Turnstile-shaped page", { skip: !hasChromium }, () => {  it("warms up on the home page, clicks the checkbox and keeps the clearance cookie", async () => {
     const site = await startChallengeSite();
     const ctx = await launchContext({ proxy: null, headless: true, stealth: true, fingerprint: true });
     try {
@@ -220,6 +262,34 @@ describe("challenge flow against a local Turnstile-shaped page", { skip: !hasChr
       assert.equal(solved.attempted, true);
       assert.equal(solved.cleared, true);
       assert.ok(solved.steps.some(step => step.step === "clicked"));
+    } finally {
+      await ctx.close();
+      site.server.close();
+    }
+  });
+
+  it("treats a site page that loads the challenge script as cleared, not re-challenged", async () => {
+    const site = await startScriptTaggingSite();
+    const ctx = await launchContext({ proxy: null, headless: true, stealth: true, fingerprint: true });
+    try {
+      const page = await ctx.newPage();
+      const result = await visitWithChallenge(page, site.base + "/target", {
+        warmUp: false,
+        timeoutMs: 15000,
+        challengeTimeoutMs: 15000,
+        pollIntervalMs: 150,
+        rng: 7,
+      });
+      assert.equal(result.initial.status, "interstitial");
+      assert.equal(result.challenge.detected, true);
+      assert.equal(result.cleared, true);
+      assert.equal(result.layer, "ok");
+      // The HTML heuristic still says "interstitial" because the site loads the script on its own page;
+      // that is exactly the false positive, and it must be labelled instead of being called a rejection.
+      assert.equal(result.final.status, "interstitial");
+      assert.equal(result.interstitialFalsePositive, true);
+      assert.equal(result.rechallenge, null);
+      assert.ok(result.clearanceCookies.some(cookie => cookie.name === "cf_clearance"));
     } finally {
       await ctx.close();
       site.server.close();

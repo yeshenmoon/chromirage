@@ -9,6 +9,14 @@ import re
 import time
 from typing import Any, Callable, Mapping
 
+from ._clearance import (
+    CLEARANCE_RECHALLENGE_CODE,
+    attribute_clearance_rechallenge,
+    describe_clearance,
+    read_challenge_state,
+    read_challenge_state_async,
+)
+
 _INTERSTITIAL_TITLE_PATTERNS = (
     re.compile(r"just a moment", re.I),
     re.compile(r"attention required", re.I),
@@ -389,6 +397,7 @@ def _read_snapshot_sync(page: Any) -> dict[str, Any]:
     title = ""
     html_snippet = ""
     cookies_present: list[str] = []
+    cookie_list: list[dict[str, Any]] = []
     try:
         final_url = str(page.url)
     except Exception:
@@ -406,6 +415,7 @@ def _read_snapshot_sync(page: Any) -> dict[str, Any]:
         ctx = getattr(page, "context", None)
         if ctx is not None and final_url and re.match(r"^https?://", final_url, re.I):
             cookies = ctx.cookies([final_url])
+            cookie_list = [dict(c) for c in cookies]
             cookies_present = [c["name"] for c in cookies if _TRACKED_COOKIE_RE.search(c.get("name", ""))]
     except Exception:
         pass
@@ -414,6 +424,7 @@ def _read_snapshot_sync(page: Any) -> dict[str, Any]:
         "title": title,
         "html_snippet": html_snippet,
         "cookies_present": cookies_present,
+        "cookie_list": cookie_list,
     }
 
 
@@ -422,6 +433,7 @@ async def _read_snapshot_async(page: Any) -> dict[str, Any]:
     title = ""
     html_snippet = ""
     cookies_present: list[str] = []
+    cookie_list: list[dict[str, Any]] = []
     try:
         final_url = str(page.url)
     except Exception:
@@ -439,6 +451,7 @@ async def _read_snapshot_async(page: Any) -> dict[str, Any]:
         ctx = getattr(page, "context", None)
         if ctx is not None and final_url and re.match(r"^https?://", final_url, re.I):
             cookies = await ctx.cookies([final_url])
+            cookie_list = [dict(c) for c in cookies]
             cookies_present = [c["name"] for c in cookies if _TRACKED_COOKIE_RE.search(c.get("name", ""))]
     except Exception:
         pass
@@ -447,6 +460,7 @@ async def _read_snapshot_async(page: Any) -> dict[str, Any]:
         "title": title,
         "html_snippet": html_snippet,
         "cookies_present": cookies_present,
+        "cookie_list": cookie_list,
     }
 
 
@@ -635,8 +649,20 @@ class _Settle:
         return int((self.deadline - self.start) * 1000)
 
 
-def _timeout_classification(classification: dict[str, Any], settle: _Settle) -> dict[str, Any]:
+def _timeout_classification(
+    classification: dict[str, Any],
+    settle: _Settle,
+    rechallenge: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     extended = " (adaptively extended)" if settle.extended else ""
+    if rechallenge:
+        return {
+            **classification,
+            "status": "interstitial_timeout",
+            "indicators": [*classification["indicators"], "interstitial-timeout", *rechallenge["indicators"]],
+            "hint": rechallenge["hint"],
+            "attribution": rechallenge["attribution"],
+        }
     return {
         **classification,
         "status": "interstitial_timeout",
@@ -685,6 +711,8 @@ def _error_result(
         "indicators": classification["indicators"],
         "hint": classification.get("hint"),
         "attribution": classification.get("attribution"),
+        "rechallenge": None,
+        "rechallenge_code": None,
         "cookies_present": [],
         "headers": _summarize_headers(lower_headers),
         "console_errors": console_errors,
@@ -712,6 +740,7 @@ def _ok_result(
     failed_requests: list[dict[str, Any]],
     screenshot_path: str | None,
     proxy_snap: Any,
+    rechallenge: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "url": url,
@@ -728,6 +757,8 @@ def _ok_result(
         "indicators": classification["indicators"],
         "hint": classification.get("hint"),
         "attribution": classification.get("attribution"),
+        "rechallenge": rechallenge,
+        "rechallenge_code": "clearance-rechallenge" if rechallenge else None,
         "cookies_present": snap["cookies_present"],
         "headers": _summarize_headers(lower_headers),
         "console_errors": console_errors,
@@ -737,6 +768,39 @@ def _ok_result(
         "proxy_diagnostics": proxy_snap,
         "proxy_probe": None,
     }
+
+
+def _attribute_rechallenge(
+    *,
+    snapshot: Mapping[str, Any],
+    url: str,
+    status: str,
+    http_status: int | None,
+    lower_headers: Mapping[str, str],
+    first_clearance: Mapping[str, Any] | None,
+    first_challenge: Mapping[str, Any] | None,
+    challenge: Mapping[str, Any] | None,
+    age_ms: float | None,
+) -> dict[str, Any] | None:
+    """Build the ``clearance-rechallenge`` record for a still-challenging observation (or None)."""
+    clearance = describe_clearance(snapshot.get("cookie_list") or [], url)
+    summary = _summarize_headers(dict(lower_headers))
+    return attribute_clearance_rechallenge(
+        status=status,
+        url=url,
+        page_title=snapshot.get("title"),
+        clearance=clearance,
+        issued_clearance=first_clearance,
+        clearance_age_ms=age_ms,
+        response={
+            "status": http_status,
+            "cfMitigated": summary.get("cfMitigated"),
+            "cfRay": summary.get("cfRay"),
+        },
+        challenge=challenge,
+        first_challenge=first_challenge,
+        interaction={"forcedNavigations": 0, "softReloads": 0, "clicked": False},
+    )
 
 
 def _validate_diagnose_args(
@@ -874,10 +938,28 @@ def _diagnose_once_sync(
         interstitial_state: str | None = None
         settle_budget_ms = 0
         settle_extended = False
+        rechallenge: dict[str, Any] | None = None
         if classification["status"] == "interstitial":
+            # A clearance the browser already holds changes what "still an interstitial" means: the site has
+            # asked for the challenge again even though the cookie was issued, which is its own attribution.
+            first_clearance = describe_clearance(snap.get("cookie_list") or [], url)
+            first_challenge = read_challenge_state(page)
             if settle_ms <= 0:
                 interstitial_state = "unsettled_no_wait"
-                classification = {**classification, "hint": _NO_WAIT_HINT, "attribution": "target"}
+                rechallenge = _attribute_rechallenge(
+                    snapshot=snap, url=url, status="interstitial", http_status=http_status,
+                    lower_headers=lower_headers, first_clearance=first_clearance,
+                    first_challenge=first_challenge, challenge=first_challenge, age_ms=0,
+                )
+                if rechallenge:
+                    classification = {
+                        **classification,
+                        "indicators": [*classification["indicators"], *rechallenge["indicators"]],
+                        "hint": rechallenge["hint"],
+                        "attribution": rechallenge["attribution"],
+                    }
+                else:
+                    classification = {**classification, "hint": _NO_WAIT_HINT, "attribution": "target"}
             else:
                 settle = _Settle(settle_ms, max_settle_ms, poll_interval_ms, snap)
                 resolved = False
@@ -908,12 +990,19 @@ def _diagnose_once_sync(
                     interstitial_state = "settled"
                 else:
                     interstitial_state = "still_challenging_at_deadline"
-                    classification = _timeout_classification(classification, settle)
+                    rechallenge = _attribute_rechallenge(
+                        snapshot=snap, url=url, status="interstitial_timeout", http_status=http_status,
+                        lower_headers=lower_headers, first_clearance=first_clearance,
+                        first_challenge=first_challenge,
+                        challenge=read_challenge_state(page),
+                        age_ms=settled_after_ms if first_clearance.get("present") else None,
+                    )
+                    classification = _timeout_classification(classification, settle, rechallenge)
 
         return _ok_result(
             url, snap, classification, http_status, lower_headers, started, settled_after_ms, cleared,
             interstitial_state, settle_budget_ms, settle_extended, console_errors, failed_requests,
-            _maybe_screenshot(classification["status"]), proxy_snap,
+            _maybe_screenshot(classification["status"]), proxy_snap, rechallenge,
         )
     finally:
         cleanup()
@@ -1033,10 +1122,26 @@ async def _diagnose_once_async(
         interstitial_state: str | None = None
         settle_budget_ms = 0
         settle_extended = False
+        rechallenge: dict[str, Any] | None = None
         if classification["status"] == "interstitial":
+            first_clearance = describe_clearance(snap.get("cookie_list") or [], url)
+            first_challenge = await read_challenge_state_async(page)
             if settle_ms <= 0:
                 interstitial_state = "unsettled_no_wait"
-                classification = {**classification, "hint": _NO_WAIT_HINT, "attribution": "target"}
+                rechallenge = _attribute_rechallenge(
+                    snapshot=snap, url=url, status="interstitial", http_status=http_status,
+                    lower_headers=lower_headers, first_clearance=first_clearance,
+                    first_challenge=first_challenge, challenge=first_challenge, age_ms=0,
+                )
+                if rechallenge:
+                    classification = {
+                        **classification,
+                        "indicators": [*classification["indicators"], *rechallenge["indicators"]],
+                        "hint": rechallenge["hint"],
+                        "attribution": rechallenge["attribution"],
+                    }
+                else:
+                    classification = {**classification, "hint": _NO_WAIT_HINT, "attribution": "target"}
             else:
                 settle = _Settle(settle_ms, max_settle_ms, poll_interval_ms, snap)
                 resolved = False
@@ -1067,12 +1172,19 @@ async def _diagnose_once_async(
                     interstitial_state = "settled"
                 else:
                     interstitial_state = "still_challenging_at_deadline"
-                    classification = _timeout_classification(classification, settle)
+                    rechallenge = _attribute_rechallenge(
+                        snapshot=snap, url=url, status="interstitial_timeout", http_status=http_status,
+                        lower_headers=lower_headers, first_clearance=first_clearance,
+                        first_challenge=first_challenge,
+                        challenge=await read_challenge_state_async(page),
+                        age_ms=settled_after_ms if first_clearance.get("present") else None,
+                    )
+                    classification = _timeout_classification(classification, settle, rechallenge)
 
         return _ok_result(
             url, snap, classification, http_status, lower_headers, started, settled_after_ms, cleared,
             interstitial_state, settle_budget_ms, settle_extended, console_errors, failed_requests,
-            await _maybe_screenshot(classification["status"]), proxy_snap,
+            await _maybe_screenshot(classification["status"]), proxy_snap, rechallenge,
         )
     finally:
         cleanup()

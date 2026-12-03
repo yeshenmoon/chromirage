@@ -6,8 +6,18 @@
 // Turnstile checkbox is actually on screen, moves to it and clicks it once.
 
 import { classifyPageObservation } from "./diagnostics.js";
+import {
+  CLEARANCE_COOKIE,
+  FINALIZE_GRACE_MS,
+  HANDOFF_IDLE_MS,
+  MIN_INTERACTION_DELAY_MS,
+  WIDGET_STABLE_MS,
+  challengePlatformIdle,
+  describeClearance,
+  looksLikeChallengeScreen,
+  readChallengeState,
+} from "./clearance.js";
 
-const CLEARANCE_COOKIE = "cf_clearance";
 const POLL_DEFAULT_MS = 500;
 
 /** Small deterministic PRNG (mulberry32); accepts a function, a number or nothing. */
@@ -181,21 +191,32 @@ async function readPageState(page, url) {
     /* navigating */
   }
   const cookies = [];
+  const cookieList = [];
   try {
     const context = typeof page.context === "function" ? page.context() : null;
     if (context && typeof context.cookies === "function") {
       const target = url || finalUrl;
       const list = target && /^https?:/i.test(target) ? await context.cookies([target]) : await context.cookies();
-      for (const cookie of list) cookies.push(cookie.name);
+      for (const cookie of list) {
+        cookies.push(cookie.name);
+        cookieList.push(cookie);
+      }
     }
   } catch {
     /* cookie store unavailable */
   }
   const classification = classifyPageObservation({ title, htmlSnippet: html, finalUrl });
-  return { title, finalUrl, cookies, status: classification.status, indicators: classification.indicators };
+  const effectiveUrl = url || finalUrl;
+  return {
+    title,
+    finalUrl,
+    cookies,
+    cookieList,
+    clearance: describeClearance(cookieList, effectiveUrl),
+    status: classification.status,
+    indicators: classification.indicators,
+  };
 }
-
-const INTERSTITIAL_TITLE = /just a moment|attention required|checking your browser|verifying|one more step|please wait|security check/i;
 
 /** True when the visible document is one of the known challenge/interstitial screens. */
 export function isChallengeStatus(status) {
@@ -205,66 +226,154 @@ export function isChallengeStatus(status) {
 /**
  * A site can keep loading the Turnstile script on its real pages, which makes the HTML heuristic report an
  * interstitial forever. Once the clearance cookie is there and the title is no longer a challenge title,
- * the page counts as cleared.
+ * the page counts as cleared. `looksLikeChallengeScreen` is shared with the attribution rules so the two can
+ * never disagree about what a challenge screen is.
  */
 export function looksCleared(state) {
   const status = state && state.status;
   if (status === "ok") return true;
   if (!isChallengeStatus(status)) return false;
-  return !INTERSTITIAL_TITLE.test((state && state.title) || "");
+  return !looksLikeChallengeScreen((state && state.title) || "");
 }
 
 /**
  * Poll until the clearance cookie appears and the page is no longer an interstitial.
- * Observational only: it never clicks anything.
+ *
+ * Observational by default: it never clicks anything. It will make at most `maxHandoffs` (default 1)
+ * reloads, and only in the narrow case where the clearance is already present, the challenge platform has
+ * finished and gone quiet, and the page has not reloaded itself for `handoffIdleMs`. An early reload is what
+ * makes a clearance miss its finalisation: the challenge platform posts its telemetry and reloads the page
+ * itself, and a competing navigation cancels that exchange, so the next request is challenged again.
+ *
+ * `onObservation` receives one record per poll (page state + challenge state), which is how the caller
+ * builds the re-challenge attribution.
  */
-export async function waitForClearance(page, { url, timeoutMs = 60000, pollIntervalMs = POLL_DEFAULT_MS, requireCookie = true } = {}) {
+export async function waitForClearance(page, {
+  url,
+  timeoutMs = 60000,
+  pollIntervalMs = POLL_DEFAULT_MS,
+  requireCookie = true,
+  maxHandoffs = 1,
+  handoffGraceMs = FINALIZE_GRACE_MS,
+  handoffIdleMs = HANDOFF_IDLE_MS,
+  onObservation,
+  response: navigationResponse = null,
+} = {}) {
   const startedAt = Date.now();
-  let last = { cookies: [], status: "unknown", title: "", finalUrl: "" };
+  let last = { cookies: [], cookieList: [], clearance: describeClearance([], url), status: "unknown", title: "", finalUrl: "" };
   const deadline = startedAt + timeoutMs;
-  let reloads = 0;
-  for (;;) {
-    last = await readPageState(page, url);
-    const hasCookie = last.cookies.includes(CLEARANCE_COOKIE);
-    if (hasCookie && isChallengeStatus(last.status) && reloads < 2) {
-      // A challenge that has already issued cf_clearance still serves its own interstitial until the next
-      // request: reload once or twice instead of waiting for the page to reload itself.
-      reloads += 1;
-      try {
-        await page.goto(url || last.finalUrl, { waitUntil: "domcontentloaded", timeout: Math.max(5000, Math.min(20000, timeoutMs)) });
-      } catch {
-        /* keep polling */
-      }
-      continue;
+  let handoffs = 0;
+  let firstClearanceAt = null;
+  let lastSignature = null;
+  let lastChangeAt = startedAt;
+
+  const readDocumentResponse = response => {
+    if (!response || typeof response.status !== "function") return null;
+    let headers = {};
+    try {
+      headers = response.headers ? response.headers() : {};
+    } catch {
+      headers = {};
     }
-    const challengeGone = looksCleared(last);
-    if ((hasCookie || !requireCookie) && challengeGone) {
-      return {
-        cleared: true,
-        reason: !hasCookie
-          ? "the interstitial cleared without a cf_clearance cookie"
-          : isChallengeStatus(last.status)
-            ? "cf_clearance is set and the page is back to the site title"
-            : "cf_clearance cookie present and the interstitial is gone",
-        waitedMs: Date.now() - startedAt,
-        cookieNames: last.cookies.filter(name => /^cf_clearance$|^__cf_bm$/.test(name)),
-        status: last.status,
-        title: last.title,
-        finalUrl: last.finalUrl,
-      };
-    }
-    if (Date.now() >= deadline) break;
-    await sleep(Math.min(pollIntervalMs, Math.max(50, deadline - Date.now())));
-  }
-  return {
-    cleared: false,
-    reason: "timed out waiting for cf_clearance and a non-interstitial page",
+    const lower = {};
+    for (const [key, value] of Object.entries(headers || {})) lower[String(key).toLowerCase()] = String(value);
+    return {
+      status: response.status(),
+      cfMitigated: lower["cf-mitigated"] || null,
+      cfRay: lower["cf-ray"] || null,
+    };
+  };
+  let lastResponse = readDocumentResponse(navigationResponse);
+
+  const finish = (cleared, reason) => ({
+    cleared,
+    reason,
     waitedMs: Date.now() - startedAt,
     cookieNames: last.cookies.filter(name => /^cf_clearance$|^__cf_bm$/.test(name)),
     status: last.status,
     title: last.title,
     finalUrl: last.finalUrl,
-  };
+    clearance: last.clearance,
+    handoffs,
+    response: lastResponse,
+  });
+
+  for (;;) {
+    last = await readPageState(page, url);
+    const challenging = isChallengeStatus(last.status);
+    const hasCookie = last.cookies.includes(CLEARANCE_COOKIE);
+    if (hasCookie && firstClearanceAt === null) firstClearanceAt = Date.now();
+    const signature = `${last.status}|${last.title}|${last.finalUrl}`;
+    if (signature !== lastSignature) {
+      lastSignature = signature;
+      lastChangeAt = Date.now();
+    }
+    // Only read the challenge page's own state while it is a challenge: the probe is read-only but it
+    // costs a round trip on every poll.
+    const challenge = challenging ? await readChallengeState(page) : null;
+    if (typeof onObservation === "function") {
+      try {
+        onObservation({
+          at: Date.now(),
+          url: url || last.finalUrl,
+          state: last,
+          challenge,
+          clearanceAgeMs: firstClearanceAt === null ? null : Date.now() - firstClearanceAt,
+          handoffs,
+        });
+      } catch {
+        /* the caller's observer must never break the wait */
+      }
+    }
+
+    const clearanceGone = looksCleared(last);
+    if ((hasCookie || !requireCookie) && clearanceGone) {
+      return finish(
+        true,
+        !hasCookie
+          ? "the interstitial cleared without a cf_clearance cookie"
+          : challenging
+            ? "cf_clearance is set and the page is back to the site title"
+            : "cf_clearance cookie present and the interstitial is gone"
+      );
+    }
+
+    if (Date.now() >= deadline) break;
+
+    // Hand-off only when nothing is happening any more: a live challenge must be left alone so it can
+    // finish its own exchange. `challengePlatformIdle` is the real test — the absence of the old
+    // `#challenge-running` spinner says nothing, because modern Managed Challenge pages never render it.
+    const now = Date.now();
+    const idle = now - lastChangeAt >= handoffIdleMs;
+    const settledEnough = firstClearanceAt !== null && now - firstClearanceAt >= handoffGraceMs;
+    const platformQuiet = challengePlatformIdle(challenge);
+    if (
+      hasCookie &&
+      challenging &&
+      handoffs < maxHandoffs &&
+      settledEnough &&
+      idle &&
+      platformQuiet
+    ) {
+      handoffs += 1;
+      try {
+        let response = null;
+        if (typeof page.reload === "function") {
+          response = await page.reload({ waitUntil: "domcontentloaded", timeout: Math.max(5000, Math.min(20000, deadline - now || 5000)) });
+        } else {
+          response = await page.goto(url || last.finalUrl, { waitUntil: "domcontentloaded", timeout: Math.max(5000, Math.min(20000, deadline - now || 5000)) });
+        }
+        lastResponse = readDocumentResponse(response) || lastResponse;
+      } catch {
+        /* keep polling */
+      }
+      lastChangeAt = Date.now();
+      continue;
+    }
+
+    await sleep(Math.min(pollIntervalMs, Math.max(50, deadline - Date.now())));
+  }
+  return finish(false, "timed out waiting for cf_clearance and a non-interstitial page");
 }
 
 // Challenge-scoped selectors first: a bare input[type="checkbox"] also matches cookie-consent and
@@ -273,6 +382,9 @@ const CHECKBOX_SELECTORS = [
   "#challenge-stage input[type='checkbox']",
   ".cb-lb input[type='checkbox']",
   "label.cb-lb",
+];
+// Containers are only clicked when they actually contain the widget; a container alone is not a control.
+const WIDGET_CONTAINER_SELECTORS = [
   ".cf-turnstile",
   "#turnstile-wrapper",
 ];
@@ -282,83 +394,223 @@ const TURNSTILE_IFRAME_SELECTORS = [
   'iframe[src*="turnstile"]',
 ];
 
+async function firstVisibleBox(page, selectors, { minWidth = 4, minHeight = 4, requireVisible = true } = {}) {
+  for (const selector of selectors) {
+    let handles = [];
+    try {
+      handles = await page.$$(selector);
+    } catch {
+      handles = [];
+    }
+    for (const handle of handles) {
+      let box = null;
+      try {
+        if (requireVisible && (await handle.isVisible?.()) === false) continue;
+        box = await handle.boundingBox();
+      } catch {
+        box = null;
+      }
+      if (!box || box.width < minWidth || box.height < minHeight) continue;
+      return { selector, box };
+    }
+  }
+  return null;
+}
+
 /**
- * Locate the Turnstile control. A Turnstile checkbox normally lives inside the cross-origin
- * challenges.cloudflare.com iframe, so when only the iframe is visible the click point is derived
- * from its box (checkbox sits at the left, vertically centred).
+ * Locate the Turnstile control.
+ *
+ * `interactive` means "this is something a person can click": a real checkbox, or the widget iframe whose
+ * left gutter holds the checkbox. A bare widget *container* (`.cf-turnstile` / `#turnstile-wrapper`) is
+ * reported as `kind: "container"` / `interactive: false` — during the non-interactive "Performing security
+ * verification" stage that container is on screen but there is nothing to click, and clicking it is exactly
+ * the blind interaction that cancels the challenge's own verification.
  */
 export async function locateTurnstile(page) {
   if (!page || typeof page.$$ !== "function") throw new TypeError("locateTurnstile requires a Playwright Page");
 
-  for (const selector of CHECKBOX_SELECTORS) {
-    let handles = [];
-    try {
-      handles = await page.$$(selector);
-    } catch {
-      handles = [];
-    }
-    for (const handle of handles) {
-      let box = null;
-      try {
-        if ((await handle.isVisible?.()) === false) continue;
-        box = await handle.boundingBox();
-      } catch {
-        box = null;
-      }
-      if (!box || box.width < 4 || box.height < 4) continue;
-      return {
-        found: true,
-        kind: "checkbox",
-        selector,
-        box,
-        point: { x: box.x + Math.min(14, box.width / 2), y: box.y + box.height / 2 },
-      };
-    }
+  const checkbox = await firstVisibleBox(page, CHECKBOX_SELECTORS);
+  if (checkbox) {
+    return {
+      found: true,
+      kind: "checkbox",
+      interactive: true,
+      selector: checkbox.selector,
+      box: checkbox.box,
+      point: { x: checkbox.box.x + Math.min(14, checkbox.box.width / 2), y: checkbox.box.y + checkbox.box.height / 2 },
+    };
   }
 
-  for (const selector of TURNSTILE_IFRAME_SELECTORS) {
-    let handles = [];
-    try {
-      handles = await page.$$(selector);
-    } catch {
-      handles = [];
-    }
-    for (const handle of handles) {
-      let box = null;
-      try {
-        box = await handle.boundingBox();
-      } catch {
-        box = null;
-      }
-      if (!box || box.width < 30 || box.height < 20) continue;
-      // The checkbox sits in the widget's left gutter, roughly vertically centred.
-      const insetX = Math.min(30, Math.max(12, box.width * 0.06));
-      return {
-        found: true,
-        kind: "iframe",
-        selector,
-        box,
-        point: { x: box.x + insetX, y: box.y + box.height / 2 },
-      };
-    }
+  // The widget iframe's left gutter holds the checkbox, so an iframe is a clickable control.
+  const iframe = await firstVisibleBox(page, TURNSTILE_IFRAME_SELECTORS, { minWidth: 30, minHeight: 20, requireVisible: false });
+  if (iframe) {
+    const insetX = Math.min(30, Math.max(12, iframe.box.width * 0.06));
+    return {
+      found: true,
+      kind: "iframe",
+      interactive: true,
+      selector: iframe.selector,
+      box: iframe.box,
+      point: { x: iframe.box.x + insetX, y: iframe.box.y + iframe.box.height / 2 },
+    };
   }
 
-  return { found: false, kind: null, selector: null, box: null, point: null };
+  // A bare container is on screen during the non-interactive stage; it is reported but never clicked.
+  const container = await firstVisibleBox(page, WIDGET_CONTAINER_SELECTORS, { minWidth: 20, minHeight: 12, requireVisible: false });
+  if (container) {
+    return {
+      found: true,
+      kind: "container",
+      interactive: false,
+      selector: container.selector,
+      box: container.box,
+      point: null,
+      reason: "the Turnstile container is on screen but holds no checkbox or widget iframe yet",
+    };
+  }
+
+  return { found: false, kind: null, interactive: false, selector: null, box: null, point: null };
+}
+
+function sameWidget(left, right) {
+  if (!left || !right) return false;
+  if (left.selector !== right.selector || left.kind !== right.kind) return false;
+  if (!left.box || !right.box) return false;
+  return (
+    Math.abs(left.box.x - right.box.x) <= 2 &&
+    Math.abs(left.box.y - right.box.y) <= 2 &&
+    Math.abs(left.box.width - right.box.width) <= 2 &&
+    Math.abs(left.box.height - right.box.height) <= 2
+  );
+}
+
+/**
+ * Wait until a *clickable* control has held the same position for `stableMs`.
+ *
+ * Clicking a control while the widget is still animating in, or while the page has not yet focused the
+ * challenge, produces an interaction the challenge platform discards; waiting for a stable box is what makes
+ * the click count. Returns `{ located, waitedMs, stable }`.
+ */
+export async function waitForStableWidget(page, {
+  timeoutMs = 8000,
+  pollIntervalMs = 120,
+  stableMs = WIDGET_STABLE_MS,
+  minDelayMs = MIN_INTERACTION_DELAY_MS,
+} = {}) {
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
+  let candidate = null;
+  let stableSince = null;
+  let lastLocated = null;
+  for (;;) {
+    const located = await locateTurnstile(page);
+    lastLocated = located;
+    if (located.found && located.interactive) {
+      if (candidate && sameWidget(candidate, located)) {
+        if (stableSince === null) stableSince = Date.now();
+      } else {
+        candidate = located;
+        stableSince = Date.now();
+      }
+      const now = Date.now();
+      if (stableSince !== null && now - stableSince >= stableMs && now - startedAt >= minDelayMs) {
+        return { located, waitedMs: now - startedAt, stable: true };
+      }
+    } else {
+      candidate = null;
+      stableSince = null;
+    }
+    if (Date.now() >= deadline) {
+      return { located: lastLocated, waitedMs: Date.now() - startedAt, stable: false };
+    }
+    await sleep(Math.min(pollIntervalMs, Math.max(30, deadline - Date.now())));
+  }
 }
 
 /**
  * Move to the Turnstile control, hover, click once, then keep waiting until the challenge resolves
  * or the budget runs out. Returns a step-by-step trace so the doctor can show what happened.
+ *
+ * Guarded on purpose:
+ *   - it waits for a real, stable control instead of clicking whatever is in the challenge area, so the
+ *     non-interactive "Performing security verification" stage is never clicked;
+ *   - it does not click at all once cf_clearance exists, because the challenge is already finishing and a
+ *     click then re-arms it;
+ *   - after the click it only observes (plus at most one quiet hand-off reload), never a retry loop.
  */
-export async function solveTurnstile(page, { url, timeoutMs = 60000, pollIntervalMs = POLL_DEFAULT_MS, requireCookie = true, rng: rngSource } = {}) {
+export async function solveTurnstile(page, {
+  url,
+  timeoutMs = 60000,
+  pollIntervalMs = POLL_DEFAULT_MS,
+  requireCookie = true,
+  rng: rngSource,
+  onObservation,
+  challengeAgeMs = 0,
+  maxHandoffs = 1,
+  handoffGraceMs,
+} = {}) {
   const rng = createRng(rngSource);
   const steps = [];
   const startedAt = Date.now();
-  const located = await locateTurnstile(page);
-  if (!located.found) {
-    return { attempted: false, clicked: false, cleared: false, steps, waitedMs: 0, located, result: null };
+  const budget = Math.max(1000, timeoutMs);
+  const handoffOptions = {
+    ...(Number.isFinite(maxHandoffs) ? { maxHandoffs } : {}),
+    ...(Number.isFinite(handoffGraceMs) ? { handoffGraceMs } : {}),
+  };
+  const stableWaitMs = Math.min(8000, Math.max(2000, Math.round(budget / 6)));
+  const ready = await waitForStableWidget(page, {
+    timeoutMs: stableWaitMs,
+    pollIntervalMs: Math.max(60, Math.min(pollIntervalMs, 200)),
+  });
+  const located = ready.located;
+  if (!located || !located.found) {
+    // No control on screen does not mean "nothing to do": an auto-resolving Managed Challenge
+    // ("Performing security verification") never renders a checkbox, and it still issues cf_clearance.
+    // Keep observing passively for the rest of the budget instead of returning immediately, which would
+    // abandon the challenge halfway through its own verification.
+    steps.push({ step: "not-found", waitedMs: ready.waitedMs });
+    const result = await waitForClearance(page, {
+      url,
+      timeoutMs: Math.max(1000, budget - (Date.now() - startedAt)),
+      pollIntervalMs,
+      requireCookie,
+      onObservation,
+      ...handoffOptions,
+    });
+    steps.push({ step: "settled", cleared: result.cleared, reason: result.reason, waitedMs: result.waitedMs, handoffs: result.handoffs });
+    return { attempted: false, clicked: false, cleared: result.cleared, steps, waitedMs: Date.now() - startedAt, located: located || { found: false }, result };
   }
-  steps.push({ step: "located", kind: located.kind, selector: located.selector, point: located.point });
+  if (!located.interactive) {
+    steps.push({ step: "not-interactive", kind: located.kind, selector: located.selector, waitedMs: ready.waitedMs });
+    const result = await waitForClearance(page, {
+      url,
+      timeoutMs: Math.max(1000, budget - (Date.now() - startedAt)),
+      pollIntervalMs,
+      requireCookie,
+      onObservation,
+      ...handoffOptions,
+    });
+    steps.push({ step: "settled", cleared: result.cleared, reason: result.reason, waitedMs: result.waitedMs, handoffs: result.handoffs });
+    return { attempted: false, clicked: false, cleared: result.cleared, steps, waitedMs: Date.now() - startedAt, located, result };
+  }
+
+  // Never click once clearance exists: the platform is finalising and a click re-arms the widget.
+  const state = await readPageState(page, url);
+  if (state.clearance?.present) {
+    steps.push({ step: "skipped-click", reason: "cf_clearance already present; letting the challenge finalise" });
+    const result = await waitForClearance(page, {
+      url,
+      timeoutMs: Math.max(1000, budget - (Date.now() - startedAt)),
+      pollIntervalMs,
+      requireCookie,
+      onObservation,
+      ...handoffOptions,
+    });
+    steps.push({ step: "settled", cleared: result.cleared, reason: result.reason, waitedMs: result.waitedMs, handoffs: result.handoffs });
+    return { attempted: false, clicked: false, cleared: result.cleared, steps, waitedMs: Date.now() - startedAt, located, result };
+  }
+
+  steps.push({ step: "located", kind: located.kind, selector: located.selector, point: located.point, stable: ready.stable, waitedMs: ready.waitedMs });
 
   const from = { x: Math.round(20 + rng() * 200), y: Math.round(20 + rng() * 160) };
   const move = await humanMouseMove(page, located.point, { from, rng });
@@ -391,8 +643,18 @@ export async function solveTurnstile(page, { url, timeoutMs = 60000, pollInterva
       }
     }
   }
+  // How long the challenge had been on screen when the click landed; the attribution uses it to tell a
+  // natural hand-off from an interaction fired at a challenge that had not even rendered its widget.
+  const clickDelayMs = clicked ? Math.max(0, Math.round(challengeAgeMs + (Date.now() - startedAt))) : null;
 
-  const result = await waitForClearance(page, { url, timeoutMs: Math.max(1000, timeoutMs - (Date.now() - startedAt)), pollIntervalMs, requireCookie });
-  steps.push({ step: "settled", cleared: result.cleared, reason: result.reason, waitedMs: result.waitedMs });
-  return { attempted: true, clicked, cleared: result.cleared, steps, waitedMs: Date.now() - startedAt, located, result };
+  const result = await waitForClearance(page, {
+    url,
+    timeoutMs: Math.max(1000, budget - (Date.now() - startedAt)),
+    pollIntervalMs,
+    requireCookie,
+    onObservation,
+    ...handoffOptions,
+  });
+  steps.push({ step: "settled", cleared: result.cleared, reason: result.reason, waitedMs: result.waitedMs, handoffs: result.handoffs });
+  return { attempted: true, clicked, clickDelayMs, cleared: result.cleared, steps, waitedMs: Date.now() - startedAt, located, result };
 }

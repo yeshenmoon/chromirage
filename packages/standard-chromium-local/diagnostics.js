@@ -1,3 +1,10 @@
+import {
+  CLEARANCE_RECHALLENGE_CODE,
+  attributeClearanceRechallenge,
+  describeClearance,
+  readChallengeState,
+} from "./clearance.js";
+
 const INTERSTITIAL_TITLE_PATTERNS = [
   /just a moment/i,
   /attention required/i,
@@ -330,17 +337,19 @@ async function readPageSnapshot(page) {
   } catch { /* ignore */ }
 
   let cookiesPresent = [];
+  let cookieList = [];
   try {
     const ctx = typeof page.context === "function" ? page.context() : null;
     if (ctx && typeof ctx.cookies === "function" && finalUrl && /^https?:\/\//i.test(finalUrl)) {
       const cookies = await ctx.cookies([finalUrl]);
-      cookiesPresent = cookies
+      cookieList = Array.isArray(cookies) ? cookies : [];
+      cookiesPresent = cookieList
         .map(c => c.name)
         .filter(name => /cf_clearance|__cf_bm|datadome|_abck/i.test(name));
     }
   } catch { /* ignore */ }
 
-  return { title, htmlSnippet, finalUrl, cookiesPresent };
+  return { title, htmlSnippet, finalUrl, cookiesPresent, cookieList };
 }
 
 function readSource(source) {
@@ -540,6 +549,8 @@ async function diagnoseOnce(page, url, options, settings) {
         indicators: classification.indicators,
         hint: classification.hint,
         attribution: classification.attribution,
+        rechallenge: null,
+        rechallengeCode: null,
         cookiesPresent: [],
         headers: summarizeHeaders(lowerHeaders),
         consoleErrors,
@@ -567,8 +578,13 @@ async function diagnoseOnce(page, url, options, settings) {
     let interstitialState = null;
     let settleBudgetMs = 0;
     let settleExtended = false;
+    let rechallenge = null;
 
     if (classification.status === "interstitial") {
+      // A clearance the browser already holds changes what "still an interstitial" means: the site has
+      // asked for the challenge again even though the cookie was issued, which is its own attribution.
+      const firstClearance = describeClearance(snap.cookieList, url);
+      const firstChallenge = await readChallengeState(page);
       if (settleMs <= 0) {
         interstitialState = "unsettled_no_wait";
       } else {
@@ -620,23 +636,53 @@ async function diagnoseOnce(page, url, options, settings) {
           interstitialState = "settled";
         } else {
           interstitialState = "still_challenging_at_deadline";
+          const observedClearance = describeClearance(snap.cookieList, url);
+          rechallenge = attributeClearanceRechallenge({
+            status: "interstitial_timeout",
+            pageTitle: snap.title,
+            url,
+            clearance: observedClearance,
+            issuedClearance: firstClearance,
+            clearanceAgeMs: firstClearance.present ? Date.now() - settleStart : null,
+            response: { status: httpStatus, cfMitigated: summarizeHeaders(lowerHeaders).cfMitigated || null, cfRay: summarizeHeaders(lowerHeaders).cfRay || null },
+            challenge: await readChallengeState(page),
+            firstChallenge,
+            interaction: { forcedNavigations: 0, softReloads: 0, clicked: false },
+          });
           classification = {
             ...classification,
             status: "interstitial_timeout",
-            indicators: [...classification.indicators, "interstitial-timeout"],
-            hint:
-              `The page was still showing an active interstitial after the passive ${settleBudgetMs}ms settle budget` +
-              `${settleExtended ? " (adaptively extended)" : ""}. local-chromium only observes and never interacts with challenges; ` +
-              "raise settleMs/maxSettleMs (CLI: --settle/--max-settle) if the site is known to auto-resolve more slowly.",
-            attribution: "target",
+            indicators: [...classification.indicators, "interstitial-timeout", ...(rechallenge ? rechallenge.indicators : [])],
+            hint: rechallenge
+              ? rechallenge.hint
+              : `The page was still showing an active interstitial after the passive ${settleBudgetMs}ms settle budget` +
+                `${settleExtended ? " (adaptively extended)" : ""}. local-chromium only observes and never interacts with challenges; ` +
+                "raise settleMs/maxSettleMs (CLI: --settle/--max-settle) if the site is known to auto-resolve more slowly.",
+            attribution: rechallenge ? rechallenge.attribution : "target",
           };
         }
       }
       if (interstitialState === "unsettled_no_wait") {
+        const observedClearance = describeClearance(snap.cookieList, url);
+        rechallenge = attributeClearanceRechallenge({
+          status: "interstitial",
+          pageTitle: snap.title,
+          url,
+          clearance: observedClearance,
+          issuedClearance: firstClearance,
+          clearanceAgeMs: firstClearance.present ? 0 : null,
+          response: { status: httpStatus, cfMitigated: summarizeHeaders(lowerHeaders).cfMitigated || null, cfRay: summarizeHeaders(lowerHeaders).cfRay || null },
+          challenge: await readChallengeState(page),
+          firstChallenge,
+          interaction: { forcedNavigations: 0, softReloads: 0, clicked: false },
+        });
         classification = {
           ...classification,
-          hint: "An interstitial was observed and settleMs is 0, so no passive wait was performed; the page may still resolve on its own.",
-          attribution: "target",
+          indicators: [...classification.indicators, ...(rechallenge ? rechallenge.indicators : [])],
+          hint: rechallenge
+            ? rechallenge.hint
+            : "An interstitial was observed and settleMs is 0, so no passive wait was performed; the page may still resolve on its own.",
+          attribution: rechallenge ? rechallenge.attribution : "target",
         };
       }
     }
@@ -657,6 +703,8 @@ async function diagnoseOnce(page, url, options, settings) {
       indicators: classification.indicators,
       hint: classification.hint ?? null,
       attribution: classification.attribution ?? null,
+      rechallenge,
+      rechallengeCode: rechallenge ? CLEARANCE_RECHALLENGE_CODE : null,
       cookiesPresent: snap.cookiesPresent,
       headers: summarizeHeaders(lowerHeaders),
       consoleErrors,

@@ -28,6 +28,7 @@
     "consistency.js",
     "behavior.js",
     "challenge.js",
+    "clearance.js",
     "npm-shrinkwrap.json"
   ],
   "scripts": {

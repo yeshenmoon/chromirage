@@ -105,7 +105,26 @@ export {
   scrollPlan,
   solveTurnstile,
   waitForClearance,
+  waitForStableWidget,
 } from "./behavior.js";
+export {
+  CHALLENGE_STATE_SOURCE,
+  CLEARANCE_ATTRIBUTION,
+  CLEARANCE_BUNDLE_COOKIE,
+  CLEARANCE_COOKIE,
+  CLEARANCE_RECHALLENGE_CODE,
+  FINALIZE_GRACE_MS,
+  HANDOFF_IDLE_MS,
+  MIN_INTERACTION_DELAY_MS,
+  WIDGET_STABLE_MS,
+  attributeClearanceRechallenge,
+  challengeStageOf,
+  challengeStateScript,
+  clearanceValueChanged,
+  describeClearance,
+  looksLikeChallengeScreen,
+  readChallengeState,
+} from "./clearance.js";
 export {
   challengeLayer,
   challengePreset,

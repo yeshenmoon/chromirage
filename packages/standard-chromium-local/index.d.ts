@@ -848,13 +848,24 @@ export interface ClearanceWaitResult {
   status: string;
   title: string;
   finalUrl: string;
+  handoffs?: number;
+  clearance?: ClearanceDescription | null;
+  challenge?: ChallengeStateSnapshot | null;
 }
 export interface TurnstileLocation {
   found: boolean;
-  kind: "checkbox" | "iframe" | null;
+  kind: "checkbox" | "iframe" | "container" | null;
   selector: string | null;
   box: { x: number; y: number; width: number; height: number } | null;
   point: MousePoint | null;
+  /** False for a container that only wraps the widget: clicking it is not the challenge control. */
+  interactive: boolean;
+}
+export interface TurnstileState {
+  located: TurnstileLocation;
+  stable: boolean;
+  waitedMs: number;
+  box: { x: number; y: number; width: number; height: number } | null;
 }
 export interface SolveTurnstileResult {
   attempted: boolean;
@@ -864,6 +875,7 @@ export interface SolveTurnstileResult {
   waitedMs: number;
   located: TurnstileLocation;
   result: ClearanceWaitResult | null;
+  clickDelayMs?: number | null;
 }
 
 export function createRng(source?: RngSource): () => number;
@@ -875,9 +887,188 @@ export function humanHoverJitter(page: Page, point: MousePoint, options?: { rng?
 export function humanScroll(page: Page, options?: { deltaY?: number; rng?: RngSource; steps?: number }): Promise<{ bursts: ScrollPlanEntry[]; scrolled: number }>;
 export function humanPause(rng?: RngSource, options?: { minMs?: number; maxMs?: number }): Promise<number>;
 export function isChallengeStatus(status: string): boolean;
-export function waitForClearance(page: Page, options?: { url?: string; timeoutMs?: number; pollIntervalMs?: number; requireCookie?: boolean }): Promise<ClearanceWaitResult>;
+export function waitForClearance(page: Page, options?: {
+  url?: string;
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  requireCookie?: boolean;
+  challengeAgeMs?: number;
+  maxHandoffs?: number;
+  handoffGraceMs?: number;
+  handoffIdleMs?: number;
+  response?: { status?: number | null; headers?: Record<string, string>; cfMitigated?: string | null; cfRay?: string | null } | null;
+  onObservation?: (observation: ClearanceObservation) => void;
+}): Promise<ClearanceWaitResult>;
 export function locateTurnstile(page: Page): Promise<TurnstileLocation>;
-export function solveTurnstile(page: Page, options?: { url?: string; timeoutMs?: number; pollIntervalMs?: number; requireCookie?: boolean; rng?: RngSource }): Promise<SolveTurnstileResult>;
+export function waitForStableWidget(page: Page, options?: { timeoutMs?: number; pollIntervalMs?: number; stableMs?: number }): Promise<TurnstileState>;
+export function solveTurnstile(page: Page, options?: {
+  url?: string;
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  requireCookie?: boolean;
+  rng?: RngSource;
+  challengeAgeMs?: number;
+  maxHandoffs?: number;
+  handoffGraceMs?: number;
+  onObservation?: (observation: ClearanceObservation) => void;
+}): Promise<SolveTurnstileResult>;
+
+// ---------------------------------------------------------------- clearance diagnosis
+
+/** How a browser cookie jar would carry `cf_clearance` to `url`. All fields are observational. */
+export interface ClearanceCookieRecord {
+  name: string;
+  /** Length plus a short prefix; the credential itself is never copied out. */
+  valueFingerprint: string | null;
+  domain: string;
+  path: string;
+  expires: number;
+  secure: boolean;
+  httpOnly: boolean;
+  sameSite: string | null;
+}
+
+export interface ClearanceDescription {
+  url: string;
+  /** A `cf_clearance` cookie exists in the jar at all. */
+  present: boolean;
+  /** True when the browser would actually attach the cookie to this document request. */
+  wouldSend: boolean;
+  /** `would-send` | `absent` | `no-domain-match` | `path-mismatch` | `secure-context-mismatch` | `expired` | `unknown-target` */
+  reason: string;
+  cookie: ClearanceCookieRecord | null;
+  cookies: ClearanceCookieRecord[];
+  bundleCookie: boolean;
+  expiresInMs: number | null;
+}
+
+export interface ChallengeStateSnapshot {
+  href: string;
+  title: string;
+  readyState: string;
+  visibility: string | null;
+  focused: boolean | null;
+  hasChallengeOpt: boolean;
+  cType: string | null;
+  cvId: string | null;
+  cRay: string | null;
+  cNounce: string | null;
+  cITime: number | null;
+  cZone: string | null;
+  chlApiWidgetId: string | null;
+  stageText: string | null;
+  running: boolean;
+  success: boolean;
+  checkbox: { selector: string; box: { x: number; y: number; width: number; height: number } } | null;
+  interactive: boolean;
+  turnstileTokenLength: number;
+  challengeScriptLoaded: boolean;
+}
+
+export interface ClearanceObservation {
+  at: number;
+  url: string;
+  state: { status: string; title: string; finalUrl: string; clearance?: ClearanceDescription | null };
+  challenge: ChallengeStateSnapshot | null;
+  clearanceAgeMs: number | null;
+  handoffs: number;
+}
+
+export interface ClearanceRechallengeReport {
+  /** Independent attribution code: `clearance-rechallenge`. */
+  code: string;
+  /** `clearance` — the failure belongs to the post-clearance layer, not the widget. */
+  attribution: string;
+  status: string;
+  url: string;
+  /** The first (most specific) cause code. */
+  primaryCause: string;
+  causes: Array<{ code: string; detail: string }>;
+  indicators: string[];
+  evidence: string[];
+  hint: string;
+  /** What the page actually validated when it re-challenged. */
+  validated: {
+    response: { status: number | null; cfMitigated: string | null; cfRay: string | null };
+    challenge: {
+      type: string | null;
+      cvId: string | null;
+      cRay: string | null;
+      cNounce: string | null;
+      cITime: string | null;
+      stage: string | null;
+      stageText: string | null;
+      interactive: boolean;
+      turnstileTokenLength: number | null;
+      challengeScriptLoaded: boolean;
+    };
+    clearance: {
+      present: boolean;
+      wouldSend: boolean;
+      reason: string;
+      domain: string | null;
+      path: string | null;
+      secure: boolean | null;
+      httpOnly: boolean | null;
+      sameSite: string | null;
+      expiresInMs: number | null;
+      ageMs: number | null;
+      valueChanged: boolean | null;
+      bundleCookie: boolean;
+    };
+    interaction: {
+      clicked: boolean;
+      interactive: boolean;
+      clickDelayMs: number | null;
+      pageFocused: boolean | null;
+      pointerSteps: number | null;
+      forcedNavigations: number | null;
+      softReloads: number | null;
+      pendingChallengeRequests: number | null;
+    };
+    navigation: { firstRay: string | null; currentRay: string | null; rayChanged: boolean; firstType: string | null; currentType: string | null; typeChanged: boolean };
+  };
+}
+
+export const CLEARANCE_COOKIE: string;
+export const CLEARANCE_BUNDLE_COOKIE: string;
+export const CLEARANCE_RECHALLENGE_CODE: string;
+export const CLEARANCE_ATTRIBUTION: string;
+export const FINALIZE_GRACE_MS: number;
+export const MIN_INTERACTION_DELAY_MS: number;
+export const HANDOFF_IDLE_MS: number;
+export const WIDGET_STABLE_MS: number;
+
+/** Page-side challenge state reader source; the Python SDK vendors this exact string. */
+export const CHALLENGE_STATE_SOURCE: string;
+export function challengeStateScript(): string;
+export function describeClearance(
+  cookies: Array<{ name: string; value?: string; domain?: string; path?: string; secure?: boolean; httpOnly?: boolean; sameSite?: string; expires?: number }> | null | undefined,
+  url: string,
+  options?: { now?: number }
+): ClearanceDescription;
+export function clearanceValueChanged(before: ClearanceDescription | null, after: ClearanceDescription | null): boolean;
+export function challengeStageOf(state: ChallengeStateSnapshot | null | undefined): string | null;
+export function readChallengeState(page: Page): Promise<ChallengeStateSnapshot | null>;
+/**
+ * True when a page title is one of Cloudflare's challenge titles. A real site can keep loading the
+ * challenge script on its own pages, so the title — not the HTML heuristic — decides whether "interstitial"
+ * means a challenge screen. Shared by `looksCleared()` and the attribution rules.
+ */
+export function looksLikeChallengeScreen(title: string | null | undefined): boolean;
+export function attributeClearanceRechallenge(input: {
+  status: string;
+  url: string;
+  /** Final page title; a non-challenge title makes this return null (not a re-challenge). */
+  pageTitle?: string | null;
+  clearance?: ClearanceDescription | null;
+  issuedClearance?: ClearanceDescription | null;
+  clearanceAgeMs?: number | null;
+  response?: { status?: number | null; cfMitigated?: string | null; cfRay?: string | null } | null;
+  challenge?: ChallengeStateSnapshot | null;
+  firstChallenge?: ChallengeStateSnapshot | null;
+  interaction?: Record<string, unknown> | null;
+}): ClearanceRechallengeReport | null;
 
 // ---------------------------------------------------------------- challenge preset
 
@@ -894,18 +1085,48 @@ export interface ChallengeResult {
   elapsedMs: number;
   warmup: { url: string; status: string; elapsedMs: number } | null;
   initial: { status: string; httpStatus: number | null; title: string; finalUrl: string; indicators: string[]; hint: string | null; error: string | null };
-  challenge: { detected: boolean; attempted: boolean; clicked: boolean; cleared: boolean; waitedMs: number; reason: string | null; steps: Array<Record<string, unknown>> };
-  final: { status: string; httpStatus: number | null; title: string; finalUrl: string; indicators: string[]; hint: string | null; error: string | null };
+  challenge: {
+    detected: boolean;
+    attempted: boolean;
+    clicked: boolean;
+    cleared: boolean;
+    waitedMs: number;
+    reason: string | null;
+    steps: Array<Record<string, unknown>>;
+    layer?: ChallengeLayer | null;
+    clickDelayMs?: number | null;
+    interactive?: boolean;
+    locatedKind?: string | null;
+  };
+  final: { status: string; httpStatus: number | null; title: string; finalUrl: string; indicators: string[]; hint: string | null; error: string | null; clearance?: ClearanceDescription | null };
   cleared: boolean;
+  /**
+   * True when the page is usable but the HTML heuristic still reports "interstitial" because the site
+   * loads the challenge script on its own pages (e.g. nowsecure.nl). Not a rejection.
+   */
+  interstitialFalsePositive: boolean;
   clearanceCookies: Array<{ name: string; domain: string; expires: number }>;
   layer: ChallengeLayer;
+  /** Present only when clearance was issued but the site still answered with a challenge. */
+  rechallenge: ClearanceRechallengeReport | null;
   steps: Array<Record<string, unknown>>;
 }
 
 export function visitWithChallenge(
   page: Page,
   url: string,
-  options?: { warmUp?: boolean; timeoutMs?: number; challengeTimeoutMs?: number; pollIntervalMs?: number; rng?: RngSource; expectClearance?: boolean }
+  options?: {
+    warmUp?: boolean;
+    timeoutMs?: number;
+    challengeTimeoutMs?: number;
+    pollIntervalMs?: number;
+    rng?: RngSource;
+    expectClearance?: boolean;
+    /** Passive quiet time before the first look at an interstitial (default 1500-2300ms). */
+    settleMs?: number | null;
+    /** Minimum age of the clearance before any hand-off reload is allowed (default 2500). */
+    handoffGraceMs?: number;
+  }
 ): Promise<ChallengeResult>;
 
 export interface ClearanceReuseResult {
