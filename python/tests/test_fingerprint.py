@@ -102,6 +102,100 @@ class FingerprintPersistenceTests(unittest.TestCase):
             self.assertIn("[native code]", script)
             self.assertIn('"canvasSeed"', script)
 
+    def test_geoip_priority_and_auto_geoip_under_proxy(self):
+        import http.server
+        import threading
+        from unittest.mock import patch
+
+        import local_chromium as client
+
+        client.clear_geoip_cache()
+        anchorage_seed = None
+        for i in range(200):
+            candidate = f"py-anchorage-{i}"
+            if derive_fingerprint(seed=candidate, platform="linux", locale="en-US")["timezoneId"] == "America/Anchorage":
+                anchorage_seed = candidate
+                break
+        self.assertIsNotNone(anchorage_seed)
+
+        # Passing timezone_id overrides seed-random America/Anchorage while preserving downstream seed outputs.
+        overridden = derive_fingerprint(seed=anchorage_seed, platform="linux", locale="en-US", timezone_id="America/New_York")
+        self.assertEqual(overridden["timezoneId"], "America/New_York")
+
+        class GeoHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                body = json.dumps({
+                    "ip": "198.51.100.77",
+                    "country_code": "US",
+                    "timezone": "America/New_York",
+                    "latitude": 40.7128,
+                    "longitude": -74.006,
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), GeoHandler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with patch.object(client, "sync_playwright") as factory:
+                driver = factory.return_value.start.return_value
+                with client.launch_context(
+                    proxy=None,
+                    fingerprint=anchorage_seed,
+                    geoip={"endpoint": f"http://127.0.0.1:{port}/geo", "timeout_ms": 2000},
+                ) as ctx:
+                    ctx_kw = driver.chromium.launch.return_value.new_context.call_args.kwargs
+                    self.assertEqual(ctx_kw["timezone_id"], "America/New_York")
+                    self.assertEqual(ctx_kw["locale"], "en-US")
+                    self.assertEqual(ctx.fingerprint_info()["timezoneId"], "America/New_York")
+                    self.assertEqual(ctx.fingerprint_info()["locale"], "en-US")
+
+                # Explicit region beats auto-geoip.
+                with client.launch_context(
+                    proxy="http://127.0.0.1:1",
+                    proxy_health_check=False,
+                    fingerprint=anchorage_seed,
+                    region="DE",
+                ) as ctx_region:
+                    self.assertIsNone(ctx_region.exit_geo())
+                    self.assertEqual(ctx_region.fingerprint_info()["timezoneId"], "Europe/Berlin")
+
+                # Explicit geoip=False disables auto-geoip.
+                with client.launch_context(
+                    proxy="http://127.0.0.1:1",
+                    proxy_health_check=False,
+                    fingerprint=anchorage_seed,
+                    geoip=False,
+                ) as ctx_off:
+                    self.assertIsNone(ctx_off.exit_geo())
+
+                # Fingerprint on + proxy active + region omitted auto-enables geoip.
+                with client.launch_context(
+                    proxy="http://127.0.0.1:1",
+                    proxy_health_check=False,
+                    fingerprint=anchorage_seed,
+                ) as ctx_auto:
+                    self.assertIsNotNone(ctx_auto.exit_geo())
+                    self.assertEqual(ctx_auto.exit_geo()["source"], "unavailable")
+
+                # Fingerprint off keeps 1.1 behavior (no auto-geoip).
+                with client.launch_context(
+                    proxy="http://127.0.0.1:1",
+                    proxy_health_check=False,
+                ) as ctx_plain:
+                    self.assertIsNone(ctx_plain.exit_geo())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            client.clear_geoip_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

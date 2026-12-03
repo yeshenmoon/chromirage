@@ -251,6 +251,7 @@ export function deriveFingerprint({
   seed,
   platform = process.platform,
   locale = "en-US",
+  timezoneId,
   acceptLanguage,
   userAgent,
   chromeVersion = "159.0.0.0",
@@ -281,10 +282,13 @@ export function deriveFingerprint({
 
   const languages = languagesFromAcceptLanguage(acceptLanguage, locale);
   // Pin the time zone to the language region so locale, time zone, languages and User-Agent describe one
-  // coherent identity instead of inheriting the host's mismatched combination.
+  // coherent identity instead of inheriting the host's mismatched combination. An explicit or GeoIP-derived
+  // timezoneId always takes precedence over the seed-picked default (consume the PRNG draw either way so
+  // downstream seed-derived fields such as speechVoices remain stable).
   const localeRegion = (/^[A-Za-z]{2,3}[-_]([A-Za-z]{2})$/.exec(String(locale || "").trim()) || [null, ""])[1].toUpperCase();
   const timezoneOptions = REGION_TIMEZONES[localeRegion] || ["UTC"];
-  const timezoneId = timezoneOptions[Math.floor(random() * timezoneOptions.length) % timezoneOptions.length];
+  const seedTimezoneId = timezoneOptions[Math.floor(random() * timezoneOptions.length) % timezoneOptions.length];
+  const resolvedTimezoneId = typeof timezoneId === "string" && timezoneId.trim() ? timezoneId.trim() : seedTimezoneId;
 
   return {
     version: FINGERPRINT_VERSION,
@@ -293,7 +297,7 @@ export function deriveFingerprint({
     platformName: UA_CH_PLATFORM[host],
     host,
     locale: locale || "en-US",
-    timezoneId,
+    timezoneId: resolvedTimezoneId,
     languages,
     userAgent: resolvedUserAgent,
     chromeMajor: majorVersion,
@@ -369,6 +373,7 @@ export function resolveFingerprint({
   option,
   platform,
   locale,
+  timezoneId,
   acceptLanguage,
   userAgent,
 }) {
@@ -376,8 +381,16 @@ export function resolveFingerprint({
   const seed = option.seed || (userDataDir ? seedForProfile(userDataDir, null) : "ephemeral:" + Date.now() + ":" + Math.random());
   const persisted = loadFingerprint(userDataDir, seed);
   if (persisted) {
-    // Keep the identity, but follow the live locale/UA alignment when the caller changed it.
-    if (locale) persisted.languages = languagesFromAcceptLanguage(acceptLanguage, locale);
+    // Keep the identity, but follow the live locale/timezone/UA alignment when the caller or exit geoip changed it.
+    if (locale) {
+      persisted.locale = locale;
+      persisted.languages = languagesFromAcceptLanguage(acceptLanguage, locale);
+    } else if (acceptLanguage) {
+      persisted.languages = languagesFromAcceptLanguage(acceptLanguage, persisted.locale);
+    }
+    if (typeof timezoneId === "string" && timezoneId.trim()) {
+      persisted.timezoneId = timezoneId.trim();
+    }
     if (userAgent) persisted.userAgent = userAgent;
     return { fingerprint: persisted, seed, path: userDataDir ? fingerprintFilePath(userDataDir) : null, reused: true };
   }
@@ -385,6 +398,7 @@ export function resolveFingerprint({
     seed,
     platform: option.platform || platform,
     locale,
+    timezoneId,
     acceptLanguage,
     userAgent,
     overrides: option.overrides,
@@ -399,6 +413,8 @@ export function summarizeFingerprint(fingerprint) {
   return {
     seed: fingerprint.seed,
     platform: fingerprint.platform,
+    locale: fingerprint.locale,
+    timezoneId: fingerprint.timezoneId,
     userAgent: fingerprint.userAgent,
     hardwareConcurrency: fingerprint.hardwareConcurrency,
     deviceMemory: fingerprint.deviceMemory,

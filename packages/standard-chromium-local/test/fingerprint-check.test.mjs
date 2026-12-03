@@ -134,6 +134,42 @@ describe("fingerprint-check (read-only self-check) logic", () => {
     assert.equal(fields["permissions.notifications"].informational, true);
     assert.equal(alignment.assertions, 4);
   });
+
+  it("buildReport fails self-check when generated profile timezone disagrees with exit geoip timezone", () => {
+    const raw = {
+      "navigator.webdriver": false,
+      "navigator.userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+      "navigator.languages": ["en-US", "en"],
+      "Intl.timeZone": "America/New_York",
+      "Intl.timeZone.expectedCanonical": "America/New_York",
+      "Intl.locale": "en-US",
+      "permissions.notifications": { notificationPermission: "default", queryState: "prompt", error: null },
+      webgl: { available: true, vendor: "Google Inc. (Intel)", renderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)" },
+    };
+    const exitGeo = { country: "US", locale: "en-US", timezoneId: "America/New_York" };
+    const mismatched = buildReport({
+      raw,
+      acceptLanguageHeader: "en-US,en;q=0.9",
+      expected: expectedAlignment({}, exitGeo),
+      exitGeo,
+      fingerprintInfo: { timezoneId: "America/Anchorage", locale: "en-US" },
+    });
+    assert.equal(mismatched.alignment.allConsistent, false);
+    assert.ok(mismatched.alignment.failed.includes("profile.timezoneId"));
+    assert.equal(mismatched.fields["profile.timezoneId"].consistent, false);
+    assert.equal(mismatched.fields["profile.timezoneId"].value, "America/Anchorage");
+    assert.equal(mismatched.fields["profile.timezoneId"].expected, "America/New_York");
+
+    const matched = buildReport({
+      raw,
+      acceptLanguageHeader: "en-US,en;q=0.9",
+      expected: expectedAlignment({}, exitGeo),
+      exitGeo,
+      fingerprintInfo: { timezoneId: "America/New_York", locale: "en-US" },
+    });
+    assert.equal(matched.alignment.allConsistent, true);
+    assert.equal(matched.fields["profile.timezoneId"].consistent, true);
+  });
 });
 
 describe("fingerprint-check against real Chromium", { skip: !hasChromium }, () => {
@@ -213,5 +249,33 @@ describe("fingerprint-check against real Chromium", { skip: !hasChromium }, () =
     assert.equal(report.runtime.webrtcLeakPrevention, true);
     assert.equal(report.runtime.headless, false);
     assert.equal(report.fields["navigator.webdriver"].value, true);
+  });
+
+  it("with --stealth and a US East proxy exit, aligns profile timezone, Intl.timeZone, locale and Accept-Language to exit geoip", async () => {
+    const geo = await startGeoServer({
+      ip: "198.51.100.88",
+      country_code: "US",
+      timezone: "America/New_York",
+      latitude: 40.7128,
+      longitude: -74.006,
+    });
+    const socks = await startSocks5();
+    try {
+      const { code, report, stderr } = await runCheck(["--stealth", "--proxy", socks.url, "--geoip-endpoint", geo.url]);
+      assert.equal(code, 0, stderr);
+      assert.equal(report.exitGeo.timezoneId, "America/New_York");
+      assert.equal(report.stealth.fingerprint.timezoneId, "America/New_York");
+      assert.equal(report.fields["profile.timezoneId"].value, "America/New_York");
+      assert.equal(report.fields["profile.timezoneId"].consistent, true);
+      assert.equal(report.fields["Intl.timeZone"].value, "America/New_York");
+      assert.equal(report.fields["Intl.timeZone"].consistent, true);
+      assert.equal(report.fields["Intl.locale"].value, "en-US");
+      assert.match(report.fields["http.Accept-Language"].value, /^en-US/i);
+      assert.equal(report.alignment.allConsistent, true);
+      assert.equal(report.summary.allConsistent, true);
+    } finally {
+      await socks.close();
+      geo.server.close();
+    }
   });
 });

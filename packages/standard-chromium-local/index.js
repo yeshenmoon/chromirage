@@ -504,6 +504,7 @@ function preparePageIdentity({ settings, stealthOption, fingerprintOption, userD
       option: fingerprintOption,
       platform: host,
       locale: settings.locale,
+      timezoneId: settings.timezoneId,
       acceptLanguage: acceptLanguageOf(settings.extraHTTPHeaders),
       userAgent: settings.userAgent,
     });
@@ -587,6 +588,18 @@ function autoWebrtcPolicy(explicitPolicy, stealthOption, proxyActive, explicitOf
   return proxyActive && stealthWebrtc ? "disable_non_proxied_udp" : null;
 }
 
+/**
+ * When fingerprint is enabled under a proxy and the caller did not pin `region` (nor explicitly
+ * disable `geoip`), align timezoneId, locale and Accept-Language from the proxy exit's GeoIP lookup
+ * so the profile never falls back to a seed-picked timezone that disagrees with the exit.
+ */
+function autoGeoipConfig(explicitConfig, fingerprintOption, region, proxyActive, explicitOff = false) {
+  if (explicitConfig) return explicitConfig;
+  if (explicitOff) return null;
+  if (!fingerprintOption || !proxyActive || region !== undefined) return null;
+  return validateGeoipOption({ strict: false });
+}
+
 function withTrustArgs(launchPatch, caTrust, webrtcPolicy = null) {
   const injected = [...chromiumTrustArgs(caTrust), ...chromiumWebrtcArgs(webrtcPolicy)];
   if (!injected.length) return launchPatch;
@@ -597,7 +610,7 @@ export async function launch(options = {}) {
   checkKeys(options, launchKeys, "launch");
   const { launchOpts, xvfbConfig } = browserOptions(options);
   const defaults = contextOptions(options, []);
-  const geoipConfig = validateGeoipOption(options.geoip);
+  const explicitGeoipConfig = validateGeoipOption(options.geoip);
   validateProxyCallbacks(options);
   const explicitWebrtcPolicy = resolveWebrtcPolicy(options.webrtcLeakPrevention);
   const caTrust = resolveCaTrust(options);
@@ -609,6 +622,13 @@ export async function launch(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
+  const geoipConfig = autoGeoipConfig(
+    explicitGeoipConfig,
+    fingerprintOption,
+    options.region,
+    Boolean(bridge),
+    options.geoip === false
+  );
   const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
@@ -758,7 +778,7 @@ export async function launchContext(options = {}) {
     parsedSettings.viewport === undefined &&
     (parsedSettings.deviceScaleFactor !== undefined || parsedSettings.isMobile !== undefined);
   const settings = needsDefaultViewport ? parsedSettings : { viewport: null, ...parsedSettings };
-  const geoipConfig = validateGeoipOption(options.geoip);
+  const explicitGeoipConfig = validateGeoipOption(options.geoip);
   validateProxyCallbacks(options);
   const nestedProxy = settings.proxy;
   delete settings.proxy;
@@ -774,6 +794,13 @@ export async function launchContext(options = {}) {
     onProxyError: options.onProxyError,
     caTrust,
   });
+  const geoipConfig = autoGeoipConfig(
+    explicitGeoipConfig,
+    fingerprintOption,
+    options.region,
+    Boolean(bridge),
+    options.geoip === false
+  );
   const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 
@@ -868,7 +895,7 @@ export async function launchPersistentContext(options) {
   const settings = contextOptions(options, persistentSettings);
   const stealthOption = resolveStealthOption(options.stealth);
   const fingerprintOption = resolveFingerprintOption(options.fingerprint);
-  const geoipConfig = validateGeoipOption(options.geoip);
+  const explicitGeoipConfig = validateGeoipOption(options.geoip);
   validateProxyCallbacks(options);
   const nestedProxy = settings.proxy;
   delete settings.proxy;
@@ -884,6 +911,13 @@ export async function launchPersistentContext(options) {
     onProxyError: options.onProxyError,
     caTrust,
   });
+  const geoipConfig = autoGeoipConfig(
+    explicitGeoipConfig,
+    fingerprintOption,
+    options.region,
+    Boolean(bridge),
+    options.geoip === false
+  );
   const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
   const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
 

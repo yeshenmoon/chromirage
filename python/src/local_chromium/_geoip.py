@@ -137,12 +137,20 @@ def parse_geoip_payload(data: Any, source: str = "") -> dict[str, Any]:
         except TypeError:
             preset = None
 
-    locale = data.get("locale").strip() if isinstance(data.get("locale"), str) and data["locale"].strip() else (preset["locale"] if preset else "en-US")
+    raw_locale = data.get("locale")
+    explicit_locale = raw_locale.strip() if isinstance(raw_locale, str) and raw_locale.strip() else None
+    locale = explicit_locale or (preset["locale"] if preset else "en-US")
     final_tz = timezone_id or (preset["timezone_id"] if preset else None)
+    primary_lang = re.split(r"[-_]", locale)[0].lower()
+    fallback_accept = (
+        f"{locale},en;q=0.9"
+        if primary_lang == "en"
+        else f"{locale},{primary_lang};q=0.9,en;q=0.8"
+    )
     accept_lang = (
         preset["extra_http_headers"]["Accept-Language"]
-        if preset
-        else f"{locale},{locale.split('-')[0]};q=0.9,en;q=0.8"
+        if preset and (not explicit_locale or preset["locale"].lower() == explicit_locale.lower())
+        else fallback_accept
     )
 
     if not country and not final_tz and not ip:

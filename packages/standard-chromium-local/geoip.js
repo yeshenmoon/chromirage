@@ -127,13 +127,16 @@ export function parseGeoipPayload(data, source = "") {
     }
   }
 
-  const locale = typeof data.locale === "string" && data.locale.trim()
-    ? data.locale.trim()
-    : (preset ? preset.locale : "en-US");
+  const explicitLocale = typeof data.locale === "string" && data.locale.trim() ? data.locale.trim() : null;
+  const locale = explicitLocale || (preset ? preset.locale : "en-US");
   const finalTimezone = timezoneId || (preset ? preset.timezoneId : null);
-  const acceptLanguage = preset
+  const primaryLang = locale.split(/[-_]/)[0].toLowerCase();
+  const fallbackAcceptLanguage = primaryLang === "en"
+    ? `${locale},en;q=0.9`
+    : `${locale},${primaryLang};q=0.9,en;q=0.8`;
+  const acceptLanguage = preset && (!explicitLocale || preset.locale.toLowerCase() === explicitLocale.toLowerCase())
     ? preset.extraHTTPHeaders["Accept-Language"]
-    : `${locale},${locale.split("-")[0]};q=0.9,en;q=0.8`;
+    : fallbackAcceptLanguage;
 
   if (!country && !finalTimezone && !ip) {
     throw new Error("GeoIP response missing country, timezone, and ip fields");

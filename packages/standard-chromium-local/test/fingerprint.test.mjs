@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { chromium } from "playwright";
-import { launchContext, launchPersistentContext } from "../index.js";
+import { clearGeoipCache, launchContext, launchPersistentContext } from "../index.js";
+import { startSocks5 } from "./helpers/socks5.mjs";
 import {
   FINGERPRINT_INIT_SOURCE,
   FINGERPRINT_VERSION,
@@ -209,6 +211,132 @@ describe("fingerprint against real Chromium", { skip: !hasChromium }, () => {
       assert.equal(one.cores, two.cores);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prioritises proxy exit GeoIP over seed timezone/locale/Accept-Language when fingerprint is on and region is omitted", async () => {
+    clearGeoipCache();
+    // Pick a seed that would otherwise generate America/Anchorage for en-US.
+    let anchorageSeed = null;
+    for (let i = 0; i < 200; i++) {
+      const candidate = `anchorage-probe-${i}`;
+      if (deriveFingerprint({ seed: candidate, platform: process.platform, locale: "en-US" }).timezoneId === "America/Anchorage") {
+        anchorageSeed = candidate;
+        break;
+      }
+    }
+    assert.ok(anchorageSeed, "expected to find a seed that randomly picks America/Anchorage");
+
+    const geoServer = await new Promise(resolve => {
+      const server = http.createServer((req, res) => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({
+          ip: "198.51.100.77",
+          country_code: "US",
+          timezone: "America/New_York",
+          latitude: 40.7128,
+          longitude: -74.006,
+        }));
+      });
+      server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }));
+    });
+    const headerServer = await new Promise(resolve => {
+      const seen = [];
+      const server = http.createServer((req, res) => {
+        seen.push(req.headers);
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end("<!doctype html><html><body>ok</body></html>");
+      });
+      server.listen(0, "127.0.0.1", () => resolve({ server, seen, url: `http://127.0.0.1:${server.address().port}/` }));
+    });
+    const socks = await startSocks5();
+    try {
+      const ctx = await launchContext({
+        proxy: socks.url,
+        headless: true,
+        fingerprint: anchorageSeed,
+        geoip: { endpoint: geoServer.url, timeoutMs: 3000 },
+      });
+      try {
+        const page = await ctx.newPage();
+        await page.goto(headerServer.url, { waitUntil: "domcontentloaded" });
+        const raw = await collectPageSnapshot(page, {});
+        const info = ctx.fingerprintInfo();
+        const geo = ctx.exitGeo();
+        assert.equal(geo.timezoneId, "America/New_York");
+        assert.equal(info.timezoneId, "America/New_York");
+        assert.equal(info.locale, "en-US");
+        assert.equal(raw["Intl.timeZone"], "America/New_York");
+        assert.equal(raw["Intl.locale"], "en-US");
+        assert.equal(raw["navigator.languages"][0], "en-US");
+        assert.match(String(headerServer.seen[0]["accept-language"] || ""), /^en-US/i);
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      await socks.close();
+      geoServer.server.close();
+      headerServer.server.close();
+      clearGeoipCache();
+    }
+  });
+
+  it("auto-enables geoip under a proxy when fingerprint is on and region is omitted, while explicit region or geoip:false wins", async () => {
+    clearGeoipCache();
+    const captured = [];
+    mock.method(chromium, "launch", async options => {
+      return {
+        on() {},
+        newContext: async opts => {
+          captured.push(opts);
+          return { opts, addInitScript: async () => {}, close: async () => {}, on() {} };
+        },
+        close: async () => {},
+      };
+    });
+    try {
+      // Explicit region suppresses auto-geoip and keeps region timezone/locale.
+      const withRegion = await launchContext({
+        proxy: "http://127.0.0.1:1",
+        proxyHealthCheck: false,
+        fingerprint: "region-seed",
+        region: "DE",
+      });
+      assert.equal(withRegion.exitGeo(), null);
+      assert.equal(withRegion.fingerprintInfo().timezoneId, "Europe/Berlin");
+      assert.equal(withRegion.fingerprintInfo().locale, "de-DE");
+      await withRegion.close();
+
+      // Explicit geoip: false suppresses auto-geoip.
+      const geoOff = await launchContext({
+        proxy: "http://127.0.0.1:1",
+        proxyHealthCheck: false,
+        fingerprint: "geo-off-seed",
+        geoip: false,
+      });
+      assert.equal(geoOff.exitGeo(), null);
+      await geoOff.close();
+
+      // With fingerprint on + proxy active + no region + geoip omitted, auto-geoip engages (gracefully falls back when unreachable).
+      const autoGeo = await launchContext({
+        proxy: "http://127.0.0.1:1",
+        proxyHealthCheck: false,
+        fingerprint: "auto-geo-seed",
+      });
+      assert.ok(autoGeo.exitGeo(), "auto-geoip should run when fingerprint is on under a proxy without explicit region");
+      assert.equal(autoGeo.exitGeo().source, "unavailable");
+      await autoGeo.close();
+
+      // With fingerprint off, auto-geoip does not engage (1.1 parity).
+      const plain = await launchContext({
+        proxy: "http://127.0.0.1:1",
+        proxyHealthCheck: false,
+      });
+      assert.equal(plain.exitGeo(), null);
+      await plain.close();
+    } finally {
+      mock.restoreAll();
+      clearGeoipCache();
     }
   });
 });

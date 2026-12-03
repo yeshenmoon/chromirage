@@ -267,6 +267,7 @@ def derive_fingerprint(
     seed: str,
     platform: Any = None,
     locale: str = "en-US",
+    timezone_id: str | None = None,
     accept_language: Any = None,
     user_agent: str | None = None,
     chrome_version: str = "159.0.0.0",
@@ -311,7 +312,8 @@ def derive_fingerprint(
     region_match = re.fullmatch(r"[A-Za-z]{2,3}[-_]([A-Za-z]{2})", str(locale or "").strip())
     locale_region = region_match.group(1).upper() if region_match else ""
     timezone_options = _region_timezones().get(locale_region) or ["UTC"]
-    timezone_id = timezone_options[int(rng() * len(timezone_options)) % len(timezone_options)]
+    seed_timezone_id = timezone_options[int(rng() * len(timezone_options)) % len(timezone_options)]
+    resolved_timezone_id = timezone_id.strip() if isinstance(timezone_id, str) and timezone_id.strip() else seed_timezone_id
 
     return {
         "version": FINGERPRINT_VERSION,
@@ -320,7 +322,7 @@ def derive_fingerprint(
         "platformName": UA_CH_PLATFORM[host],
         "host": host,
         "locale": locale or "en-US",
-        "timezoneId": timezone_id,
+        "timezoneId": resolved_timezone_id,
         "languages": languages,
         "userAgent": resolved_user_agent,
         "chromeMajor": major_version,
@@ -392,6 +394,7 @@ def resolve_fingerprint(
     option: dict[str, Any] | None,
     platform: Any = None,
     locale: str | None = None,
+    timezone_id: str | None = None,
     accept_language: Any = None,
     user_agent: str | None = None,
 ) -> dict[str, Any] | None:
@@ -407,7 +410,12 @@ def resolve_fingerprint(
     persisted = load_fingerprint(user_data_dir, seed)
     if persisted:
         if locale:
+            persisted["locale"] = locale
             persisted["languages"] = _languages_from_accept_language(accept_language, locale)
+        elif accept_language:
+            persisted["languages"] = _languages_from_accept_language(accept_language, persisted.get("locale"))
+        if isinstance(timezone_id, str) and timezone_id.strip():
+            persisted["timezoneId"] = timezone_id.strip()
         if user_agent:
             persisted["userAgent"] = user_agent
         return {
@@ -420,6 +428,7 @@ def resolve_fingerprint(
         seed=seed,
         platform=option.get("platform") or platform,
         locale=locale,
+        timezone_id=timezone_id,
         accept_language=accept_language,
         user_agent=user_agent,
         overrides=option.get("overrides"),
@@ -435,6 +444,8 @@ def summarize_fingerprint(fingerprint: dict[str, Any] | None) -> dict[str, Any] 
     return {
         "seed": fingerprint.get("seed"),
         "platform": fingerprint.get("platform"),
+        "locale": fingerprint.get("locale"),
+        "timezoneId": fingerprint.get("timezoneId"),
         "userAgent": fingerprint.get("userAgent"),
         "hardwareConcurrency": fingerprint.get("hardwareConcurrency"),
         "deviceMemory": fingerprint.get("deviceMemory"),

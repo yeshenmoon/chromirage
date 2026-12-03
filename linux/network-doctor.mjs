@@ -249,11 +249,11 @@ async function main() {
   try {
     const geoipOption = opts.geoip
       ? (opts.geoipEndpoint ? { endpoint: opts.geoipEndpoint, timeoutMs: Math.min(opts.timeoutMs, 8000) } : true)
-      : false;
+      : undefined;
     ctx = await launchContext({
       proxy: proxyInput,
       region: opts.region,
-      geoip: geoipOption,
+      ...(geoipOption !== undefined ? { geoip: geoipOption } : {}),
       xvfb: opts.xvfb,
       ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
       ...(opts.webrtc ? { webrtcLeakPrevention: opts.webrtc } : {}),

@@ -119,7 +119,16 @@ function field(value, extra = {}) {
 }
 
 /** Pure: turns raw page values + the applied alignment into the report fields and assertions. */
-export function buildReport({ raw, acceptLanguageHeader, expected, stealth = false, fingerprint = false, probeFonts = [] }) {
+export function buildReport({
+  raw,
+  acceptLanguageHeader,
+  expected,
+  exitGeo = null,
+  fingerprintInfo = null,
+  stealth = false,
+  fingerprint = false,
+  probeFonts = [],
+}) {
   const fields = {};
   const checks = [];
   const assertField = (name, entry, check) => {
@@ -173,20 +182,59 @@ export function buildReport({ raw, acceptLanguageHeader, expected, stealth = fal
   const align = expected;
   const noExpectation = "no region/geoip/locale/timezone alignment was requested";
 
+  const geoTz = exitGeo && typeof exitGeo.timezoneId === "string" && exitGeo.timezoneId.trim() ? exitGeo.timezoneId.trim() : null;
+  const profileTz =
+    fingerprintInfo && typeof fingerprintInfo.timezoneId === "string" && fingerprintInfo.timezoneId.trim()
+      ? fingerprintInfo.timezoneId.trim()
+      : null;
+  const explicitTimezoneOverride = Boolean(
+    align.timezoneSource &&
+      (/^--(?:timezone|expect-timezone)$/.test(align.timezoneSource) || align.timezoneSource.startsWith("region "))
+  );
+  const rawCanonical = raw["Intl.timeZone.expectedCanonical"];
+  const effectiveTimezoneId = align.timezoneId || (!explicitTimezoneOverride ? geoTz : null);
+  const effectiveTimezoneSource = align.timezoneId
+    ? align.timezoneSource
+    : geoTz
+      ? `geoip ${exitGeo?.country ?? ""}`.trim()
+      : null;
+
   const tz = raw["Intl.timeZone"];
-  if (align.timezoneId) {
-    const rawCanonical = raw["Intl.timeZone.expectedCanonical"];
-    const canonical = typeof rawCanonical === "string" && rawCanonical ? rawCanonical : align.timezoneId;
-    const ok = tz === canonical;
+  if (effectiveTimezoneId) {
+    const canonical = typeof rawCanonical === "string" && rawCanonical ? rawCanonical : effectiveTimezoneId;
+    const ok = tz === canonical || tz === effectiveTimezoneId;
     assertField("Intl.timeZone", field(tz, {
-      expected: align.timezoneId,
+      expected: effectiveTimezoneId,
       consistent: ok,
       reason: ok
-        ? `matches the context timezoneId from ${align.timezoneSource}`
-        : `Intl timezone ${tz} differs from the context timezoneId ${align.timezoneId} (${align.timezoneSource})`,
+        ? `matches the context timezoneId from ${effectiveTimezoneSource}`
+        : `Intl timezone ${tz} differs from the context timezoneId ${effectiveTimezoneId} (${effectiveTimezoneSource})`,
     }), { consistent: ok });
   } else {
     fields["Intl.timeZone"] = field(tz, { consistent: null, reason: noExpectation });
+  }
+
+  if (profileTz && geoTz && !explicitTimezoneOverride) {
+    const geoCanonical =
+      effectiveTimezoneId === geoTz && typeof rawCanonical === "string" && rawCanonical ? rawCanonical : geoTz;
+    const okProfileTz = profileTz === geoTz || profileTz === geoCanonical;
+    assertField("profile.timezoneId", field(profileTz, {
+      expected: geoTz,
+      consistent: okProfileTz,
+      reason: okProfileTz
+        ? `generated profile timezone ${profileTz} matches exit geoip timezone ${geoTz}`
+        : `generated profile timezone ${profileTz} differs from exit geoip timezone ${geoTz}`,
+    }), { consistent: okProfileTz });
+  } else if (profileTz && align.timezoneId) {
+    const canonical = typeof rawCanonical === "string" && rawCanonical ? rawCanonical : align.timezoneId;
+    const okProfileTz = profileTz === align.timezoneId || profileTz === canonical;
+    assertField("profile.timezoneId", field(profileTz, {
+      expected: align.timezoneId,
+      consistent: okProfileTz,
+      reason: okProfileTz
+        ? `generated profile timezone ${profileTz} matches expected timezone ${align.timezoneId} (${align.timezoneSource})`
+        : `generated profile timezone ${profileTz} differs from expected timezone ${align.timezoneId} (${align.timezoneSource})`,
+    }), { consistent: okProfileTz });
   }
 
   const intlLocale = raw["Intl.locale"];
@@ -380,11 +428,11 @@ async function main() {
       ? opts.geoipEndpoint
         ? { endpoint: opts.geoipEndpoint, timeoutMs: Math.min(opts.timeoutMs, 8000) }
         : true
-      : false;
+      : undefined;
     ctx = await launchContext({
       proxy: proxyInput,
       region: opts.region,
-      geoip: geoipOption,
+      ...(geoipOption !== undefined ? { geoip: geoipOption } : {}),
       xvfb: opts.xvfb,
       ...(opts.stealth ? { stealth: true, fingerprint: true, permissions: ["camera", "microphone"] } : {}),
       ...(opts.headless !== undefined ? { headless: opts.headless } : {}),
@@ -396,7 +444,7 @@ async function main() {
       timeout: opts.timeoutMs,
     });
     report.exitGeo = typeof ctx.exitGeo === "function" ? ctx.exitGeo() : null;
-    if (opts.geoip && (!report.exitGeo || report.exitGeo.source === "unavailable")) {
+    if ((opts.geoip || (opts.stealth && opts.proxies.length > 0 && !opts.region)) && (!report.exitGeo || report.exitGeo.source === "unavailable")) {
       report.warnings.push(
         `geoip lookup produced no data (${report.exitGeo?.error || "unknown error"}); no geoip alignment was applied, so none is asserted`
       );
@@ -410,7 +458,7 @@ async function main() {
     const fingerprintInfo = typeof ctx.fingerprintInfo === "function" ? ctx.fingerprintInfo() : null;
     const probeFonts = fingerprintInfo && Array.isArray(fingerprintInfo.fonts) ? fingerprintInfo.fonts : [];
     const raw = await collectPageSnapshot(page, {
-      timezone: expected.timezoneId,
+      timezone: expected.timezoneId || report.exitGeo?.timezoneId || null,
       probeFonts,
       capture: Boolean(opts.stealth),
     });
@@ -419,6 +467,8 @@ async function main() {
       raw,
       acceptLanguageHeader: request?.headers?.["accept-language"],
       expected,
+      exitGeo: report.exitGeo,
+      fingerprintInfo,
       stealth: Boolean(opts.stealth),
       fingerprint: Boolean(opts.stealth),
       probeFonts,
