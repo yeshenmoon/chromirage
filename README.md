@@ -40,7 +40,7 @@ ChatGPT · Discord · Product Hunt · Udemy · OpenAI · Notion · Perplexity ·
 | Turnstile interactive demo | ✅ Solved, token issued (public test sitekey) |
 | Built-in fingerprint coherence self-check | ✅ 33/33 assertions |
 
-Reproduce with `bash doctor.sh` and the fingerprint self-check after installing — the numbers above are checkable, not marketing.
+Reproduce with `bash doctor.sh` and the fingerprint self-check after installing — the numbers above are checkable, not marketing. Raw records: [docs/verification](docs/verification/VERIFICATION.md). A same-conditions head-to-head against CloakBrowser (residential + datacenter exits) is recorded in [HEAD-TO-HEAD.md](docs/verification/HEAD-TO-HEAD.md): battery 24/24 vs 23/24 on residential, and on a datacenter exit Chromirage held 12/12 while CloakBrowser lost 5 sites before launch to its own license validation.
 
 ## Install
 
