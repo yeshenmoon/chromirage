@@ -12,7 +12,7 @@ Local Chromium 让桌面应用和任务脚本启动独立的标准 Chromium 浏�
 python3 scripts/package-linux.py
 ```
 
-将生成的 `dist/Muse-Local-Chromium-1.1-Linux.zip` 交给 Muse。让它在自己的 Linux 电脑解压，在解压目录执行 `bash install.sh`。安装程序按 CPU 架构选择运行时，并用本地页面验证两个浏览器进程能同时工作、存储互相隔离、一个进程退出后另一个仍能点击，以及工作资料能跨重启恢复。之后可用 `bash doctor.sh` 复测。[Linux 安装说明](linux/LINUX-INSTALL.md) · [Muse 任务示例](linux/README-MUSE.md)
+将生成的 `dist/Muse-Local-Chromium-1.2-Linux.zip` 交给 Muse。让它在自己的 Linux 电脑解压，在解压目录执行 `bash install.sh`。安装程序按 CPU 架构选择运行时，并用本地页面验证两个浏览器进程能同时工作、存储互相隔离、一个进程退出后另一个仍能点击，以及工作资料能跨重启恢复。之后可用 `bash doctor.sh` 复测。[Linux 安装说明](linux/LINUX-INSTALL.md) · [Muse 任务示例](linux/README-MUSE.md)
 
 ## macOS、JavaScript 和 Python
 
