@@ -84,7 +84,7 @@ check_payload() {
             const pkg = require(base + "/node_modules/" + name + "/package.json");
             if (pkg.version !== expected) throw Error(name + ": expected " + expected + ", got " + pkg.version);
         }
-        for (const [name, version] of [["standard-chromium-local","1.1.0"],["cloakbrowser","1.1.0-local.0"]]) {
+        for (const [name, version] of [["standard-chromium-local","1.2.0"],["cloakbrowser","1.1.0-local.0"]]) {
             const pkg = require(base + "/node_modules/" + name + "/package.json");
             if (pkg.version !== version) throw Error(name + ": expected " + version + ", got " + pkg.version);
         }
