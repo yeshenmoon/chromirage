@@ -4,7 +4,7 @@ Local Chromium 让桌面应用和任务脚本启动独立的标准 Chromium 浏�
 
 1.2 增加面向站点自动化防火墙的可选四层能力：自动化痕迹清除、补丁完整性伪装、按 profile 持久化的指纹生成与挑战页行为引擎，并配一个逐字段自检脚本。全部默认关闭，关闭时行为与 1.1 一致。详见 [JS SDK 说明](packages/standard-chromium-local/README.md) 与 [Linux 反检测一节](linux/README-MUSE.md)。
 
-1.2 另外把检测从"只看 Cloudflare"扩展到九家盾（Cloudflare、DataDome、Akamai、Kasada、PerimeterX/HUMAN、Imperva、AWS WAF、Sucuri、F5 BIG-IP），并带一个可复现的多轮基准来证明哪些站点能自动过、哪些确实过不了。跑 `node benchmark-cli.mjs` 得到快照，`--baseline` 做回归门禁，`--retry-via` 让失败尝试换住宅出口重试一次，过不了的站点连同实测原因记在 `bench/blocked-targets.json`。最近的 2 轮基线：25 个站点里 22 个可自动通过（50 次尝试 44 次成功），其余 3 个在两个出口上都实测失败并记录在案。
+1.2 另外把检测从"只看 Cloudflare"扩展到九家盾（Cloudflare、DataDome、Akamai、Kasada、PerimeterX/HUMAN、Imperva、AWS WAF、Sucuri、F5 BIG-IP），并带一个可复现的多轮基准来证明哪些站点能自动过、哪些确实过不了。跑 `node benchmark-cli.mjs` 得到快照，`--baseline` 做回归门禁，`--retry-via` 让失败尝试换住宅出口重试一次，过不了的站点连同实测原因记在 `bench/blocked-targets.json`。最近的 2 轮基线：28 个站点里 25 个可自动通过（56 次尝试 50 次成功，89%），其余 3 个在两个出口上都实测失败并记录在案。Imperva 从 1 个样本扩到 4 个（imperva.com、experian.com、epson.com 均为真实 Incapsula 页面），也修掉了一个把它们误判为 challenge 的标记 bug。
 
 ## 为 Muse 云端电脑打包
 

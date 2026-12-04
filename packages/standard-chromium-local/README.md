@@ -250,7 +250,7 @@ actionsForShield({ vendor: "datadome", kind: "challenge" }, { html });
 perimeterx → `["hold","drag"]`，datadome → 有滑块时 `["drag","scroll"]` 否则 `["scroll"]`，
 imperva → `["scroll"]`，其余 → `["nudge"]`）。动作找不到控件是无害的空操作。
 
-**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 25 个落地页，默认每站跑 2 轮（单轮波动大：同一出口上
+**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 28 个落地页，默认每站跑 2 轮（单轮波动大：同一出口上
 `nopecha` 曾在几分钟内从 0/5 变 3/3），用 `classifyShield` 加"页面是否有真实内容"双重判定：
 
 ```sh
@@ -277,10 +277,21 @@ node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
 | Akamai | 5/5 | 10/10 |
 | Kasada | 2/3 | 4/6 |
 | PerimeterX/HUMAN | 2/3 | 4/6 |
-| Imperva | 1/1 | 2/2 |
+| Imperva | 4/4 | 8/8 |
 | AWS WAF | 2/2 | 4/4 |
 | 无盾对照 | 1/1 | 2/2 |
-| **合计** | **22/25** | **44/50 (88%)** |
+| **合计** | **25/28** | **50/56 (89%)** |
+
+Imperva 的 4 个站点是 `www.imperva.com`、`www.experian.com`、`www.epson.com`（都是 200 + 真实正文 +
+`x-iinfo`/`x-cdn: Imperva` 头 + `incap_ses_*`/`visid_incap_*` cookie + `_Incapsula_Resource` 传感器脚本），
+外加历史样本 `www.imdb.com`。`im-imdb` 仍保留在清单里，但它其实没有 Imperva 标记（direct 给 202 空正文、
+直连偶尔 403，分类器报的是 `aws-waf`），所以它不是 Imperva 的证据；扩充的三个才是。
+
+**修掉一个 Imperva 标记 bug**。`_Incapsula_Resource` 是**每个** Imperva 页面都会加载的传感器 *script*，
+所以它本身不能当作 challenge 标记——原先三条健康页面（imperva/experian/epson，200 且有正文）都被误判为
+`challenge`。真正的拦截页是用 **iframe** 指向同一资源、并显示 `Incapsula incident ID`。分类器现在匹配
+`<iframe ... _Incapsula_Resource` 与 `incapsula incident`，健康页面归为 `ok`，拦截页仍是 `challenge`。
+这条规则在 JS 与 Python 两侧同步，并有两个新的共享 fixture 守住（健康页 + iframe 拦截页）。
 
 过不了的 3 个站点连原因记进 `bench/blocked-targets.json`，每条都标注 `egressChecked`
 （`direct+residential`）与 `lastChecked`，说明两个出口都试过；基准运行会区分"已记录的预期失败"与"新失败"：

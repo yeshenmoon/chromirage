@@ -46,7 +46,12 @@ export const BENCHMARK_TARGETS = Object.freeze([
   // --- Imperva / Incapsula ---
   { id: "cf-upwork", vendor: "cloudflare", url: "https://www.upwork.com/", expect: "status" },
   { id: "px-fiverr", vendor: "perimeterx", url: "https://www.fiverr.com/", expect: "status", fallbackEgress: true },
+  // im-imdb is kept for history but is the weakest sample: IMDb answers 403/202 with no Imperva marker,
+  // so the vendor never matches. These three carry real Incapsula headers, cookies and the sensor script.
   { id: "im-imdb", vendor: "imperva", url: "https://www.imdb.com/", expect: "status" },
+  { id: "im-imperva", vendor: "imperva", url: "https://www.imperva.com/", expect: "content" },
+  { id: "im-experian", vendor: "imperva", url: "https://www.experian.com/", expect: "content" },
+  { id: "im-epson", vendor: "imperva", url: "https://www.epson.com/", expect: "content" },
 
   // --- AWS WAF ---
   { id: "plain-scratch", vendor: "none", url: "https://scratch.mit.edu/", expect: "content" },

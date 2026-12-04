@@ -135,6 +135,51 @@
       }
     },
     {
+      "name": "imperva healthy page loads the sensor script",
+      "input": {
+        "status": 200,
+        "headers": {
+          "x-iinfo": "6-59293113-59293127 NNYN CT(152 162 0) RT(1796399705707 120)",
+          "x-cdn": "Imperva"
+        },
+        "cookies": [
+          "visid_incap_2641170",
+          "incap_ses_1133_2641170",
+          "nlbi_2641170_2147483392"
+        ],
+        "title": "Experian: Credit Report, FICO Score & Financial Tools",
+        "html": "<html><body><main>Credit reports and scores</main><script type=\"text/javascript\" src=\"/_Incapsula_Resource?SWJIYLWA=719d34d3&amp;ns=1\"></script></body></html>",
+        "text": "Skip to main content Credit Protection Money Credit Cards Loans Insurance Consumer"
+      },
+      "expect": {
+        "vendor": "imperva",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "imperva reese84 interstitial renders the resource as a frame",
+      "input": {
+        "status": 200,
+        "headers": {
+          "x-iinfo": "9-12115912-0 0CNN RT(1796399230498 146)",
+          "x-cdn": "Imperva"
+        },
+        "cookies": [
+          "reese84",
+          "incap_ses_1671_2439"
+        ],
+        "title": "Imperva",
+        "html": "<html><body><div id=\"main-iframe-wrapper\"><iframe id=\"main-iframe\" src=\"/_Incapsula_Resource?SWUDNSAI=31&amp;xinfo=9-12115912-0\"></iframe></div></body></html>",
+        "text": "Incapsula incident ID: 1234-5678"
+      },
+      "expect": {
+        "vendor": "imperva",
+        "kind": "challenge",
+        "embedded": false
+      }
+    },
+    {
       "name": "aws waf",
       "input": {
         "status": 405,

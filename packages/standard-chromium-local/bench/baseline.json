@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-04T15:33:26.835Z",
-  "startedAt": "2026-12-04T15:09:24.480Z",
+  "generatedAt": "2026-12-04T16:46:04.151Z",
+  "startedAt": "2026-12-04T16:18:04.899Z",
   "mode": "sdk",
   "rounds": 2,
   "egress": "direct",
   "retryEgress": "socks 127.0.0.1:17001",
   "totals": {
-    "targets": 25,
-    "attempts": 50,
-    "passes": 44,
-    "passRate": 0.88,
-    "solvedTargets": 22,
-    "solvedTargetRate": 0.88
+    "targets": 28,
+    "attempts": 56,
+    "passes": 50,
+    "passRate": 0.8928571428571429,
+    "solvedTargets": 25,
+    "solvedTargetRate": 0.8928571428571429
   },
   "vendors": {
     "cloudflare": {
@@ -63,10 +63,10 @@
       "targetPassRate": 0.6666666666666666
     },
     "imperva": {
-      "targets": 1,
-      "attempts": 2,
-      "passes": 2,
-      "targetPasses": 1,
+      "targets": 4,
+      "attempts": 8,
+      "passes": 8,
+      "targetPasses": 4,
       "passRate": 1,
       "targetPassRate": 1
     },
@@ -205,7 +205,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 21250
+            "waitedMs": 20769
           },
           "observable": {
             "status": 403,
@@ -256,7 +256,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 19965
+            "waitedMs": 20984
           },
           "observable": {
             "status": 403,
@@ -312,7 +312,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3998,
+            "chars": 4000,
             "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
             "finalUrl": "https://www.ticketmaster.com/",
             "navigationError": null,
@@ -353,7 +353,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3999,
+            "chars": 4000,
             "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
             "finalUrl": "https://www.ticketmaster.com/",
             "navigationError": null,
@@ -490,7 +490,7 @@
             "cleared": false,
             "reason": "stalled",
             "actions": [],
-            "waitedMs": 16098
+            "waitedMs": 16086
           },
           "observable": {
             "status": 429,
@@ -537,7 +537,7 @@
             "cleared": false,
             "reason": "stalled",
             "actions": [],
-            "waitedMs": 16100
+            "waitedMs": 16114
           },
           "observable": {
             "status": 429,
@@ -594,7 +594,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3631,
+            "chars": 3602,
             "title": "Sneaker News - Air Jordans, Sneaker Release Dates, News and More",
             "finalUrl": "https://sneakernews.com/",
             "navigationError": null,
@@ -636,7 +636,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3347,
+            "chars": 3602,
             "title": "Sneaker News - Air Jordans, Sneaker Release Dates, News and More",
             "finalUrl": "https://sneakernews.com/",
             "navigationError": null,
@@ -678,7 +678,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1375,
+            "chars": 1437,
             "title": "Discord Status",
             "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
@@ -709,7 +709,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1437,
+            "chars": 1344,
             "title": "Discord Status",
             "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
@@ -832,7 +832,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3034,
+            "chars": 3080,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -865,7 +865,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3025,
+            "chars": 3095,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -916,7 +916,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 4000,
+            "chars": 3177,
             "title": "Sneakers, Apparel & More | Foot Locker",
             "finalUrl": "https://www.footlocker.com/",
             "navigationError": null,
@@ -956,7 +956,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 4000,
+            "chars": 3999,
             "title": "Sneakers, Apparel & More | Foot Locker",
             "finalUrl": "https://www.footlocker.com/",
             "navigationError": null,
@@ -1019,7 +1019,6 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
-            "header server ~ /akamai/i",
             "cookie _abck",
             "cookie bm_sz"
           ],
@@ -1036,7 +1035,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1680,
+            "chars": 610,
             "title": "Edition",
             "finalUrl": "https://www.aircanada.com/#/",
             "navigationError": null,
@@ -1159,7 +1158,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3998,
+            "chars": 1677,
             "title": "Adobe: Creative, marketing and document management solutions",
             "finalUrl": "https://www.adobe.com/",
             "navigationError": null,
@@ -1258,8 +1257,8 @@
           "evidence": [
             "header server ~ /akamai/i",
             "cookie ak_bmsc",
-            "cookie ak_bmsc",
             "cookie bm_sv",
+            "cookie ak_bmsc",
             "cookie bm_sv"
           ],
           "egressUsed": "direct",
@@ -1374,7 +1373,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2160,
+            "chars": 1973,
             "title": "Staples® Official Online Store",
             "finalUrl": "https://www.staples.com/",
             "navigationError": null,
@@ -1418,7 +1417,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3686,
+            "chars": 3668,
             "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
             "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
@@ -1451,7 +1450,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3686,
+            "chars": 3668,
             "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
             "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
@@ -1576,7 +1575,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3999,
+            "chars": 3978,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1613,7 +1612,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3999,
+            "chars": 4000,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1672,7 +1671,7 @@
               "hold",
               "drag"
             ],
-            "waitedMs": 19117
+            "waitedMs": 19149
           },
           "observable": {
             "status": 403,
@@ -1724,15 +1723,15 @@
               "hold",
               "drag"
             ],
-            "waitedMs": 19140
+            "waitedMs": 19124
           },
           "observable": {
             "status": 403,
-            "chars": 207,
+            "chars": 106,
             "title": "Access to this page has been denied",
             "finalUrl": "https://www.zillow.com/",
             "navigationError": null,
-            "contentOk": true,
+            "contentOk": false,
             "httpOk": false,
             "shielded": true
           }
@@ -1780,7 +1779,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2182,
+            "chars": 1941,
             "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
             "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
@@ -1821,7 +1820,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1950,
+            "chars": 2229,
             "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
             "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
@@ -1987,7 +1986,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3999,
+            "chars": 4000,
             "title": "Fiverr | Freelance services marketplace | Find top global talent",
             "finalUrl": "https://www.fiverr.com/",
             "navigationError": null,
@@ -2032,11 +2031,11 @@
           "settled": null,
           "observable": {
             "status": 202,
-            "chars": 0,
+            "chars": 2081,
             "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
             "finalUrl": "https://www.imdb.com/",
             "navigationError": null,
-            "contentOk": false,
+            "contentOk": true,
             "httpOk": true,
             "shielded": false
           }
@@ -2066,11 +2065,275 @@
           "settled": null,
           "observable": {
             "status": 202,
-            "chars": 0,
+            "chars": 2070,
             "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
             "finalUrl": "https://www.imdb.com/",
             "navigationError": null,
-            "contentOk": false,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "im-imperva",
+      "vendor": "imperva",
+      "url": "https://www.imperva.com/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "imperva",
+          "kind": "ok",
+          "expectedVendor": "imperva",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-iinfo",
+            "cookie visid_incap_2439",
+            "cookie incap_ses_1671_2439",
+            "cookie nlbi_2439_2147483392",
+            "cookie nlbi_2439_3105325",
+            "cookie nlbi_2439"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Cyber Security Leader | Imperva, Inc.",
+            "finalUrl": "https://www.imperva.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "imperva",
+          "kind": "ok",
+          "expectedVendor": "imperva",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-iinfo",
+            "cookie visid_incap_2439",
+            "cookie incap_ses_1671_2439",
+            "cookie nlbi_2439_2147483392",
+            "cookie nlbi_2439_3105325"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Cyber Security Leader | Imperva, Inc.",
+            "finalUrl": "https://www.imperva.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "im-experian",
+      "vendor": "imperva",
+      "url": "https://www.experian.com/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "imperva",
+          "kind": "ok",
+          "expectedVendor": "imperva",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-iinfo",
+            "cookie visid_incap_2641170",
+            "cookie nlbi_2641170",
+            "cookie incap_ses_1133_2641170",
+            "cookie nlbi_2641170_2147483392",
+            "html /incapsula/i",
+            "html /_Incapsula_Resource/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 2980,
+            "title": "Experian: Credit Report, FICO® Score & Financial Tools",
+            "finalUrl": "https://www.experian.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "imperva",
+          "kind": "ok",
+          "expectedVendor": "imperva",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-iinfo",
+            "cookie visid_incap_2641170",
+            "cookie nlbi_2641170",
+            "cookie incap_ses_1133_2641170",
+            "cookie nlbi_2641170_2147483392",
+            "html /incapsula/i",
+            "html /_Incapsula_Resource/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 2980,
+            "title": "Experian: Credit Report, FICO® Score & Financial Tools",
+            "finalUrl": "https://www.experian.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "im-epson",
+      "vendor": "imperva",
+      "url": "https://www.epson.com/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "imperva",
+          "kind": "ok",
+          "expectedVendor": "imperva",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-iinfo",
+            "cookie visid_incap_1843513",
+            "cookie nlbi_1843513",
+            "cookie incap_ses_228_1843513",
+            "cookie nlbi_1843513_2147483392",
+            "html /incapsula/i",
+            "html /_Incapsula_Resource/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 1290,
+            "title": "Epson Global Portal",
+            "finalUrl": "https://epson.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "imperva",
+          "kind": "ok",
+          "expectedVendor": "imperva",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-iinfo",
+            "cookie visid_incap_1843513",
+            "cookie nlbi_1843513",
+            "cookie incap_ses_228_1843513",
+            "cookie nlbi_1843513_2147483392",
+            "html /incapsula/i",
+            "html /_Incapsula_Resource/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 1290,
+            "title": "Epson Global Portal",
+            "finalUrl": "https://epson.com/",
+            "navigationError": null,
+            "contentOk": true,
             "httpOk": true,
             "shielded": false
           }
@@ -2108,7 +2371,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1938,
+            "chars": 1986,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,
@@ -2141,7 +2404,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1931,
+            "chars": 1979,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,
@@ -2185,7 +2448,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1864,
+            "chars": 2046,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,
@@ -2218,7 +2481,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1867,
+            "chars": 1733,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,

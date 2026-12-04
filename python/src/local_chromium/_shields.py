@@ -152,6 +152,8 @@ CHALLENGE_PHRASES = (
     r"one more step",
     r"please complete the security check",
     r"request unsuccessful",
+    # Imperva's interstitial names itself; the same words never appear in a healthy page's copy.
+    r"incapsula incident",
 )
 
 BLOCK_PHRASES = (
@@ -170,7 +172,9 @@ CHALLENGE_STRUCTURE = (
     r"id=[\"']challenge-stage[\"']",
     r"_cf_chl_opt",
     r"px-captcha",
-    r"_Incapsula_Resource",
+    # The ``_Incapsula_Resource`` *script* is a sensor every Imperva page loads, healthy or not, so it
+    # cannot mean "challenge" on its own. The interstitial loads it as an **iframe**; match that.
+    r"<iframe[^>]+_Incapsula_Resource",
     r"id=[\"']cf-challenge",
     r"class=[\"'][^\"']*\bcb-c\b",
 )
