@@ -64,12 +64,16 @@ def resolve_stealth_option(value: Any) -> dict[str, Any] | None:
             supported = ", ".join((*STEALTH_FLAGS, "plugins"))
             raise TypeError(f'stealth: unsupported option "{key}". Supported: {supported}.')
         if key == "plugins":
+            # ``plugins: false`` turns the layer off; a list replaces the default plugin names.
+            if flag is False:
+                settings["plugins"] = False
+                continue
             if (
                 not isinstance(flag, (list, tuple))
                 or not flag
                 or not all(isinstance(name, str) and name.strip() for name in flag)
             ):
-                raise TypeError("stealth.plugins must be a non-empty array of plugin names")
+                raise TypeError("stealth.plugins must be False or a non-empty list of plugin names")
             continue
         if not isinstance(flag, bool):
             raise TypeError(f"stealth.{key} must be a boolean")

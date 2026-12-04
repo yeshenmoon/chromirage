@@ -63,6 +63,13 @@ describe("stealth option validation", () => {
     assert.throws(() => resolveStealthOption({ bogus: true }), /unsupported option "bogus"/);
     assert.throws(() => resolveStealthOption({ webdriver: 1 }), /stealth.webdriver must be a boolean/);
     assert.throws(() => resolveStealthOption({ plugins: [] }), /non-empty array/);
+    assert.throws(() => resolveStealthOption({ plugins: "PDF Viewer" }), /non-empty array/);
+
+    // `plugins: false` is documented as "turn the layer off" and must not be rejected. It is carried on
+    // `settings.plugins` because every consumer guards the layer with `settings.plugins !== false`.
+    const noPlugins = resolveStealthOption({ plugins: false });
+    assert.equal(noPlugins.settings.plugins, false);
+    assert.equal(noPlugins.settings.webdriver, true);
   });
 
   it("maps the granted notification permission onto the value the page must report", () => {

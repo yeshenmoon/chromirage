@@ -339,6 +339,18 @@ def attribute_clearance_rechallenge(
                       f"{CLEARANCE_COOKIE} that was issued was never finalised and the site is still inside "
                       "the challenge",
         })
+        # Inside a challenge that never completes, distinguish the two shapes a caller can act on.
+        # ``turnstileMounted`` comes from the Playwright frame tree: the widget's iframe sits in a closed shadow
+        # root, so the page's own DOM walk cannot see it. Its body is always empty (Turnstile renders from <head>),
+        # so the useful fact is whether a frame exists at all — absent means the widget never even mounted, which is
+        # a different shape from a mounted widget that stalled.
+        if challenge and challenge.get("challengeScriptLoaded") is True and challenge.get("turnstileMounted") is False:
+            causes.append({
+                "code": "widget-not-mounted",
+                "detail": "the challenge script loaded but no Turnstile frame was found, so the challenge has no "
+                          "control to complete and waiting longer cannot resolve it; this shape is decided by the "
+                          "exit being challenged rather than by the page",
+            })
 
     forced = _number(interaction.get("forcedNavigations"))
     if forced is not None and forced > 0:
@@ -492,6 +504,14 @@ def attribute_clearance_rechallenge(
                 "interactive": bool(challenge and challenge.get("interactive") is True),
                 "turnstileTokenLength": int(token_length) if token_length is not None else None,
                 "challengeScriptLoaded": bool(challenge and challenge.get("challengeScriptLoaded") is True),
+                "turnstileMounted": (
+                    challenge.get("turnstileMounted") if challenge and isinstance(challenge.get("turnstileMounted"), bool) else None
+                ),
+                "challengeFrames": (
+                    challenge.get("challengeFrames")
+                    if challenge and isinstance(challenge.get("challengeFrames"), int) and not isinstance(challenge.get("challengeFrames"), bool)
+                    else None
+                ),
             },
             "clearance": {
                 "present": bool(clearance_values.get("present") if isinstance(clearance_values, Mapping) else False),

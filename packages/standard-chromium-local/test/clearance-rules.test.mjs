@@ -307,6 +307,38 @@ describe("attributeClearanceRechallenge", () => {
     });
     assert.equal(report.primaryCause, "server-rejected-clearance");
   });
+
+  // The shape this exit produces: no Turnstile frame was ever mounted, so there is no control to complete.
+  // Waiting longer cannot help; the caller needs to know it is the exit.
+  it("distinguishes a widget that never mounted from one that mounted but stalled", () => {
+    const base = {
+      status: "interstitial_timeout",
+      pageTitle: "Just a moment...",
+      url: "https://nopecha.com/demo/cloudflare",
+      clearance: describeClearance([cookie({ domain: ".nopecha.com", value: "v" })], "https://nopecha.com/demo/cloudflare", { now: NOW }),
+      clearanceAgeMs: 30000,
+      response: { status: 403, cfMitigated: "challenge" },
+    };
+    const unmounted = attributeClearanceRechallenge({
+      ...base,
+      challenge: { turnstileTokenLength: 0, challengeScriptLoaded: true, turnstileMounted: false, interactive: false },
+    });
+    assert.equal(unmounted.primaryCause, "challenge-never-completed");
+    assert.ok(unmounted.causes.some(cause => cause.code === "widget-not-mounted"));
+
+    const stalled = attributeClearanceRechallenge({
+      ...base,
+      challenge: { turnstileTokenLength: 0, challengeScriptLoaded: true, turnstileMounted: true, interactive: true },
+    });
+    assert.equal(stalled.causes.some(cause => cause.code === "widget-not-mounted"), false);
+
+    // Unobserved must stay silent rather than claim "not mounted".
+    const unobserved = attributeClearanceRechallenge({
+      ...base,
+      challenge: { turnstileTokenLength: 0, challengeScriptLoaded: true, interactive: false },
+    });
+    assert.equal(unobserved.causes.some(cause => cause.code === "widget-not-mounted"), false);
+  });
 });
 
 describe("challenge state probe", () => {
@@ -316,7 +348,7 @@ describe("challenge state probe", () => {
     assert.equal(challengeStateScript(), `(${CHALLENGE_STATE_SOURCE})()`);
     assert.equal(/require\(|import\s|process\./.test(CHALLENGE_STATE_SOURCE), false);
     // Reads the fields the attribution depends on.
-    for (const field of ["_cf_chl_opt", "cRay", "cType", "cvId", "cf-turnstile-response", "hasFocus"]) {
+    for (const field of ["_cf_chl_opt", "cRay", "cType", "cvId", "cf-turnstile-response", "hasFocus", "turnstileMounted", "turnstileFrame"]) {
       assert.ok(CHALLENGE_STATE_SOURCE.includes(field), `probe should read ${field}`);
     }
   });

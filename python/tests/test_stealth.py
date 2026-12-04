@@ -37,6 +37,14 @@ class StealthOptionTests(unittest.TestCase):
             resolve_stealth_option({"webdriver": 1})
         with self.assertRaisesRegex(TypeError, "non-empty array"):
             resolve_stealth_option({"plugins": []})
+        with self.assertRaisesRegex(TypeError, "non-empty array"):
+            resolve_stealth_option({"plugins": "PDF Viewer"})
+
+        # ``plugins: False`` is documented as "turn the layer off" and must not be rejected. It is carried on
+        # ``settings["plugins"]`` because every consumer guards the layer with ``settings["plugins"] is not False``.
+        no_plugins = resolve_stealth_option({"plugins": False})
+        self.assertIs(no_plugins["settings"]["plugins"], False)
+        self.assertTrue(no_plugins["settings"]["webdriver"])
 
     def test_notification_permission_mapping(self):
         self.assertEqual(notification_permission_from(None), "default")

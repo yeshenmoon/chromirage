@@ -1385,13 +1385,109 @@ function stealthInit(config) {
     const NativeWorker = window.Worker;
     const preamble = absolute =>
       "(" + workerInit.toString() + ")(" + JSON.stringify({ ...workerConfig, href: absolute }) + ");";
+
+    // ------------------------------------------------------------ blob sources and CSP
+    // A worker's source is normally fetched with importScripts(). A page whose CSP grants
+    // `worker-src blob:` but not `blob:` in script-src rejects a blob: import, and Cloudflare's
+    // challenge pages are exactly that shape. Their widget builds `Worker(blob)` where the blob's
+    // whole body is `importScripts("<second blob>")`, so wrapping a blob in another blob breaks it.
+    // The blob text is therefore recorded while it is still an in-memory string (sync XHR to blob:
+    // is itself subject to connect-src and may fail) and inlined instead of re-imported.
+    const blobTexts = new WeakMap();
+    const urlTexts = new Map();
+    if (typeof Blob === "function") {
+      const NativeBlob = window.Blob;
+      const blobProxy = new Proxy(NativeBlob, {
+        construct(target, args, newTarget) {
+          const blob = Reflect.construct(target, args, newTarget === blobProxy ? target : newTarget);
+          try {
+            const parts = args[0];
+            let text = null;
+            if (typeof parts === "string") text = parts;
+            else if (Array.isArray(parts)) {
+              text = "";
+              for (const part of parts) {
+                if (typeof part === "string") text += part;
+                else { text = null; break; }
+              }
+            }
+            if (text !== null) blobTexts.set(blob, text);
+          } catch (error) {
+            /* exotic Blob subclass */
+          }
+          return blob;
+        },
+      });
+      PATCHED.set(blobProxy, "function Blob() { [native code] }");
+      try {
+        Object.defineProperty(blobProxy, "name", { value: "Blob", configurable: true });
+        Object.defineProperty(blobProxy, "length", { value: NativeBlob.length, configurable: true });
+      } catch (error) {
+        /* frozen */
+      }
+      define(window, "Blob", { value: blobProxy, writable: true, enumerable: false, configurable: true });
+      wrapMethod(URL, "createObjectURL", original =>
+        function createObjectURL(blob) {
+          const url = original.call(this, blob);
+          try {
+            const text = blobTexts.get(blob);
+            if (typeof text === "string") urlTexts.set(String(url), text);
+          } catch (error) {
+            /* unreadable */
+          }
+          return url;
+        }
+      );
+    }
+    const readWorkerText = absolute => {
+      const recorded = urlTexts.get(String(absolute));
+      if (typeof recorded === "string" && recorded.length > 0) return recorded;
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", absolute, false);
+        xhr.send(null);
+        const text = xhr.responseText;
+        if (typeof text === "string" && text.length > 0) return text;
+      } catch (error) {
+        /* unreadable blob/data URL: caller falls back */
+      }
+      return null;
+    };
+    const SINGLE_IMPORT = /^\s*importScripts\s*\(\s*(["'])([^"']+)\1\s*\)\s*;?\s*$/;
+    // Follow `importScripts("<blob>")`-only chains to the innermost source so the wrapper never
+    // re-imports a blob. Returns null when the text cannot be recovered.
+    const inlineWorkerSource = absolute => {
+      let url = String(absolute);
+      for (let depth = 0; depth < 4; depth++) {
+        const text = readWorkerText(url);
+        if (text === null) return null;
+        const chain = SINGLE_IMPORT.exec(text);
+        if (!chain || !/^blob:/i.test(chain[2])) return text;
+        url = chain[2];
+      }
+      return readWorkerText(url);
+    };
+    // Cross-origin frames (Cloudflare's Turnstile iframe among them) keep their workers untouched:
+    // the widget resolves nested worker URLs from the script's own location, so a substituted blob
+    // makes it fall back to an https: worker, which `worker-src blob:` blocks.
+    const inTopDocument = () => {
+      try {
+        return typeof window !== "undefined" && window.top === window;
+      } catch (error) {
+        return false; // cross-origin access throws: we are inside a cross-origin frame
+      }
+    };
+    const passThroughBlob = absolute =>
+      /^blob:/i.test(absolute) && (!inTopDocument() || inlineWorkerSource(absolute) === null);
     // Surface an import failure through the worker error event, just as a native worker whose source
     // cannot be loaded would do. Blob URL revocation is delayed below so the import is not cut short.
     const buildWorkerSource = absolute =>
-      preamble(absolute) +
-      "try{importScripts(" +
-      JSON.stringify(absolute) +
-      ")}catch(error){setTimeout(function(){throw error},0)};";
+      inlineWorkerSource(absolute) !== null
+        ? preamble(absolute) + "\n" + inlineWorkerSource(absolute)
+        : preamble(absolute) +
+          "try{importScripts(" +
+          JSON.stringify(absolute) +
+          ")}catch(error){setTimeout(function(){throw error},0)};";
     // Module workers have no importScripts: rely on top-level await so the patches land before the real
     // module is evaluated. Queued messages keep their ports/origin so transferables survive the replay.
     const buildModuleSource = absolute =>
@@ -1438,6 +1534,12 @@ function stealthInit(config) {
         }
         // These schemes can be imported by the wrapper. Other schemes keep native behavior.
         if (!/^(?:https?|blob|data):/i.test(absolute)) {
+          return Reflect.construct(target, args, newTarget === workerProxy ? target : newTarget);
+        }
+        // Unrecoverable blob text and every worker inside a cross-origin frame are left exactly as
+        // the page created them; see passThroughBlob.
+        if (!isModule && passThroughBlob(absolute)) {
+          if (!delayedRevokes.has(absolute)) delayedRevokes.set(absolute, null);
           return Reflect.construct(target, args, newTarget === workerProxy ? target : newTarget);
         }
         let blobUrl;

@@ -53,6 +53,33 @@ function challengeStateProbe() {
   } catch (error) {
     scriptLoaded = false;
   }
+  // The Turnstile widget renders inside a cross-origin iframe, so its DOM cannot be read from here.
+  // What can be observed is whether that frame exists at all and how large it is. A frame that is
+  // attached but zero-sized, or absent while the challenge script has loaded, means the widget never
+  // mounted — the challenge cannot finish however long the caller waits, and the exit is being
+  // challenged without ever being offered a control. That is a property of the exit, not of the page.
+  let turnstileFrame = null;
+  try {
+    const frames = Array.from((doc && doc.querySelectorAll("iframe")) || []);
+    for (const frame of frames) {
+      const src = String(frame.getAttribute("src") || frame.src || "");
+      if (!/challenges\.cloudflare\.com|challenge-platform/.test(src)) continue;
+      let box = null;
+      try {
+        const rect = frame.getBoundingClientRect();
+        box = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
+      } catch (error) {
+        box = null;
+      }
+      turnstileFrame = { src: src.slice(0, 200), box };
+      break;
+    }
+  } catch (error) {
+    turnstileFrame = null;
+  }
+  // A frame is "mounted" only when it has a usable box; a detached or zero-sized frame cannot host a
+  // control the visitor could ever click.
+  const turnstileMounted = Boolean(turnstileFrame && turnstileFrame.box && turnstileFrame.box.width >= 4 && turnstileFrame.box.height >= 4);
   const stageText =
     textOf(query("#challenge-stage")) ||
     textOf(query("#challenge-body-text")) ||
@@ -79,5 +106,7 @@ function challengeStateProbe() {
     interactive: Boolean(checkbox),
     turnstileTokenLength: tokenLength,
     challengeScriptLoaded: scriptLoaded,
+    turnstileFrame,
+    turnstileMounted,
   };
 }

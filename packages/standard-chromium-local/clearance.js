@@ -280,6 +280,19 @@ export function attributeClearanceRechallenge(input = {}) {
       `the Turnstile widget never produced a response token (the page is still at stage "${challengeStageOf(challenge)}"), ` +
         `so the ${CLEARANCE_COOKIE} that was issued was never finalised and the site is still inside the challenge`
     );
+    // Inside a challenge that never completes, distinguish the two shapes a caller can act on. `turnstileMounted`
+    // comes from the Playwright frame tree: the widget's iframe sits in a closed shadow root, so the page's own DOM
+    // walk cannot see it. Its body is always empty (Turnstile renders from <head>), so the useful fact is whether a
+    // frame exists at all — absent means the widget never even mounted, which is a different shape from a mounted
+    // widget that stalled. This cause therefore only fires on a positive "no frame" observation.
+    if (challenge.turnstileMounted === false && challenge.challengeScriptLoaded === true) {
+      addCause(
+        "widget-not-mounted",
+        "the challenge script loaded but no Turnstile frame was found, so the challenge has no control to " +
+          "complete and waiting longer cannot resolve it; this shape is decided by the exit being challenged " +
+          "rather than by the page"
+      );
+    }
   }
   if (Number.isFinite(interaction.forcedNavigations) && interaction.forcedNavigations > 0) {
     addCause(
@@ -401,6 +414,10 @@ export function attributeClearanceRechallenge(input = {}) {
         interactive: challenge?.interactive === true,
         turnstileTokenLength: Number.isFinite(challenge?.turnstileTokenLength) ? challenge.turnstileTokenLength : null,
         challengeScriptLoaded: challenge?.challengeScriptLoaded === true,
+        // True when a Turnstile frame existed at all (read from the Playwright frame tree, since the widget
+        // lives in a closed shadow root). Null means "not observed", not "absent".
+        turnstileMounted: typeof challenge?.turnstileMounted === "boolean" ? challenge.turnstileMounted : null,
+        challengeFrames: Number.isFinite(challenge?.challengeFrames) ? challenge.challengeFrames : null,
       },
       clearance: {
         present: Boolean(clearance?.present ?? issued?.present),
@@ -490,6 +507,33 @@ function challengeStateProbe() {
   } catch (error) {
     scriptLoaded = false;
   }
+  // The Turnstile widget renders inside a cross-origin iframe, so its DOM cannot be read from here.
+  // What can be observed is whether that frame exists at all and how large it is. A frame that is
+  // attached but zero-sized, or absent while the challenge script has loaded, means the widget never
+  // mounted — the challenge cannot finish however long the caller waits, and the exit is being
+  // challenged without ever being offered a control. That is a property of the exit, not of the page.
+  let turnstileFrame = null;
+  try {
+    const frames = Array.from((doc && doc.querySelectorAll("iframe")) || []);
+    for (const frame of frames) {
+      const src = String(frame.getAttribute("src") || frame.src || "");
+      if (!/challenges\.cloudflare\.com|challenge-platform/.test(src)) continue;
+      let box = null;
+      try {
+        const rect = frame.getBoundingClientRect();
+        box = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
+      } catch (error) {
+        box = null;
+      }
+      turnstileFrame = { src: src.slice(0, 200), box };
+      break;
+    }
+  } catch (error) {
+    turnstileFrame = null;
+  }
+  // A frame is "mounted" only when it has a usable box; a detached or zero-sized frame cannot host a
+  // control the visitor could ever click.
+  const turnstileMounted = Boolean(turnstileFrame && turnstileFrame.box && turnstileFrame.box.width >= 4 && turnstileFrame.box.height >= 4);
   const stageText =
     textOf(query("#challenge-stage")) ||
     textOf(query("#challenge-body-text")) ||
@@ -516,6 +560,8 @@ function challengeStateProbe() {
     interactive: Boolean(checkbox),
     turnstileTokenLength: tokenLength,
     challengeScriptLoaded: scriptLoaded,
+    turnstileFrame,
+    turnstileMounted,
   };
 }
 
@@ -532,8 +578,35 @@ export async function readChallengeState(page) {
   if (!page || typeof page.evaluate !== "function") return null;
   try {
     const state = await page.evaluate(challengeStateScript());
-    return state && typeof state === "object" ? state : null;
+    if (!state || typeof state !== "object") return null;
+    // Turnstile puts its iframe inside a closed shadow root, so the page's own DOM walk cannot see it and
+    // `window.length` is 0 there too. Playwright's frame tree can, so it is the authority on whether the
+    // widget's frame exists at all. Without this, "no usable frame" would be reported for healthy pages.
+    return attachFrameFacts(state, page);
   } catch (error) {
     return null;
   }
+}
+
+/**
+ * Merge Playwright's frame tree into a page-probe result.
+ *
+ * Turnstile puts its iframe inside a closed shadow root, so the page's own DOM walk cannot see it and
+ * `window.length` is 0 there. Playwright's frame tree can, and that is the only reliable way to tell whether
+ * the widget mounted at all. Whether such a frame *rendered* anything is deliberately not reported: Turnstile
+ * builds its UI from `<head>`, so a healthy widget and a stalled one both show an empty body.
+ */
+export function attachFrameFacts(state, page) {
+  let frames = [];
+  try {
+    frames = typeof page.frames === "function" ? page.frames() : [];
+  } catch (error) {
+    frames = [];
+  }
+  const hosted = frames.filter(frame => /challenges\.cloudflare\.com|challenge-platform/.test(String((frame && frame.url && frame.url()) || "")));
+  return {
+    ...state,
+    challengeFrames: hosted.length || null,
+    turnstileMounted: Boolean(state.turnstileMounted) || hosted.length > 0,
+  };
 }

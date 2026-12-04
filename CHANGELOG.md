@@ -126,7 +126,12 @@ the challenge: the flow was changed to stop interrupting it and to report precis
    one: the widget never produced its response token, so the issued cookie was never finalised),
    `clearance-not-attached`, `navigation-interrupted-telemetry`, `click-on-non-interactive-widget`,
    `interaction-too-fast`, `page-not-focused`, `clearance-not-finalised`, `clearance-reissued`,
-   `new-challenge-chain` and `server-rejected-clearance`. The record also carries `validated` — the observed
+   `new-challenge-chain` and `server-rejected-clearance`. When the challenge never completes, the record also
+   separates `widget-not-mounted` — the challenge script loaded but no Turnstile frame exists at all, so there is
+   nothing to complete and waiting longer cannot help; that shape is decided by the exit being challenged, not by
+   the page — from a widget that mounted and merely stalled. Frame presence is read from the Playwright frame
+   tree, because Turnstile mounts its iframe inside a closed shadow root that the page's own DOM walk cannot see.
+   The record also carries `validated` — the observed
    `_cf_chl_opt` snapshot (`cType`, `cvId`, `cRay`, `cNounce`, `cITime`, `stage`), Turnstile response token
    length, response `cf-mitigated` / `cf-ray` headers, interaction timing and the cookie's own attributes — so a
    re-challenge can be told apart from a stale cookie or a wrong-domain write without guessing.
@@ -182,6 +187,14 @@ asserts the manifest hashes, so drift fails on both sides.
 - Python and JS expose the same options and run the same patches; the doctor scripts still
   check the same browser for Python users.
 
+### Fixed
+
+- **`stealth: { plugins: false }` threw instead of turning the layer off.** The options table documents
+  `plugins` as either a name list or `false`, and every consumer guards the layer with
+  `settings.plugins !== false`, but `resolveStealthOption` only accepted a non-empty array and never wrote
+  `settings.plugins`, so the guard had nothing to compare against. `false` is now accepted and stored;
+  a non-array, non-`false` value still throws. Fixed in both SDKs.
+
 ### Verification
 
 Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.6.
@@ -209,11 +222,16 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | Python self-check parity | 6 coherence reports byte-identical between the two SDKs; a live stealth launch in Python reports 20+ passing assertions and no failure |
 | Python challenge flow | Local Turnstile-shaped page: home page visited first, checkbox clicked, `cf_clearance` kept, `layer: ok` — sync **and** async; the timeout path reports `interstitial_timeout`; wheel-burst scrolling verified |
 | Hardening pass | 121 tests (120 pass, 1 skipped, 0 fail); self-check now **32/32**; sannysoft A/B with layers on: **3 runs, 0 fail, 0 warn** (off: 4 failed); worker probe reports `webdriver: false` with the page's cores/memory/language, 3 media devices with 64-hex ids, no leftover globals |
-| Clearance re-challenge pass | JS `node --test test/`: **174 tests, 173 pass, 0 fail, 1 skipped** (Xvfb is Linux-only) — 35 of them new; Python: **130 tests, 0 failures, 2 skipped**; `fingerprint-check` against real Chromium: 10 pass, 1 skipped, no inconsistency |
+| Clearance re-challenge pass | JS `node --test test/`: **175 tests, 174 pass, 0 fail, 1 skipped** (Xvfb is Linux-only) — 35 of them new plus the widget-mount case below; Python: **130 tests, 0 failures, 2 skipped**; `fingerprint-check` against real Chromium: 10 pass, 1 skipped, no inconsistency |
 | Clearance flow (real Chromium, local Turnstile-shaped page) | interstitial → checkbox located as a real control (`kind: "checkbox"`, `interactive: true`) → one humanised click after the 1200ms/500ms stability gates → `cf_clearance` → **passive settle, no competing navigation** → `cleared: true`, `layer: ok`, `rechallenge: null` |
 | Wrapper is not a control | `.cf-turnstile` / `#turnstile-wrapper` resolve to `interactive: false`, `kind: "container"` and are never clicked; once the jar holds a clearance, no click is attempted at all |
 | Re-challenge attribution | a clearance that is not carried (`no-domain-match`, `path-mismatch`, `secure-context-mismatch`, `expired`) reports `code: "clearance-rechallenge"`, `attribution: "clearance"`, `layer: "clearance"` and the matching `primaryCause`; the record lists the `_cf_chl_opt` snapshot, token length, `cf-mitigated`/`cf-ray` and cookie attributes |
 | Live `nopecha.com/demo/cloudflare` (the reported case, headless + stealth + fingerprint, 3 rounds) | 1/3 cleared (`layer: ok`); the other 2 returned the independent code with `primaryCause: "challenge-never-completed"` — `cf_clearance` **was attached** to the document request, `cf-mitigated: challenge`, `cf-ray` rotated, **Turnstile token length 0**, and **0 forced navigations / 0 in-page reloads**: the widget never finished and the site reloaded itself, so the clearance was never finalised. No retry or brute force is performed. |
+| `nopecha.com/demo/cloudflare`, stock Playwright vs. stealth (SOCKS5 exit `167.253.96.249`, headful, 3 rounds each) | **identical**: stock 0/3 and stealth 0/3. Inside the widget frame both report the same shape — `document.body.children.length === 0`, no `input[type=checkbox]`, `cf-turnstile-response` length 0. A real mouse click at the frame's measured centre changed nothing. So the stall on this exit is the exit being challenged, not a defect the stealth layers introduce. |
+| Widget-frame probe against a clearing site | `turnstileMounted` is read from the Playwright frame tree (the widget iframe lives in a closed shadow root, so `document.querySelectorAll('iframe')` and `window.length` both report 0 there). On `nowsecure.nl` it reports `true` with 2 frames and the flow still clears (`cleared: true`, `layer: ok`, 14.3s); on `nopecha.com` it also reports `true` with 1 frame, so the new cause correctly stays silent there and does not claim the widget is missing. |
+| Residential exits, `nopecha.com` (headful, interleaved stock vs. SDK, 5 rounds each on `17023` = HKBN AS9269) | **effectively tied and both poor**: stock 1/5, SDK 0/5. An earlier non-interleaved run showed stock 3/3 vs. stealth 0/3, but that did not reproduce once the two modes alternated inside the same time window — the challenge verdict on this exit swings by the minute, so single-mode batches overstate any difference. Conclusion: `nopecha`'s Managed Challenge on a residential exit is dominated by per-session luck, not by the stealth layers. |
+| Residential exits, cross-site (headful, 2 rounds each) | `datadome-hermes` 1/2 stock, 2/2 SDK; `datadome-vinted`, `cf-ticketmaster`, `kasada-nike`, `cf-sneakernews` tied; `akamai-walmart` had one SDK `ERR` (bridge socket hang up to `crt.rootg2.amazontrust.com`, a CRL fetch, not a block). No site where the SDK lost to stock. |
+| Exit inventory | `17001` = Carolina Digital Phone AS26407 (US/NC, `proxy:false hosting:false`), `17023` = HKBN AS9269 (HK, residential), `17024`/`17025` both resolve to AS2914 NTT and are flagged `proxy:true`, so they are not usable as residential evidence. |
 | Live `nopecha` clearance carriage (decisive probe) | after clearance was issued, an explicit document request carrying the 440-char cookie returned `403` + `cf-mitigated: challenge`; the cookie value was **not** reissued and the UA was identical across every reload (1 value for both `navigator.userAgent` and request UA) — the failure is the unfinalised token, not carriage or identity drift |
 | Live `nowsecure.nl` (baseline, 2 rounds) | `cleared: true`, `layer: ok` — and now correctly labelled `interstitialFalsePositive: true` instead of being reported as a re-challenge |
 | Feature-off parity | every new path is read-only or gated on a detected challenge: with no challenge, no probe runs and no navigation is added, so 1.1 behaviour is unchanged |
