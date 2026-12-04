@@ -1,16 +1,16 @@
 {
-  "generatedAt": "2026-12-04T12:07:40.836Z",
-  "startedAt": "2026-12-04T11:54:33.032Z",
+  "generatedAt": "2026-12-04T12:57:55.059Z",
+  "startedAt": "2026-12-04T12:42:49.579Z",
   "mode": "sdk",
   "rounds": 2,
   "egress": null,
   "totals": {
-    "targets": 23,
-    "attempts": 46,
+    "targets": 25,
+    "attempts": 50,
     "passes": 32,
-    "passRate": 0.6956521739130435,
+    "passRate": 0.64,
     "solvedTargets": 16,
-    "solvedTargetRate": 0.6956521739130435
+    "solvedTargetRate": 0.64
   },
   "vendors": {
     "cloudflare": {
@@ -22,12 +22,12 @@
       "targetPassRate": 0.6666666666666666
     },
     "kasada": {
-      "targets": 2,
-      "attempts": 4,
+      "targets": 3,
+      "attempts": 6,
       "passes": 2,
       "targetPasses": 1,
-      "passRate": 0.5,
-      "targetPassRate": 0.5
+      "passRate": 0.3333333333333333,
+      "targetPassRate": 0.3333333333333333
     },
     "datadome": {
       "targets": 4,
@@ -38,12 +38,12 @@
       "targetPassRate": 0.5
     },
     "akamai": {
-      "targets": 4,
-      "attempts": 8,
+      "targets": 5,
+      "attempts": 10,
       "passes": 8,
       "targetPasses": 4,
-      "passRate": 1,
-      "targetPassRate": 1
+      "passRate": 0.8,
+      "targetPassRate": 0.8
     },
     "aws-waf": {
       "targets": 2,
@@ -157,6 +157,9 @@
           "evidence": [
             "header cf-ray",
             "header cf-mitigated",
+            "cookie cf_clearance",
+            "cookie cf_clearance",
+            "cookie cf_chl_rc_ni",
             "html /cdn-cgi\\/challenge\\-platform/i",
             "html /_cf_chl_opt/i"
           ],
@@ -166,7 +169,7 @@
             "actions": [
               "nudge"
             ],
-            "waitedMs": 20337
+            "waitedMs": 20115
           },
           "observable": {
             "status": 403,
@@ -190,6 +193,9 @@
           "evidence": [
             "header cf-ray",
             "header cf-mitigated",
+            "cookie cf_clearance",
+            "cookie cf_clearance",
+            "cookie cf_chl_rc_ni",
             "html /cdn-cgi\\/challenge\\-platform/i",
             "html /_cf_chl_opt/i"
           ],
@@ -199,7 +205,7 @@
             "actions": [
               "nudge"
             ],
-            "waitedMs": 20283
+            "waitedMs": 20080
           },
           "observable": {
             "status": 403,
@@ -241,7 +247,7 @@
             "actions": [
               "nudge"
             ],
-            "waitedMs": 20250
+            "waitedMs": 20062
           },
           "observable": {
             "status": 403,
@@ -272,7 +278,7 @@
             "actions": [
               "nudge"
             ],
-            "waitedMs": 20132
+            "waitedMs": 20381
           },
           "observable": {
             "status": 403,
@@ -354,6 +360,77 @@
       "passRate": 1
     },
     {
+      "id": "ks-chewy",
+      "vendor": "kasada",
+      "url": "https://www.chewy.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": false,
+          "vendor": "kasada",
+          "kind": "rate-limit",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie KP_UIDz-ssn",
+            "cookie KP_UIDz",
+            "html /kpsdk/i"
+          ],
+          "settled": {
+            "cleared": false,
+            "reason": "stalled",
+            "actions": [],
+            "waitedMs": 16087
+          },
+          "observable": {
+            "status": 429,
+            "chars": 0,
+            "title": "",
+            "finalUrl": "https://www.chewy.com/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": false,
+            "shielded": true
+          }
+        },
+        {
+          "round": 2,
+          "passed": false,
+          "vendor": "kasada",
+          "kind": "rate-limit",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie KP_UIDz-ssn",
+            "cookie KP_UIDz",
+            "html /kpsdk/i"
+          ],
+          "settled": {
+            "cleared": false,
+            "reason": "stalled",
+            "actions": [],
+            "waitedMs": 16077
+          },
+          "observable": {
+            "status": 429,
+            "chars": 0,
+            "title": "",
+            "finalUrl": "https://www.chewy.com/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": false,
+            "shielded": true
+          }
+        }
+      ],
+      "passes": 0,
+      "rounds": 2,
+      "passRate": 0
+    },
+    {
       "id": "cf-sneakernews",
       "vendor": "cloudflare",
       "url": "https://sneakernews.com/",
@@ -370,6 +447,9 @@
           "evidence": [
             "header cf-ray",
             "header cf-mitigated",
+            "cookie cf_clearance",
+            "cookie cf_clearance",
+            "cookie cf_chl_rc_ni",
             "html /cdn-cgi\\/challenge\\-platform/i",
             "html /_cf_chl_opt/i"
           ],
@@ -379,7 +459,7 @@
             "actions": [
               "nudge"
             ],
-            "waitedMs": 20440
+            "waitedMs": 20613
           },
           "observable": {
             "status": 403,
@@ -412,7 +492,7 @@
             "actions": [
               "nudge"
             ],
-            "waitedMs": 20404
+            "waitedMs": 20463
           },
           "observable": {
             "status": 403,
@@ -448,7 +528,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1344,
+            "chars": 1437,
             "title": "Discord Status",
             "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
@@ -469,7 +549,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1437,
+            "chars": 1375,
             "title": "Discord Status",
             "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
@@ -562,7 +642,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 4000,
+            "chars": 3011,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -585,7 +665,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2202,
+            "chars": 3011,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -667,14 +747,13 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
-            "header server ~ /akamai/i",
             "cookie _abck",
             "cookie bm_sz"
           ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1267,
+            "chars": 1680,
             "title": "Edition",
             "finalUrl": "https://www.aircanada.com/#/",
             "navigationError": null,
@@ -692,14 +771,13 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
-            "header server ~ /akamai/i",
             "cookie _abck",
             "cookie bm_sz"
           ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1267,
+            "chars": 1680,
             "title": "Edition",
             "finalUrl": "https://www.aircanada.com/#/",
             "navigationError": null,
@@ -871,8 +949,8 @@
           "evidence": [
             "header server ~ /akamai/i",
             "cookie ak_bmsc",
-            "cookie ak_bmsc",
             "cookie bm_sv",
+            "cookie ak_bmsc",
             "cookie bm_sv"
           ],
           "settled": null,
@@ -891,6 +969,65 @@
       "passes": 2,
       "rounds": 2,
       "passRate": 1
+    },
+    {
+      "id": "ak-staples",
+      "vendor": "akamai",
+      "url": "https://www.staples.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": false,
+          "vendor": "akamai",
+          "kind": "block",
+          "expectedVendor": "akamai",
+          "vendorMatched": true,
+          "confidence": 0.85,
+          "evidence": [
+            "header server ~ /akamai/i",
+            "html /Reference #\\d+\\.[0-9a-f]+/i"
+          ],
+          "settled": null,
+          "observable": {
+            "status": 403,
+            "chars": 197,
+            "title": "Access Denied",
+            "finalUrl": "https://www.staples.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": false,
+            "shielded": true
+          }
+        },
+        {
+          "round": 2,
+          "passed": false,
+          "vendor": "akamai",
+          "kind": "block",
+          "expectedVendor": "akamai",
+          "vendorMatched": true,
+          "confidence": 0.85,
+          "evidence": [
+            "header server ~ /akamai/i",
+            "html /Reference #\\d+\\.[0-9a-f]+/i"
+          ],
+          "settled": null,
+          "observable": {
+            "status": 403,
+            "chars": 197,
+            "title": "Access Denied",
+            "finalUrl": "https://www.staples.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": false,
+            "shielded": true
+          }
+        }
+      ],
+      "passes": 0,
+      "rounds": 2,
+      "passRate": 0
     },
     {
       "id": "cf-fanatical",
@@ -912,7 +1049,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3649,
+            "chars": 3659,
             "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
             "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
@@ -935,7 +1072,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3649,
+            "chars": 3659,
             "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
             "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
@@ -1030,7 +1167,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 4000,
+            "chars": 3897,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1057,7 +1194,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3999,
+            "chars": 3897,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1098,7 +1235,7 @@
             "actions": [
               "hold"
             ],
-            "waitedMs": 19102
+            "waitedMs": 19087
           },
           "observable": {
             "status": 403,
@@ -1132,7 +1269,7 @@
             "actions": [
               "hold"
             ],
-            "waitedMs": 19111
+            "waitedMs": 19139
           },
           "observable": {
             "status": 403,
@@ -1176,7 +1313,7 @@
             "actions": [
               "scroll"
             ],
-            "waitedMs": 20199
+            "waitedMs": 20074
           },
           "observable": {
             "status": 403,
@@ -1209,7 +1346,7 @@
             "actions": [
               "scroll"
             ],
-            "waitedMs": 20154
+            "waitedMs": 19951
           },
           "observable": {
             "status": 403,
@@ -1320,7 +1457,7 @@
             "actions": [
               "hold"
             ],
-            "waitedMs": 19161
+            "waitedMs": 19157
           },
           "observable": {
             "status": 403,
@@ -1355,7 +1492,7 @@
             "actions": [
               "hold"
             ],
-            "waitedMs": 19163
+            "waitedMs": 19139
           },
           "observable": {
             "status": 403,
@@ -1394,11 +1531,11 @@
           "settled": null,
           "observable": {
             "status": 202,
-            "chars": 2153,
+            "chars": 0,
             "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
             "finalUrl": "https://www.imdb.com/",
             "navigationError": null,
-            "contentOk": true,
+            "contentOk": false,
             "httpOk": true,
             "shielded": false
           }
@@ -1418,7 +1555,7 @@
           "settled": null,
           "observable": {
             "status": 202,
-            "chars": 2172,
+            "chars": 2165,
             "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
             "finalUrl": "https://www.imdb.com/",
             "navigationError": null,
@@ -1450,7 +1587,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1990,
+            "chars": 1940,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,
@@ -1473,7 +1610,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1983,
+            "chars": 1933,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,
@@ -1507,7 +1644,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1892,
+            "chars": 2095,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,
@@ -1530,7 +1667,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1856,
+            "chars": 2163,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,

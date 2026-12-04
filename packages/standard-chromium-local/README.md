@@ -239,7 +239,7 @@ const outcome = await settleShield(page, { status: response.status(), timeoutMs:
 // { cleared: true|false, verdict, waitedMs, actions: ["hold"], reason: "ok" | "hard-block" | "stalled" | "timeout" }
 ```
 
-**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 23 个落地页，默认每站跑 2 轮（单轮波动大：同一出口上
+**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 25 个落地页，默认每站跑 2 轮（单轮波动大：同一出口上
 `nopecha` 曾在几分钟内从 0/5 变 3/3），用 `classifyShield` 加"页面是否有真实内容"双重判定：
 
 ```sh
@@ -257,19 +257,19 @@ node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
 |---|---|---|
 | Cloudflare | 4/6 | 8/12 |
 | DataDome | 2/4 | 4/8 |
-| Akamai | 4/4 | 8/8 |
-| Kasada | 1/2 | 2/4 |
+| Akamai | 4/5 | 8/10 |
+| Kasada | 1/3 | 2/6 |
 | PerimeterX/HUMAN | 1/3 | 2/6 |
 | Imperva | 1/1 | 2/2 |
 | AWS WAF | 2/2 | 4/4 |
 | 无盾对照 | 1/1 | 2/2 |
-| **合计** | **16/23** | **32/46 (70%)** |
+| **合计** | **16/25** | **32/50 (64%)** |
 
-过不了的 7 个站点连原因记进 `bench/blocked-targets.json`，基准运行会区分"已记录的预期失败"与"新失败"：
+过不了的 9 个站点连原因记进 `bench/blocked-targets.json`，基准运行会区分"已记录的预期失败"与"新失败"：
 新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单缩短，
 清单因此不会腐烂。原因分类：`challenge-never-completes`（挑战组件从不挂载，等多久都没用，如 nopecha）、
 `control-not-rendered`（容器在但可交互控件是 `display:none`，如 Zillow）、`captcha-required`（需解谜，如 Etsy）、
-`puzzle-required`（只有文字提示，如 Fiverr）、`connection-closed`（源站直接断连，如 Foot Locker）。
+`puzzle-required`（只有文字提示，如 Fiverr）、`connection-closed`（源站直接断连，如 Foot Locker）、`rate-limit`（429 空响应，如 Chewy）、`edge-block`（边缘直接拒绝，如 Staples）。
 
 ## 能力边界声明
 

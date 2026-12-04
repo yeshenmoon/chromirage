@@ -57,6 +57,22 @@
       "reason": "puzzle-required",
       "detail": "PerimeterX serves its text-only 'It needs a human touch' page with no interactive control: the only visible node is a 100x100 px tracking iframe (crcldu.com/bd/sync.html), so press-and-hold has nothing to press. Clearing it requires solving the PX puzzle / changing the exit reputation.",
       "recheck": false
+    },
+    {
+      "id": "ks-chewy",
+      "vendor": "kasada",
+      "url": "https://www.chewy.com/",
+      "reason": "rate-limit",
+      "detail": "Kasada answers 429 with an empty body (0 chars, no title) on this exit; there is no page to settle and no control to press, so the only lever is backing off or changing the exit.",
+      "recheck": false
+    },
+    {
+      "id": "ak-staples",
+      "vendor": "akamai",
+      "url": "https://www.staples.com/",
+      "reason": "edge-block",
+      "detail": "Akamai returns 403 'Access Denied' with no challenge script: the request is refused at the edge for this IP/ASN rather than being given a challenge to solve, so retrying from the same exit cannot help.",
+      "recheck": false
     }
   ]
 }

@@ -14,6 +14,7 @@ export const BENCHMARK_TARGETS = Object.freeze([
   { id: "cf-nopecha", vendor: "cloudflare", url: "https://nopecha.com/demo/cloudflare", expect: "status" },
   { id: "ks-ticketmaster", vendor: "kasada", url: "https://www.ticketmaster.com/", expect: "status" },
   { id: "ks-etsy-adjacent", vendor: "kasada", url: "https://www.asos.com/", expect: "status" },
+  { id: "ks-chewy", vendor: "kasada", url: "https://www.chewy.com/", expect: "status" },
   { id: "cf-sneakernews", vendor: "cloudflare", url: "https://sneakernews.com/", expect: "content" },
   { id: "cf-discord-status", vendor: "cloudflare", url: "https://discordstatus.com/", expect: "content" },
 
@@ -29,6 +30,7 @@ export const BENCHMARK_TARGETS = Object.freeze([
 
   // --- Kasada ---
   { id: "ak-nike", vendor: "akamai", url: "https://www.nike.com/", expect: "status" },
+  { id: "ak-staples", vendor: "akamai", url: "https://www.staples.com/", expect: "status" },
   { id: "cf-fanatical", vendor: "cloudflare", url: "https://www.fanatical.com/", expect: "content" },
   { id: "aws-hypebeast", vendor: "aws-waf", url: "https://hypebeast.com/", expect: "status" },
 
