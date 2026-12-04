@@ -58,7 +58,7 @@ class FingerprintOptionTests(unittest.TestCase):
         self.assertEqual(resolve_fingerprint_option(True)["seed"], None)
         self.assertEqual(resolve_fingerprint_option("abc")["seed"], "abc")
         configured = resolve_fingerprint_option(
-            {"seed": "s", "platform": "Windows", "hardwareConcurrency": 12, "deviceMemory": 16, "fonts": ["Arial"]}
+            {"seed": "s", "platform": "Windows", "hardwareConcurrency": 12, "deviceMemory": 8, "fonts": ["Arial"]}
         )
         self.assertEqual(configured["platform"], "win32")
         self.assertEqual(configured["overrides"]["hardwareConcurrency"], 12)

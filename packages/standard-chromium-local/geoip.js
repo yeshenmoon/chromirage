@@ -1,6 +1,11 @@
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import tls from "node:tls";
+
+const MAX_GEOIP_RESPONSE_BYTES = 256 * 1024;
+const MAX_GEOIP_CACHE_ENTRIES = 512;
+const BCP47_LOCALE_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 import { resolveRegionSettings } from "./runtime.js";
 import { nodeCaList } from "./tls-trust.js";
 
@@ -127,7 +132,8 @@ export function parseGeoipPayload(data, source = "") {
     }
   }
 
-  const explicitLocale = typeof data.locale === "string" && data.locale.trim() ? data.locale.trim() : null;
+  const rawLocale = typeof data.locale === "string" ? data.locale.trim() : "";
+  const explicitLocale = rawLocale && BCP47_LOCALE_RE.test(rawLocale) ? rawLocale : null;
   const locale = explicitLocale || (preset ? preset.locale : "en-US");
   const finalTimezone = timezoneId || (preset ? preset.timezoneId : null);
   const primaryLang = locale.split(/[-_]/)[0].toLowerCase();
@@ -170,7 +176,16 @@ function fetchJsonDirect(urlString, timeoutMs, ca) {
       },
       res => {
         const chunks = [];
-        res.on("data", c => chunks.push(c));
+        let total = 0;
+        res.on("data", c => {
+          total += c.length;
+          if (total > MAX_GEOIP_RESPONSE_BYTES) {
+            req.destroy(new Error(`GeoIP response exceeded ${MAX_GEOIP_RESPONSE_BYTES} bytes`));
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on("error", reject);
         res.on("end", () => {
           if (res.statusCode < 200 || res.statusCode >= 300) {
             reject(new Error(`HTTP ${res.statusCode} from ${urlString}`));
@@ -212,7 +227,16 @@ function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs, ca) {
         },
         res => {
           const chunks = [];
-          res.on("data", c => chunks.push(c));
+          let total = 0;
+          res.on("data", c => {
+            total += c.length;
+            if (total > MAX_GEOIP_RESPONSE_BYTES) {
+              req.destroy(new Error(`GeoIP response exceeded ${MAX_GEOIP_RESPONSE_BYTES} bytes`));
+              return;
+            }
+            chunks.push(c);
+          });
+          res.on("error", reject);
           res.on("end", () => {
             if (res.statusCode < 200 || res.statusCode >= 300) {
               reject(new Error(`HTTP ${res.statusCode} from ${urlString}`));
@@ -234,17 +258,30 @@ function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs, ca) {
 
   return new Promise((resolve, reject) => {
     const port = target.port ? Number(target.port) : 443;
+    const bareHost = target.hostname.replace(/^\[|\]$/g, "");
     const authority = `${target.hostname}:${port}`;
     let settled = false;
+    let tunnelSocket = null;
+    let tlsSocket = null;
+    let httpsReq = null;
+    const destroyAll = () => {
+      try { connectReq.destroy(); } catch {}
+      try { httpsReq?.destroy(); } catch {}
+      try { tlsSocket?.destroy(); } catch {}
+      try { tunnelSocket?.destroy(); } catch {}
+    };
     const done = (err, val) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (err) reject(err);
-      else resolve(val);
+      if (err) {
+        destroyAll();
+        reject(err);
+      } else {
+        resolve(val);
+      }
     };
     const timer = setTimeout(() => {
-      connectReq.destroy();
       done(new Error(`GeoIP CONNECT timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
@@ -257,15 +294,21 @@ function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs, ca) {
     });
 
     connectReq.on("connect", (res, socket) => {
-      if (res.statusCode !== 200) {
+      tunnelSocket = socket;
+      if (settled || res.statusCode !== 200) {
         socket.destroy();
         done(new Error(`GeoIP proxy CONNECT failed with HTTP ${res.statusCode}`));
         return;
       }
-      const tlsSocket = tls.connect({ socket, servername: target.hostname, ...(ca ? { ca } : {}) });
-      const httpsReq = https.request(
+      tlsSocket = tls.connect({
+        socket,
+        servername: net.isIP(bareHost) ? undefined : bareHost,
+        ...(ca ? { ca } : {}),
+      });
+      tlsSocket.on("error", err => done(err));
+      httpsReq = https.request(
         {
-          hostname: target.hostname,
+          hostname: bareHost,
           port,
           path: `${target.pathname}${target.search}`,
           method: "GET",
@@ -279,7 +322,16 @@ function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs, ca) {
         },
         innerRes => {
           const chunks = [];
-          innerRes.on("data", c => chunks.push(c));
+          let total = 0;
+          innerRes.on("data", c => {
+            total += c.length;
+            if (total > MAX_GEOIP_RESPONSE_BYTES) {
+              done(new Error(`GeoIP response exceeded ${MAX_GEOIP_RESPONSE_BYTES} bytes`));
+              return;
+            }
+            chunks.push(c);
+          });
+          innerRes.on("error", err => done(err));
           innerRes.on("end", () => {
             if (innerRes.statusCode < 200 || innerRes.statusCode >= 300) {
               done(new Error(`HTTP ${innerRes.statusCode} from ${urlString}`));
@@ -308,6 +360,11 @@ function fetchJsonViaBridge(urlString, bridgeUrl, timeoutMs, ca) {
 export async function lookupExitGeo(geoipConfig, { bridge = null, cacheKey = "direct", caTrust = null } = {}) {
   const ca = nodeCaList(caTrust);
   if (!geoipConfig) return null;
+  const normalized = typeof geoipConfig === "object" && Array.isArray(geoipConfig.endpoints)
+    ? geoipConfig
+    : validateGeoipOption(geoipConfig);
+  if (!normalized) return null;
+  geoipConfig = normalized;
   const fullKey = `${cacheKey}|${geoipConfig.endpoints.join(",")}`;
   const now = Date.now();
   if (geoipConfig.cacheTtlMs > 0) {
@@ -325,6 +382,14 @@ export async function lookupExitGeo(geoipConfig, { bridge = null, cacheKey = "di
         : await fetchJsonDirect(endpoint, geoipConfig.timeoutMs, ca);
       const parsed = parseGeoipPayload(payload, endpoint);
       if (geoipConfig.cacheTtlMs > 0) {
+        if (geoipCache.size >= MAX_GEOIP_CACHE_ENTRIES) {
+          for (const [k, v] of geoipCache.entries()) {
+            if (now >= v.expiresAt || geoipCache.size >= MAX_GEOIP_CACHE_ENTRIES) {
+              geoipCache.delete(k);
+            }
+            if (geoipCache.size < MAX_GEOIP_CACHE_ENTRIES) break;
+          }
+        }
         geoipCache.set(fullKey, { value: parsed, expiresAt: now + geoipConfig.cacheTtlMs });
       }
       return parsed;

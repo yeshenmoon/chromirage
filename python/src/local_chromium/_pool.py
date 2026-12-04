@@ -78,7 +78,7 @@ def kill_process_tree(root_pid: int | None, *, force: bool = False) -> int:
         return 0
     snap = _read_proc_snapshot()
     pids = list(reversed(_collect_tree_pids(root_pid, snap))) if snap and root_pid in snap[1] else [root_pid]
-    sig = signal.SIGKILL if force else signal.SIGTERM
+    sig = getattr(signal, "SIGKILL", signal.SIGTERM) if force else signal.SIGTERM
     signaled = 0
     for pid in pids:
         try:
@@ -263,25 +263,26 @@ class BrowserPool:
         opts = {**self._launch_options, **overrides}
         try:
             browser = self._launcher(**opts)
-        except Exception:
+        except BaseException:
             self._sem.release()
             raise
-        if self._closed:
-            # close() ran while the launch was in flight; don't leave a browser the pool no longer
-            # tracks running until the caller's with-block happens to exit.
+        try:
+            pid = _extract_browser_pid_sync(browser)
+            key = id(browser)
+            with self._lock:
+                if self._closed:
+                    raise RuntimeError("BrowserPool is closed")
+                self._total_launched += 1
+                self._active[key] = {"browser": browser, "pid": pid, "closing": False}
+        except BaseException:
             self._sem.release()
             try:
                 browser.close()
             except Exception:
-                pid = _extract_browser_pid_sync(browser)
-                if pid:
-                    kill_process_tree(pid, force=True)
-            raise RuntimeError("BrowserPool is closed")
-        pid = _extract_browser_pid_sync(browser)
-        key = id(browser)
-        with self._lock:
-            self._total_launched += 1
-            self._active[key] = {"browser": browser, "pid": pid, "closing": False}
+                pid_fallback = _extract_browser_pid_sync(browser)
+                if pid_fallback:
+                    kill_process_tree(pid_fallback, force=True)
+            raise
         try:
             yield browser
         finally:
@@ -441,23 +442,25 @@ class AsyncBrowserPool:
         opts = {**self._launch_options, **overrides}
         try:
             browser = await self._launcher(**opts)
-        except Exception:
+        except BaseException:
             self._sem.release()
             raise
-        if self._closed:
-            # aclose() ran while the launch was in flight; close the untracked browser now.
+        try:
+            pid = await _extract_browser_pid_async(browser)
+            if self._closed:
+                raise RuntimeError("AsyncBrowserPool is closed")
+            key = id(browser)
+            self._total_launched += 1
+            self._active[key] = {"browser": browser, "pid": pid, "closing": False}
+        except BaseException:
             self._sem.release()
             try:
                 await browser.close()
             except Exception:
-                pid = await _extract_browser_pid_async(browser)
-                if pid:
-                    kill_process_tree(pid, force=True)
-            raise RuntimeError("AsyncBrowserPool is closed")
-        pid = await _extract_browser_pid_async(browser)
-        key = id(browser)
-        self._total_launched += 1
-        self._active[key] = {"browser": browser, "pid": pid, "closing": False}
+                pid_fallback = await _extract_browser_pid_async(browser)
+                if pid_fallback:
+                    kill_process_tree(pid_fallback, force=True)
+            raise
         try:
             yield browser
         finally:

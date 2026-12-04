@@ -25,8 +25,8 @@ export type ProxyOption = SingleProxyOption | SingleProxyOption[] | null;
 export interface ProxyHealthCheckOptions {
   /** Probe timeout in milliseconds. Defaults to 5000. */
   timeoutMs?: number;
-  /** Whether to throw ProxyUnreachableError when no proxy endpoint is reachable. Defaults to true. */
-  failOnUnreachable?: boolean;
+  /** Optional target host:port to probe through the proxy. */
+  target?: string;
 }
 
 export interface ProxyProbeResult {
@@ -108,8 +108,7 @@ export interface CaTrustInfo {
 }
 
 export class ProxyUnreachableError extends Error {
-  readonly code: "ERR_PROXY_UNREACHABLE";
-  readonly proxies: string[];
+  readonly code: "PROXY_UNREACHABLE";
   readonly results: ProxyProbeResult[];
 }
 
@@ -421,11 +420,8 @@ type ContextSettings = Pick<
   | "acceptDownloads"
   | "ignoreHTTPSErrors"
 > & {
-  region?: string;
-  recordHarPath?: string;
+  recordHar?: BrowserContextOptions["recordHar"];
   proxy?: ProxyOption;
-  proxyHealthCheck?: boolean | ProxyHealthCheckOptions;
-  onProxyError?: (event: ProxyErrorEvent) => void;
 };
 
 export interface LaunchContextOptions extends LaunchOptions {
@@ -592,10 +588,9 @@ export interface ProxyRouterOptions {
 }
 
 export interface ProxyNodeStats {
-  index: number;
   proxy: string;
-  state: "healthy" | "open";
-  ewmaLatencyMs: number | null;
+  state: "closed" | "open";
+  latencyMs: number | null;
   lastLatencyMs: number | null;
   successCount: number;
   failureCount: number;
@@ -605,7 +600,9 @@ export interface ProxyNodeStats {
 }
 
 export interface ProxyRouter {
+  readonly strategy: ProxyRouterStrategy;
   select(sessionKey?: string): SingleProxyOption;
+  getOrderedProxies(sessionKey?: string): SingleProxyOption[];
   ordered(sessionKey?: string): SingleProxyOption[];
   launchOptions(sessionKey?: string): {
     proxy: SingleProxyOption[];

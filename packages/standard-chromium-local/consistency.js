@@ -35,8 +35,8 @@ export const REGION_TIMEZONES = Object.freeze({
   KR: ["Asia/Seoul"],
   SG: ["Asia/Singapore"],
   IN: ["Asia/Kolkata", "Asia/Calcutta"],
-  DE: ["Europe/Berlin", "Europe/Vienna"],
-  AT: ["Europe/Vienna", "Europe/Berlin"],
+  DE: ["Europe/Berlin"],
+  AT: ["Europe/Vienna"],
   CH: ["Europe/Zurich"],
   FR: ["Europe/Paris"],
   NL: ["Europe/Amsterdam"],
@@ -66,7 +66,11 @@ export function regionSubtag(tag) {
   if (typeof tag !== "string") return "";
   const parts = tag.trim().split(/[-_]/);
   if (parts.length < 2) return "";
-  return /^[A-Za-z]{2}$/.test(parts[1]) ? parts[1].toUpperCase() : "";
+  if (/^[A-Za-z]{2}$/.test(parts[1])) return parts[1].toUpperCase();
+  if (parts.length >= 3 && /^[A-Za-z]{4}$/.test(parts[1]) && /^[A-Za-z]{2}$/.test(parts[2])) {
+    return parts[2].toUpperCase();
+  }
+  return "";
 }
 
 /** Page-side reader. Read-only: it assigns nothing on the browser objects it inspects. */

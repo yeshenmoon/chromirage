@@ -44,7 +44,7 @@ UA_CH_PLATFORM = {"darwin": "macOS", "win32": "Windows", "linux": "Linux"}
 HARDWARE = {
     "darwin": {
         "cores": [8, 10, 12],
-        "memory": [8, 16],
+        "memory": [8],
         "screens": [
             {"width": 1512, "height": 982, "dpr": 2, "reservedHeight": 25},
             {"width": 1440, "height": 900, "dpr": 2, "reservedHeight": 25},
@@ -64,7 +64,7 @@ HARDWARE = {
     },
     "win32": {
         "cores": [4, 8, 12, 16],
-        "memory": [4, 8, 16],
+        "memory": [4, 8],
         "screens": [
             {"width": 1920, "height": 1080, "dpr": 1, "reservedHeight": 40},
             {"width": 1536, "height": 864, "dpr": 1.25, "reservedHeight": 40},
@@ -83,7 +83,7 @@ HARDWARE = {
     },
     "linux": {
         "cores": [4, 8, 16],
-        "memory": [4, 8, 16],
+        "memory": [4, 8],
         "screens": [
             {"width": 1920, "height": 1080, "dpr": 1, "reservedHeight": 0},
             {"width": 1600, "height": 900, "dpr": 1, "reservedHeight": 0},
@@ -199,8 +199,8 @@ def resolve_fingerprint_option(value: Any) -> dict[str, Any] | None:
         overrides["hardwareConcurrency"] = cores
     if value.get("deviceMemory") is not None:
         memory = value["deviceMemory"]
-        if isinstance(memory, bool) or memory not in (2, 4, 8, 16, 32):
-            raise TypeError("fingerprint.deviceMemory must be one of 2, 4, 8, 16, 32")
+        if isinstance(memory, bool) or memory not in (0.25, 0.5, 1, 2, 4, 8):
+            raise TypeError("fingerprint.deviceMemory must be one of 0.25, 0.5, 1, 2, 4, 8")
         overrides["deviceMemory"] = memory
     if value.get("fonts") is not None:
         fonts = value["fonts"]
@@ -241,14 +241,24 @@ def _languages_from_accept_language(accept_language: Any, locale: Any) -> list[s
     return tags[:4]
 
 
+DEFAULT_VOICE_REGION = {
+    "de": "DE", "en": "US", "es": "ES", "fr": "FR", "it": "IT",
+    "ja": "JP", "ko": "KR", "nl": "NL", "pt": "BR", "sv": "SE", "zh": "CN",
+}
+
+
 def _voices_for(locale: str, host: str, rng: _Rng) -> list[dict[str, Any]]:
     primary = str(locale or "en-US").split("-")[0].split("_")[0].lower()
     names = VOICE_TABLE.get(primary) or VOICE_TABLE["en"]
+    default_region = DEFAULT_VOICE_REGION.get(primary) or primary.upper()
     voices: list[dict[str, Any]] = []
-    count = 2 + int(rng() * 3)
+    desired = 2 + int(rng() * 3)
+    count = min(desired, len(names))
+    pool = list(names)
     for index in range(count):
-        name = names[(index + int(rng() * len(names))) % len(names)]
-        lang = (locale or "en-US") if index == 0 else primary + "-" + ("US" if primary == "en" else primary.upper())
+        pick_idx = int(rng() * len(pool)) % len(pool)
+        name = pool.pop(pick_idx)
+        lang = (locale or "en-US") if index == 0 else primary + "-" + default_region
         voices.append({"name": name, "lang": lang, "voiceURI": name, "localService": True, "default": index == 0})
     voices.append({"name": "Google US English", "lang": "en-US", "voiceURI": "Google US English", "localService": False, "default": False})
     return voices
@@ -308,10 +318,9 @@ def derive_fingerprint(
         major_version = version_match.group(1)
     brand_brand = "Google Chrome"
 
-    languages = _languages_from_accept_language(accept_language, locale)
-    # Mirror fingerprint.js: ^[A-Za-z]{2,3}[-_]([A-Za-z]{2})$ — fully anchored, so "x-TW" or
-    # "en-US-x-foo" yield no region (and fall back to UTC) exactly like the JS side.
-    region_match = re.fullmatch(r"[A-Za-z]{2,3}[-_]([A-Za-z]{2})", str(locale or "").strip())
+    effective_locale = locale.strip() if isinstance(locale, str) and locale.strip() else "en-US"
+    languages = _languages_from_accept_language(accept_language, effective_locale)
+    region_match = re.match(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z]{4})?[-_]([A-Za-z]{2})(?:$|[-_])", effective_locale)
     locale_region = region_match.group(1).upper() if region_match else ""
     timezone_options = _region_timezones().get(locale_region) or ["UTC"]
     seed_timezone_id = timezone_options[int(rng() * len(timezone_options)) % len(timezone_options)]
@@ -323,7 +332,7 @@ def derive_fingerprint(
         "platform": NAVIGATOR_PLATFORM[host],
         "platformName": UA_CH_PLATFORM[host],
         "host": host,
-        "locale": locale or "en-US",
+        "locale": effective_locale,
         "timezoneId": resolved_timezone_id,
         "languages": languages,
         "userAgent": resolved_user_agent,

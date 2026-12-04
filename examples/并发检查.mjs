@@ -44,5 +44,5 @@ try {
   }
   console.log("关闭第一个浏览器后，其余两个仍可操作页面。");
 } finally {
-  await Promise.all(browsers.map(browser => browser.close()));
+  await Promise.allSettled(browsers.map(browser => browser.close()));
 }

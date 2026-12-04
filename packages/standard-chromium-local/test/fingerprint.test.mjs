@@ -59,7 +59,7 @@ describe("fingerprint option validation", () => {
       seed: "seed-1",
       platform: "Windows",
       hardwareConcurrency: 12,
-      deviceMemory: 16,
+      deviceMemory: 8,
       fonts: ["Arial"],
     });
     assert.equal(configured.platform, "win32");

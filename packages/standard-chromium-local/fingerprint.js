@@ -37,7 +37,7 @@ const UA_CH_PLATFORM = Object.freeze({ darwin: "macOS", win32: "Windows", linux:
 const HARDWARE = Object.freeze({
   darwin: {
     cores: [8, 10, 12],
-    memory: [8, 16],
+    memory: [8],
     screens: [
       { width: 1512, height: 982, dpr: 2, reservedHeight: 25 },
       { width: 1440, height: 900, dpr: 2, reservedHeight: 25 },
@@ -57,7 +57,7 @@ const HARDWARE = Object.freeze({
   },
   win32: {
     cores: [4, 8, 12, 16],
-    memory: [4, 8, 16],
+    memory: [4, 8],
     screens: [
       { width: 1920, height: 1080, dpr: 1, reservedHeight: 40 },
       { width: 1536, height: 864, dpr: 1.25, reservedHeight: 40 },
@@ -76,7 +76,7 @@ const HARDWARE = Object.freeze({
   },
   linux: {
     cores: [4, 8, 16],
-    memory: [4, 8, 16],
+    memory: [4, 8],
     screens: [
       { width: 1920, height: 1080, dpr: 1, reservedHeight: 0 },
       { width: 1600, height: 900, dpr: 1, reservedHeight: 0 },
@@ -187,8 +187,8 @@ export function resolveFingerprintOption(value) {
     overrides.hardwareConcurrency = value.hardwareConcurrency;
   }
   if (value.deviceMemory !== undefined) {
-    if (![2, 4, 8, 16, 32].includes(value.deviceMemory)) {
-      throw new TypeError("fingerprint.deviceMemory must be one of 2, 4, 8, 16, 32");
+    if (![0.25, 0.5, 1, 2, 4, 8].includes(value.deviceMemory)) {
+      throw new TypeError("fingerprint.deviceMemory must be one of 0.25, 0.5, 1, 2, 4, 8");
     }
     overrides.deviceMemory = value.deviceMemory;
   }
@@ -232,14 +232,23 @@ function languagesFromAcceptLanguage(acceptLanguage, locale) {
   return tags.slice(0, 4);
 }
 
+const DEFAULT_VOICE_REGION = Object.freeze({
+  de: "DE", en: "US", es: "ES", fr: "FR", it: "IT",
+  ja: "JP", ko: "KR", nl: "NL", pt: "BR", sv: "SE", zh: "CN",
+});
+
 function voicesFor(locale, platform, random) {
   const primary = String(locale || "en-US").split(/[-_]/)[0].toLowerCase();
   const names = VOICE_TABLE[primary] || VOICE_TABLE.en;
+  const defaultRegion = DEFAULT_VOICE_REGION[primary] || primary.toUpperCase();
   const voices = [];
-  const count = 2 + Math.floor(random() * 3);
+  const desired = 2 + Math.floor(random() * 3);
+  const count = Math.min(desired, names.length);
+  const pool = names.slice();
   for (let index = 0; index < count; index++) {
-    const name = names[(index + Math.floor(random() * names.length)) % names.length];
-    const lang = index === 0 ? locale || "en-US" : primary + "-" + (primary === "en" ? "US" : primary.toUpperCase());
+    const pickIdx = Math.floor(random() * pool.length) % pool.length;
+    const name = pool.splice(pickIdx, 1)[0];
+    const lang = index === 0 ? locale || "en-US" : primary + "-" + defaultRegion;
     voices.push({ name, lang, voiceURI: name, localService: true, default: index === 0 });
   }
   voices.push({ name: "Google US English", lang: "en-US", voiceURI: "Google US English", localService: false, default: false });
@@ -287,7 +296,7 @@ export function deriveFingerprint({
   // coherent identity instead of inheriting the host's mismatched combination. An explicit or GeoIP-derived
   // timezoneId always takes precedence over the seed-picked default (consume the PRNG draw either way so
   // downstream seed-derived fields such as speechVoices remain stable).
-  const localeRegion = (/^[A-Za-z]{2,3}[-_]([A-Za-z]{2})$/.exec(String(locale || "").trim()) || [null, ""])[1].toUpperCase();
+  const localeRegion = (/^[A-Za-z]{2,3}(?:[-_][A-Za-z]{4})?[-_]([A-Za-z]{2})(?:$|[-_])/.exec(String(locale || "").trim()) || [null, ""])[1].toUpperCase();
   const timezoneOptions = REGION_TIMEZONES[localeRegion] || ["UTC"];
   const seedTimezoneId = timezoneOptions[Math.floor(random() * timezoneOptions.length) % timezoneOptions.length];
   const resolvedTimezoneId = typeof timezoneId === "string" && timezoneId.trim() ? timezoneId.trim() : seedTimezoneId;
@@ -387,15 +396,39 @@ export function resolveFingerprint({
   if (persisted) {
     // Keep the identity, but follow the live locale/timezone/UA alignment when the caller or exit geoip changed it.
     if (locale) {
+      const prevLocale = persisted.locale;
       persisted.locale = locale;
       persisted.languages = languagesFromAcceptLanguage(acceptLanguage, locale);
+      if (prevLocale !== locale) {
+        persisted.speechVoices = voicesFor(locale, persisted.host, mulberry32(seedInt(seed, "voices:" + locale)));
+      }
     } else if (acceptLanguage) {
       persisted.languages = languagesFromAcceptLanguage(acceptLanguage, persisted.locale);
     }
     if (typeof timezoneId === "string" && timezoneId.trim()) {
       persisted.timezoneId = timezoneId.trim();
     }
-    if (userAgent) persisted.userAgent = userAgent;
+    if (userAgent) {
+      persisted.userAgent = userAgent;
+      const uaMajor = (/Chrome\/(\d+)/.exec(String(userAgent)) || [null, null])[1];
+      if (uaMajor && uaMajor !== persisted.chromeMajor) {
+        persisted.chromeMajor = uaMajor;
+        if (persisted.uaData && Array.isArray(persisted.uaData.brands)) {
+          persisted.uaData = {
+            ...persisted.uaData,
+            uaFullVersion: uaMajor + ".0.0.0",
+            brands: persisted.uaData.brands.map(([brand, ver]) =>
+              brand === "Not_A Brand" ? [brand, ver] : [brand, uaMajor]
+            ),
+          };
+        }
+      }
+    }
+    if (option.overrides && typeof option.overrides === "object") {
+      if (option.overrides.hardwareConcurrency !== undefined) persisted.hardwareConcurrency = option.overrides.hardwareConcurrency;
+      if (option.overrides.deviceMemory !== undefined) persisted.deviceMemory = option.overrides.deviceMemory;
+      if (option.overrides.fonts !== undefined) persisted.fonts = option.overrides.fonts.slice();
+    }
     if (persisted.webgl && SOFTWARE_RENDERER_RE.test(String(persisted.webgl.renderer || ""))) {
       const host = normalizePlatform(persisted.host) || normalizePlatform(platform) || normalizePlatform(process.platform) || "linux";
       const [gpuVendor, gpuRenderer] = pick(mulberry32(seedInt(seed, "gpu-heal")), HARDWARE[host].gpus);
@@ -445,6 +478,12 @@ export function summarizeFingerprint(fingerprint) {
  * self-contained.
  */
 function fingerprintInit(config) {
+  "use strict";
+  const GUARD = Symbol.for("chromirage.fingerprint.v1");
+  if (typeof globalThis === "object" && globalThis !== null) {
+    if (globalThis[GUARD]) return;
+    try { Object.defineProperty(globalThis, GUARD, { value: true, enumerable: false, configurable: false }); } catch {}
+  }
   const cfg = config || {};
   const PATCHED = new WeakMap();
   const ORIGINAL_TO_STRING = Function.prototype.toString;
@@ -463,20 +502,21 @@ function fingerprintInit(config) {
         },
         get(target, prop, receiver) {
           if (prop === "prototype") return undefined;
+          if (prop === "arguments" || prop === "caller") throw new TypeError("Illegal invocation");
           return Reflect.get(fn, prop, receiver);
         },
         getOwnPropertyDescriptor(target, prop) {
-          if (prop === "prototype") return undefined;
+          if (prop === "prototype" || prop === "arguments" || prop === "caller") return undefined;
           const desc = Object.getOwnPropertyDescriptor(fn, prop);
           if (desc) desc.configurable = true;
           return desc;
         },
         has(target, prop) {
-          if (prop === "prototype") return false;
+          if (prop === "prototype" || prop === "arguments" || prop === "caller") return false;
           return Reflect.has(fn, prop);
         },
         ownKeys() {
-          return Reflect.ownKeys(fn).filter(key => key !== "prototype");
+          return Reflect.ownKeys(fn).filter(key => key !== "prototype" && key !== "arguments" && key !== "caller");
         },
         defineProperty(target, prop, desc) {
           return Reflect.defineProperty(fn, prop, desc);
@@ -564,9 +604,9 @@ function fingerprintInit(config) {
     });
   }
   if (Array.isArray(cfg.languages) && cfg.languages.length > 0) {
-    const languageList = cfg.languages.slice();
+    const languageList = Object.freeze(cfg.languages.slice());
     accessor(Navigator.prototype, "languages", function languages() {
-      return languageList.slice();
+      return languageList;
     });
     accessor(Navigator.prototype, "language", function language() {
       return languageList[0];
@@ -753,7 +793,7 @@ function fingerprintInit(config) {
         at = pixel * 4 + channel;
       }
       if (!suitable) continue;
-      const delta = (next() % 3) - 1;
+      const delta = (next() & 1) ? 1 : -1;
       const value = data[at] + delta;
       data[at] = value < 0 ? 0 : value > 255 ? 255 : value;
     }
@@ -826,7 +866,7 @@ function fingerprintInit(config) {
         function readPixels(...args) {
           const result = original.apply(this, args);
           const pixels = args[6];
-          if (pixels && pixels.length) {
+          if (pixels && pixels.length && (pixels instanceof Uint8Array || pixels instanceof Uint8ClampedArray)) {
             try {
               perturb({ data: pixels });
             } catch (error) {
@@ -878,23 +918,36 @@ function fingerprintInit(config) {
     // Perturb each channel exactly once: repeated reads must return byte-identical samples, and two
     // renderings of the same graph must produce the same noisy buffer.
     const NOISED_CHANNELS = new WeakMap();
-    wrapMethod(AudioBuffer.prototype, "getChannelData", original =>
+    const ORIGINAL_GET_CHANNEL_DATA = AudioBuffer.prototype.getChannelData;
+    const ensureChannelNoised = (buf, channel) => {
+      const ch = channel >>> 0;
+      const data = ORIGINAL_GET_CHANNEL_DATA.call(buf, ch);
+      let applied = NOISED_CHANNELS.get(buf);
+      if (!applied) {
+        applied = new Set();
+        NOISED_CHANNELS.set(buf, applied);
+      }
+      if (!applied.has(ch) && data && data.length) {
+        for (let index = 0; index < data.length; index += 997) {
+          data[index] += audioDelta(index) / 10000;
+        }
+        applied.add(ch);
+      }
+      return data;
+    };
+    wrapMethod(AudioBuffer.prototype, "getChannelData", () =>
       function getChannelData(channel) {
-        const data = original.call(this, channel);
-        let applied = NOISED_CHANNELS.get(this);
-        if (!applied) {
-          applied = new Set();
-          NOISED_CHANNELS.set(this, applied);
-        }
-        if (!applied.has(channel) && data && data.length) {
-          for (let index = 0; index < data.length; index += 997) {
-            data[index] += audioDelta(index) / 10000;
-          }
-          applied.add(channel);
-        }
-        return data;
+        return ensureChannelNoised(this, channel);
       }
     );
+    if (typeof AudioBuffer.prototype.copyFromChannel === "function") {
+      wrapMethod(AudioBuffer.prototype, "copyFromChannel", original =>
+        function copyFromChannel(destination, channelNumber, bufferOffset) {
+          try { ensureChannelNoised(this, channelNumber); } catch {}
+          return original.call(this, destination, channelNumber, bufferOffset);
+        }
+      );
+    }
   }
 
   // ---------------------------------------------------------------- font set
@@ -903,7 +956,10 @@ function fingerprintInit(config) {
   for (const name of fonts) fontLookup.set(String(name).toLowerCase(), name);
   const familyOf = fontShorthand => {
     if (typeof fontShorthand !== "string") return null;
-    const match = /(?:^|\s)(?:"([^"]+)"|'([^']+)'|([A-Za-z][A-Za-z0-9 _-]*))\s*(?:,|$)/.exec(fontShorthand);
+    const afterSize = fontShorthand.split(/\d+(?:\.\d+)?(?:px|pt|em|rem|%|ex|ch|vw|vh)(?:\/[^\s]+)?\s+/i);
+    const tail = (afterSize.length > 1 ? afterSize[afterSize.length - 1] : fontShorthand).trim();
+    const first = tail.split(",")[0].trim();
+    const match = /^(?:"([^"]+)"|'([^']+)'|([^,]+))$/.exec(first);
     const value = match ? match[1] || match[2] || match[3] : null;
     return value ? value.trim() : null;
   };

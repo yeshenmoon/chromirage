@@ -23,6 +23,7 @@ private final class Launcher: NSObject, NSApplicationDelegate {
     private let workspaceButton = NSButton(title: "打开工作资料…", target: nil, action: nil)
     private var sessions: [UUID: Session] = [:]
     private var quitting = false
+    private var quitTimeoutWorkItem: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenu()
@@ -34,7 +35,12 @@ private final class Launcher: NSObject, NSApplicationDelegate {
                 showError("需要工作文件夹", detail: "请在 --workspace 后提供一个已存在的文件夹路径。")
                 return
             }
-            startSession(in: URL(fileURLWithPath: arguments[index + 1], isDirectory: true))
+            let workspaceArg = arguments[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !workspaceArg.isEmpty, !workspaceArg.hasPrefix("-") else {
+                showError("工作文件夹路径无效", detail: "请在 --workspace 后提供有效的文件夹路径。")
+                return
+            }
+            startSession(in: URL(fileURLWithPath: workspaceArg, isDirectory: true))
         } else {
             newSession(nil)
         }
@@ -116,11 +122,22 @@ private final class Launcher: NSObject, NSApplicationDelegate {
     private func browserExecutable() throws -> URL {
         guard let resources = Bundle.main.resourceURL,
               let relative = Bundle.main.object(forInfoDictionaryKey: "LocalChromiumBrowserBundle") as? String,
-              let executable = Bundle(url: resources.appendingPathComponent(relative))?.executableURL,
-              FileManager.default.isExecutableFile(atPath: executable.path) else {
+              !relative.isEmpty,
+              !relative.hasPrefix("/") else {
             throw LauncherError.missingBrowser
         }
-        return executable
+        let resolvedResources = resources.standardizedFileURL.resolvingSymlinksInPath()
+        let candidateBundle = resources.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
+        guard candidateBundle.path.hasPrefix(resolvedResources.path + "/"),
+              let executable = Bundle(url: candidateBundle)?.executableURL else {
+            throw LauncherError.missingBrowser
+        }
+        let resolvedExec = executable.standardizedFileURL.resolvingSymlinksInPath()
+        guard resolvedExec.path.hasPrefix(resolvedResources.path + "/"),
+              FileManager.default.isExecutableFile(atPath: resolvedExec.path) else {
+            throw LauncherError.missingBrowser
+        }
+        return resolvedExec
     }
 
     @objc private func newSession(_ sender: Any?) {
@@ -162,14 +179,29 @@ private final class Launcher: NSObject, NSApplicationDelegate {
         }
         do {
             let executable = try browserExecutable()
-            if workspace != nil, (try? files.destinationOfSymbolicLink(atPath: profile.path)) != nil {
-                showError("浏览器资料目录是符号链接", detail: "请选择其他工作文件夹。")
+            if workspace != nil {
+                try files.createDirectory(at: profile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+            if mkdir(profile.path, 0o700) != 0 && errno != EEXIST {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            let dirFd = open(profile.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            if dirFd < 0 {
+                showError("浏览器资料目录不安全或不可用", detail: "资料目录不能是符号链接，请选择其他工作文件夹。")
                 return
             }
-            try files.createDirectory(at: profile, withIntermediateDirectories: workspace != nil,
-                                      attributes: [.posixPermissions: 0o700])
+            defer { close(dirFd) }
+            var st = stat()
+            if fstat(dirFd, &st) != 0 || st.st_uid != getuid() || fchmod(dirFd, 0o700) != 0 {
+                showError("浏览器资料目录权限校验失败", detail: "请选择当前用户拥有的工作文件夹。")
+                return
+            }
             let process = Process()
             process.executableURL = executable
+            let allowedKeys: Set<String> = ["HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "SHELL", "XPC_FLAGS", "XPC_SERVICE_NAME", "__CF_USER_TEXT_ENCODING"]
+            process.environment = ProcessInfo.processInfo.environment.filter { key, _ in
+                allowedKeys.contains(key) || key.hasPrefix("LC_")
+            }
             process.arguments = ["--no-first-run", "--no-default-browser-check", "--user-data-dir=" + profile.path, "about:blank"]
             process.terminationHandler = { [weak self] _ in
                 DispatchQueue.main.async { self?.finished(id) }
@@ -248,14 +280,18 @@ private final class Launcher: NSObject, NSApplicationDelegate {
             }
         }
         // Chrome may ask the user to confirm closing a page with unsaved work.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+        quitTimeoutWorkItem?.cancel()
+        let timeoutItem = DispatchWorkItem { [weak self] in
             guard let self, self.quitting, !self.sessions.isEmpty else { return }
             self.quitting = false
+            self.quitTimeoutWorkItem = nil
             self.updateStatus()
             NSApp.reply(toApplicationShouldTerminate: false)
             self.window.makeKeyAndOrderFront(nil)
             self.status.stringValue = "仍有 \(self.sessions.count) 个浏览器运行中，请检查其退出提示。"
         }
+        quitTimeoutWorkItem = timeoutItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeoutItem)
         return .terminateLater
     }
 }

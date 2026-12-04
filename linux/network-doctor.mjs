@@ -30,7 +30,7 @@ export function parseArgs(argv) {
     geoipEndpoint: undefined,
     screenshotDir: undefined,
     timeoutMs: 30000,
-    settleMs: 30000,
+    settleMs: undefined,
     maxSettleMs: undefined,
     retries: 1,
     retryDelayMs: 1000,
@@ -93,7 +93,9 @@ export function parseArgs(argv) {
     } else if (arg === "--xvfb") {
       opts.xvfb = true;
     } else if (arg === "--headful") {
-      Object.assign(opts, headfulPreset());
+      const preset = headfulPreset();
+      opts.headless = preset.headless;
+      if (opts.xvfb === false) opts.xvfb = preset.xvfb;
     } else if (arg === "--stealth") {
       opts.stealth = true;
     } else if (arg === "--webrtc") {
@@ -276,7 +278,7 @@ async function main() {
       const screenshotPath = opts.screenshotDir ? join(opts.screenshotDir, safeSlug(url, i)) : null;
       const result = await diagnosePage(page, url, {
         timeoutMs: opts.timeoutMs,
-        settleMs: opts.settleMs,
+        ...(opts.settleMs !== undefined ? { settleMs: opts.settleMs } : {}),
         ...(opts.maxSettleMs !== undefined ? { maxSettleMs: opts.maxSettleMs } : {}),
         retries: opts.retries,
         retryDelayMs: opts.retryDelayMs,

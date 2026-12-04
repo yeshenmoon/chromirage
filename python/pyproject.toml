@@ -13,5 +13,5 @@ authors = [{ name = "Local Chromium contributors" }]
 dependencies = ["playwright==1.65.2"]
 
 [tool.flit.sdist]
-include = ["tests/*.py", "examples/import_shim/cloakbrowser.py"]
+include = ["tests/*.py", "tests/fixtures/*.json", "examples/import_shim/cloakbrowser.py"]
 exclude = [".build/", "dist/"]

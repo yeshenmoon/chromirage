@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -60,10 +61,15 @@ function readJsonSafe(filePath) {
 
 function writeJsonAtomic(filePath, data) {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf8");
-  fs.renameSync(tmpPath, filePath);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw err;
+  }
 }
 
 function carryClearance(meta) {
@@ -108,16 +114,21 @@ function purgeCookieStore(file) {
   }
 }
 
-function copyDirClean(src, dst) {
-  fs.mkdirSync(dst, { recursive: true });
+function copyDirClean(src, dst, rootSrc = null) {
+  const resolvedRoot = rootSrc || path.resolve(src);
+  fs.mkdirSync(dst, { recursive: true, mode: 0o700 });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
     if (CHROMIUM_TRANSIENT_ENTRIES.has(entry.name)) continue;
     const srcPath = path.join(src, entry.name);
     const dstPath = path.join(dst, entry.name);
     if (entry.isDirectory()) {
-      copyDirClean(srcPath, dstPath);
+      copyDirClean(srcPath, dstPath, resolvedRoot);
     } else if (entry.isSymbolicLink()) {
       const target = fs.readlinkSync(srcPath);
+      const resolvedTarget = path.resolve(path.dirname(srcPath), target);
+      if (resolvedTarget !== resolvedRoot && !resolvedTarget.startsWith(resolvedRoot + path.sep)) {
+        continue;
+      }
       fs.symlinkSync(target, dstPath);
     } else if (entry.isFile()) {
       fs.copyFileSync(srcPath, dstPath);
@@ -174,29 +185,35 @@ export function createProfileManager(options = {}) {
     if (!info || !Number.isInteger(info.pid)) {
       return { locked: false, stale: true, lock: info };
     }
+    if (info.hostname && info.hostname !== os.hostname()) {
+      return { locked: true, stale: false, lock: info };
+    }
     const alive = isPidAliveFn(info.pid);
     return { locked: alive, stale: !alive, lock: info };
   }
 
   function acquireLock(paths) {
-    fs.mkdirSync(paths.baseDir, { recursive: true });
-    fs.mkdirSync(paths.userDataDir, { recursive: true });
+    fs.mkdirSync(paths.baseDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(paths.userDataDir, { recursive: true, mode: 0o700 });
     const payload = {
       pid: process.pid,
       hostname: os.hostname(),
       acquiredAt: new Date().toISOString(),
     };
+    const serialized = JSON.stringify(payload, null, 2) + "\n";
 
     for (let attempt = 0; attempt < 2; attempt++) {
+      const tmpLock = `${paths.lockPath}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
       try {
-        const fd = fs.openSync(paths.lockPath, "wx");
+        fs.writeFileSync(tmpLock, serialized, { encoding: "utf8", mode: 0o600 });
         try {
-          fs.writeFileSync(fd, JSON.stringify(payload, null, 2) + "\n", "utf8");
+          fs.linkSync(tmpLock, paths.lockPath);
         } finally {
-          fs.closeSync(fd);
+          try { fs.unlinkSync(tmpLock); } catch {}
         }
         return payload;
       } catch (err) {
+        try { fs.unlinkSync(tmpLock); } catch {}
         if (err?.code !== "EEXIST") throw err;
         const status = inspectLock(paths);
         if (status.locked) {
@@ -218,7 +235,7 @@ export function createProfileManager(options = {}) {
 
   function releaseLock(paths, expectedPid = process.pid) {
     const info = readJsonSafe(paths.lockPath);
-    if (info && info.pid !== expectedPid && isPidAliveFn(info.pid)) {
+    if (!info || (info.pid !== expectedPid && isPidAliveFn(info.pid))) {
       return false;
     }
     try {

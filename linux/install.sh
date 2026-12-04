@@ -35,7 +35,7 @@ fi
 check_payload
 printf 'Node %s，Playwright %s\n' "$("$NODE" --version)" "$PW_VERSION"
 if (( system_deps )); then
-    [[ -f /etc/os-release ]] && grep -Eq '^ID="?(debian|ubuntu)"?$' /etc/os-release || \
+    [[ -f /etc/os-release ]] && grep -Eq '^(ID="?(debian|ubuntu)"?$|ID_LIKE=.*(debian|ubuntu))' /etc/os-release || \
         fail "自动安装系统库仅适用于 Debian 或 Ubuntu。请联系当前发行版的管理员。"
     "$NODE" "$CLI" install-deps chromium || fail "无法安装系统依赖。请让此云环境的管理员处理上方错误。"
 fi

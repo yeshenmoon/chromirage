@@ -193,7 +193,7 @@ def _cookies_for(page: Any, url: str | None) -> list[str]:
         target = url or page.url
         cookies = context.cookies([target]) if target and target.startswith(("http://", "https://")) else context.cookies()
         return [cookie.get("name", "") for cookie in cookies]
-    except BaseException:
+    except Exception:
         return []
 
 
@@ -212,17 +212,17 @@ def _read_state(page: Any, url: str | None = None) -> dict[str, Any]:
     final_url = ""
     try:
         final_url = page.url
-    except BaseException:
+    except Exception:
         pass
     title = ""
     try:
         title = page.title()
-    except BaseException:
+    except Exception:
         pass
     html = ""
     try:
         html = str(page.content())[:16384]
-    except BaseException:
+    except Exception:
         pass
     return _classify_state(title, html, final_url, _cookies_for(page, url))
 
@@ -231,17 +231,17 @@ async def _read_state_async(page: Any, url: str | None = None) -> dict[str, Any]
     final_url = ""
     try:
         final_url = page.url
-    except BaseException:
+    except Exception:
         pass
     title = ""
     try:
         title = await page.title()
-    except BaseException:
+    except Exception:
         pass
     html = ""
     try:
         html = str(await page.content())[:16384]
-    except BaseException:
+    except Exception:
         pass
     context = getattr(page, "context", None)
     cookies: list[str] = []
@@ -250,7 +250,7 @@ async def _read_state_async(page: Any, url: str | None = None) -> dict[str, Any]
             target = url or final_url
             listed = await context.cookies([target]) if target and target.startswith(("http://", "https://")) else await context.cookies()
             cookies = [cookie.get("name", "") for cookie in listed]
-        except BaseException:
+        except Exception:
             cookies = []
     return _classify_state(title, html, final_url, cookies)
 
@@ -295,7 +295,7 @@ def wait_for_clearance(
             reloads += 1
             try:
                 page.goto(url or last.get("finalUrl"), wait_until="domcontentloaded", timeout=max(5000, min(20000, timeout_ms)))
-            except BaseException:
+            except Exception:
                 pass
             continue
         if (has_cookie or not require_cookie) and looks_cleared(last):
@@ -327,7 +327,7 @@ async def wait_for_clearance_async(
             reloads += 1
             try:
                 await page.goto(url or last.get("finalUrl"), wait_until="domcontentloaded", timeout=max(5000, min(20000, timeout_ms)))
-            except BaseException:
+            except Exception:
                 pass
             continue
         if (has_cookie or not require_cookie) and looks_cleared(last):
@@ -343,7 +343,7 @@ def _visible_box(element: Any) -> dict[str, float] | None:
         if element.is_visible() is False:
             return None
         return element.bounding_box()
-    except BaseException:
+    except Exception:
         return None
 
 
@@ -352,7 +352,7 @@ def locate_turnstile(page: Any) -> dict[str, Any]:
     for selector in CHECKBOX_SELECTORS:
         try:
             handles = page.query_selector_all(selector)
-        except BaseException:
+        except Exception:
             handles = []
         for handle in handles:
             box = _visible_box(handle)
@@ -368,12 +368,12 @@ def locate_turnstile(page: Any) -> dict[str, Any]:
     for selector in TURNSTILE_IFRAME_SELECTORS:
         try:
             handles = page.query_selector_all(selector)
-        except BaseException:
+        except Exception:
             handles = []
         for handle in handles:
             try:
                 box = handle.bounding_box()
-            except BaseException:
+            except Exception:
                 box = None
             if not box or box["width"] < 30 or box["height"] < 20:
                 continue
@@ -392,13 +392,13 @@ async def locate_turnstile_async(page: Any) -> dict[str, Any]:
     for selector in CHECKBOX_SELECTORS:
         try:
             handles = await page.query_selector_all(selector)
-        except BaseException:
+        except Exception:
             handles = []
         for handle in handles:
             try:
                 visible = await handle.is_visible()
                 box = None if visible is False else await handle.bounding_box()
-            except BaseException:
+            except Exception:
                 box = None
             if not box or box["width"] < 4 or box["height"] < 4:
                 continue
@@ -412,12 +412,12 @@ async def locate_turnstile_async(page: Any) -> dict[str, Any]:
     for selector in TURNSTILE_IFRAME_SELECTORS:
         try:
             handles = await page.query_selector_all(selector)
-        except BaseException:
+        except Exception:
             handles = []
         for handle in handles:
             try:
                 box = await handle.bounding_box()
-            except BaseException:
+            except Exception:
                 box = None
             if not box or box["width"] < 30 or box["height"] < 20:
                 continue

@@ -51,9 +51,9 @@ git clone https://github.com/yeshenmoon/chromirage.git
 cd chromirage
 python3 scripts/package-linux.py        # builds dist/Muse-Local-Chromium-1.2-Linux.zip
 unzip dist/Muse-Local-Chromium-1.2-Linux.zip -d ~/chromirage-app
-cd ~/chromirage-app
+cd ~/chromirage-app/Muse-Local-Chromium
 bash install.sh                          # installs the runtime and self-verifies isolation
-bash doctor.sh                           # health check
+bash doctor.sh                           # health check (use --fingerprint --stealth for coherence check)
 ```
 
 macOS launcher sources are under `macos/`; the JavaScript SDK is under `packages/standard-chromium-local/`; the Python SDK is under `python/`.
@@ -93,7 +93,7 @@ A challenge engine adds human-like mouse/scroll behavior, clearance waiting, Tur
 
 - **Hardest Cloudflare demo tier (nopecha demo page): not yet passing.** The page issues a `cf_clearance` but does not release the session. This is the same failure signature we measured for CloakBrowser and Camoufox on the same page; work is in progress (P1).
 - **iphey** rates the setup "Unreliable" because its own IP database lists the test exit's timezone as America/Chicago; the browser and two other databases report America/New_York. Browser-side fields are consistent.
-- The stealth/fingerprint layers are currently exposed in the JavaScript SDK; the Python SDK does not have these switches yet.
+- Both the JavaScript SDK and Python SDK expose the stealth, fingerprint, coherence, and challenge layers (with vendored page scripts synced via `scripts/sync_page_scripts.py --check`).
 - Injection-layer stealth has a lower theoretical ceiling than source-level binary patches. Chromirage does not claim equivalence — it claims the measured results above, which you can reproduce.
 
 ## 中文简介

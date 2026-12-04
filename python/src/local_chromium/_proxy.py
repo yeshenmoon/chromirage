@@ -5,6 +5,7 @@ import base64
 import ipaddress
 import math
 import os
+import re
 import socket
 import ssl
 import struct
@@ -115,12 +116,13 @@ def _parse_proxy_url(raw: Any, label: str) -> ProxyEndpoint | None:
     hostname = parsed.hostname
     if not hostname:
         raise TypeError(f"{label}: proxy URL is missing a host")
+    safe_raw = re.sub(r"(://)[^/@\s]+@", r"\1***@", str(raw))
     try:
         port = parsed.port if parsed.port is not None else _DEFAULT_PORTS[protocol]
     except ValueError as exc:
-        raise TypeError(f'{label}: invalid proxy port in "{raw}"') from exc
+        raise TypeError(f'{label}: invalid proxy port in "{safe_raw}"') from exc
     if not isinstance(port, int) or port <= 0 or port > 65535:
-        raise TypeError(f'{label}: invalid proxy port in "{raw}"')
+        raise TypeError(f'{label}: invalid proxy port in "{safe_raw}"')
     has_embedded_auth = parsed.username is not None or parsed.password is not None
     username = unquote(parsed.username or "") if has_embedded_auth else None
     password = unquote(parsed.password or "") if has_embedded_auth else None
@@ -620,6 +622,8 @@ def probe_proxy_endpoint(
                     addr_part = b"\x04" + ip_obj.packed
                 else:
                     hb = bare.encode("utf-8")
+                    if len(hb) > 255:
+                        raise _ProxyHttpError(400, "Target hostname exceeds SOCKS5 limit")
                     addr_part = bytes([0x03, len(hb)]) + hb
                 sock.sendall(b"\x05\x01\x00" + addr_part + struct.pack("!H", target_port))
                 head = _recv_exact(sock, 4, buf)
@@ -864,6 +868,7 @@ class LocalProxyBridge:
             "kind": kind,
             "target": target,
             "upstream": upstream.server if upstream is not None else "direct",
+            "proxy": upstream.server if upstream is not None else "direct",
             "status_code": exc.status if isinstance(exc, _ProxyHttpError) else None,
             "message": str(exc),
             "failed_over_to": failed_over_to.server if failed_over_to is not None else None,
@@ -1169,13 +1174,15 @@ class LocalProxyBridge:
                 ip_obj = ipaddress.ip_address(bare_host)
             except ValueError:
                 ip_obj = None
+            if isinstance(ip_obj, ipaddress.IPv6Address):
+                raise _ProxyHttpError(502, "SOCKS4 does not support IPv6")
             if isinstance(ip_obj, ipaddress.IPv4Address):
                 req = b"\x04\x01" + struct.pack("!H", target_port) + ip_obj.packed + b"\x00"
             else:
                 req = b"\x04\x01" + struct.pack("!H", target_port) + b"\x00\x00\x00\x01\x00" + bare_host.encode("utf-8") + b"\x00"
             sock.sendall(req)
             reply = _recv_exact(sock, 8, buf)
-            if reply[1] != 0x5A:
+            if reply[0] != 0x00 or reply[1] != 0x5A:
                 raise _ProxyHttpError(502, "Bad Gateway")
             sock.settimeout(None)
             return sock, bytes(buf)
@@ -1408,6 +1415,9 @@ class LocalProxyBridge:
                     return
                 target_host, target_port = parsed_auth
                 origin_path = target or "/"
+                if not (origin_path.startswith("/") or (method.upper() == "OPTIONS" and origin_path == "*")):
+                    self._send_error(client, 400, "Bad Request")
+                    return
                 abs_url = f"http://{host_header}{origin_path}"
                 default_host_hdr = host_header
             else:

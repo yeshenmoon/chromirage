@@ -4,14 +4,14 @@
     "stealth_init.js": {
       "module": "stealth.js",
       "export": "STEALTH_INIT_SOURCE",
-      "sha256": "4814dca3291117bc35bdaba0eff581189a7c5871db899b0c8e8d04df667d6b07",
-      "bytes": 63365
+      "sha256": "e2580e771a07b59350d42f737d8d61ad4d38478cad02590403a5b504d1f9a404",
+      "bytes": 68096
     },
     "fingerprint_init.js": {
       "module": "fingerprint.js",
       "export": "FINGERPRINT_INIT_SOURCE",
-      "sha256": "87d27e25f8b9d9050429c3e6b442ecfe665ee96f2c171d05aac361c96636f73c",
-      "bytes": 20307
+      "sha256": "58aec0f88b4749eb77d90691fa37d286c9d26cca9f05d6e3b597dbd2ca8a27c5",
+      "bytes": 21706
     },
     "snapshot.js": {
       "module": "consistency.js",
@@ -22,16 +22,16 @@
     "coherence.js": {
       "module": "consistency.js",
       "export": "FINGERPRINT_COHERENCE_SOURCE",
-      "sha256": "113afd39075f0052916abc25fab60a3ceb7e2e3ce0a2bfacad56c346a7745ffa",
-      "bytes": 34452
+      "sha256": "8f95aeea763b550d418ffa00a30cd1c4d73e69be74ecfc22d53e3164fca790b3",
+      "bytes": 34565
     }
   },
   "data": {
     "regions.json": {
       "module": "consistency.js",
       "export": "REGION_TIMEZONES",
-      "sha256": "797a9f151c7fae63d7359cfd95a04e3005ed584dda74c7d86348b98e09a79223",
-      "bytes": 1574
+      "sha256": "cc69f440265fbd98aade41f00ae8bd29fc7af0fb25e78ea9579fc42686aa7572",
+      "bytes": 1532
     }
   }
 }

@@ -95,32 +95,36 @@ class ProxyRouter:
                 return n
         return None
 
+    def _record_node_success(self, node: dict[str, Any] | None, latency_ms: float | None = None) -> None:
+        if node is None:
+            return
+        node["success_count"] += 1
+        node["consecutive_failures"] = 0
+        node["open_until"] = 0.0
+        node["last_error"] = None
+        if isinstance(latency_ms, (int, float)) and not isinstance(latency_ms, bool) and latency_ms >= 0:
+            node["last_latency_ms"] = float(latency_ms)
+            prev = node["ewma_latency_ms"]
+            node["ewma_latency_ms"] = (
+                float(latency_ms) if prev is None else round(0.35 * float(latency_ms) + 0.65 * prev, 2)
+            )
+
+    def _record_node_failure(self, node: dict[str, Any] | None, error_message: str | None = None) -> None:
+        if node is None:
+            return
+        node["failure_count"] += 1
+        node["consecutive_failures"] += 1
+        node["last_error"] = str(error_message) if error_message else "proxy error"
+        if node["consecutive_failures"] >= self._failure_threshold and self._cooldown_ms > 0:
+            node["open_until"] = self._now_ms() + self._cooldown_ms
+
     def record_success(self, proxy_ref: Any, latency_ms: float | None = None) -> None:
         with self._lock:
-            node = self._find_node(proxy_ref)
-            if node is None:
-                return
-            node["success_count"] += 1
-            node["consecutive_failures"] = 0
-            node["open_until"] = 0.0
-            node["last_error"] = None
-            if isinstance(latency_ms, (int, float)) and not isinstance(latency_ms, bool) and latency_ms >= 0:
-                node["last_latency_ms"] = float(latency_ms)
-                prev = node["ewma_latency_ms"]
-                node["ewma_latency_ms"] = (
-                    float(latency_ms) if prev is None else round(0.35 * float(latency_ms) + 0.65 * prev, 2)
-                )
+            self._record_node_success(self._find_node(proxy_ref), latency_ms)
 
     def record_failure(self, proxy_ref: Any, error_message: str | None = None) -> None:
         with self._lock:
-            node = self._find_node(proxy_ref)
-            if node is None:
-                return
-            node["failure_count"] += 1
-            node["consecutive_failures"] += 1
-            node["last_error"] = str(error_message) if error_message else "proxy error"
-            if node["consecutive_failures"] >= self._failure_threshold and self._cooldown_ms > 0:
-                node["open_until"] = self._now_ms() + self._cooldown_ms
+            self._record_node_failure(self._find_node(proxy_ref), error_message)
 
     def probe_all(self, *, timeout_ms: float | None = None) -> list[dict[str, Any]]:
         t_ms = self._probe_timeout_ms if timeout_ms is None else float(timeout_ms)
@@ -139,10 +143,11 @@ class ProxyRouter:
                 "latency_ms": latency_ms,
                 "error": error,
             }
-            if reachable:
-                self.record_success(node["redacted"], latency_ms)
-            else:
-                self.record_failure(node["redacted"], error)
+            with self._lock:
+                if reachable:
+                    self._record_node_success(node, latency_ms)
+                else:
+                    self._record_node_failure(node, error)
             return normalized
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(self._nodes), 16)) as ex:
@@ -187,8 +192,11 @@ class ProxyRouter:
         return self.get_ordered_proxies(session_key)[0]
 
     def on_proxy_error(self, event: dict[str, Any]) -> None:
-        if isinstance(event, dict) and event.get("proxy"):
-            self.record_failure(event["proxy"], event.get("message") or event.get("code") or "upstream error")
+        if not isinstance(event, dict):
+            return
+        proxy_ref = event.get("upstream") or event.get("proxy")
+        if proxy_ref and proxy_ref != "direct":
+            self.record_failure(proxy_ref, event.get("message") or event.get("code") or "upstream error")
 
     def launch_options(self, session_key: str | None = None) -> dict[str, Any]:
         return {

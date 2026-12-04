@@ -8,9 +8,11 @@ in the JS suite fails when the vendored copy no longer matches the JS source.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,10 +33,12 @@ DATA_EXPORTS = {
 
 
 def extract(module: str, export: str) -> str:
+    uri_lit = json.dumps((JS_DIR / module).resolve().as_uri())
+    exp_lit = json.dumps(export)
     code = (
-        "import(\"" + (JS_DIR / module).as_posix() + "\").then(function (m) {"
-        "var value = m." + export + ";"
-        "if (typeof value !== 'string' || !value) { throw new Error('missing export " + export + "'); }"
+        f"import({uri_lit}).then(function (m) {{"
+        f"var value = m[{exp_lit}];"
+        f"if (typeof value !== 'string' || !value) {{ throw new Error('missing export ' + {exp_lit}); }}"
         "process.stdout.write(value);"
         "});"
     )
@@ -49,9 +53,12 @@ def extract(module: str, export: str) -> str:
 
 
 def extract_json(module: str, export: str) -> str:
+    uri_lit = json.dumps((JS_DIR / module).resolve().as_uri())
+    exp_lit = json.dumps(export)
     code = (
-        "import(\"" + (JS_DIR / module).as_posix() + "\").then(function (m) {"
-        "process.stdout.write(JSON.stringify(m." + export + ", null, 2) + String.fromCharCode(10));"
+        f"import({uri_lit}).then(function (m) {{"
+        f"if (m[{exp_lit}] === undefined) {{ throw new Error('missing export ' + {exp_lit}); }}"
+        f"process.stdout.write(JSON.stringify(m[{exp_lit}], null, 2) + String.fromCharCode(10));"
         "});"
     )
     result = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, check=False)
@@ -60,31 +67,58 @@ def extract_json(module: str, export: str) -> str:
     return result.stdout.decode("utf-8")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Sync JS page scripts into Python _page_scripts/")
+    parser.add_argument("--check", action="store_true", help="Verify files are up to date without modifying them")
+    args = parser.parse_args(argv)
+
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     manifest = {"source": "packages/standard-chromium-local", "files": {}, "data": {}}
+    drifted: list[str] = []
+
     for name, (module, export) in TARGETS.items():
         text = extract(module, export)
         target = OUT_DIR / name
-        target.write_text(text, encoding="utf-8")
         manifest["files"][name] = {
             "module": module,
             "export": export,
             "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "bytes": len(text.encode("utf-8")),
         }
-        print(f"{name}: {len(text)} chars from {module}:{export}")
+        if args.check:
+            if not target.exists() or target.read_text(encoding="utf-8") != text:
+                drifted.append(name)
+        else:
+            target.write_text(text, encoding="utf-8")
+            print(f"{name}: {len(text)} chars from {module}:{export}")
+
     for name, (module, export) in DATA_EXPORTS.items():
         text = extract_json(module, export)
-        (OUT_DIR / name).write_text(text, encoding="utf-8")
+        target = OUT_DIR / name
         manifest["data"][name] = {
             "module": module,
             "export": export,
             "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "bytes": len(text.encode("utf-8")),
         }
-        print(f"{name}: {len(text)} chars from {module}:{export}")
-    (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        if args.check:
+            if not target.exists() or target.read_text(encoding="utf-8") != text:
+                drifted.append(name)
+        else:
+            target.write_text(text, encoding="utf-8")
+            print(f"{name}: {len(text)} chars from {module}:{export}")
+
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
+    manifest_path = OUT_DIR / "manifest.json"
+    if args.check:
+        if not manifest_path.exists() or manifest_path.read_text(encoding="utf-8") != manifest_text:
+            drifted.append("manifest.json")
+        if drifted:
+            print(f"Page scripts out of sync: {', '.join(drifted)}", file=sys.stderr)
+            raise SystemExit(1)
+        print("All page scripts are in sync.")
+    else:
+        manifest_path.write_text(manifest_text, encoding="utf-8")
 
 
 if __name__ == "__main__":

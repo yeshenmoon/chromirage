@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { createHash, randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 import {
@@ -302,7 +303,9 @@ function applyGeoipDefaults(settings, geo, geoipConfig) {
   if (settings.locale === undefined && geo.locale) settings.locale = geo.locale;
   if (settings.timezoneId === undefined && geo.timezoneId) settings.timezoneId = geo.timezoneId;
   if (geo.extraHTTPHeaders && Object.keys(geo.extraHTTPHeaders).length > 0) {
-    settings.extraHTTPHeaders = mergeHeaders(geo.extraHTTPHeaders, settings.extraHTTPHeaders);
+    const mergedHeaders = mergeHeaders(geo.extraHTTPHeaders, settings.extraHTTPHeaders);
+    validateExtraHTTPHeaders(mergedHeaders);
+    settings.extraHTTPHeaders = mergedHeaders;
   }
   if (
     geoipConfig?.setGeolocation &&
@@ -321,10 +324,17 @@ function attachExitGeo(target, geo) {
 
 function proxyCacheKey(bridge, proxyPlan) {
   const diag = bridge ? bridge.getDiagnostics() : null;
-  if (diag?.activeHttpsUpstream || diag?.activeHttpUpstream) {
-    return diag.activeHttpsUpstream || diag.activeHttpUpstream;
+  const base = diag?.activeHttpsUpstream || diag?.activeHttpUpstream || proxyPlan?.mode || "direct";
+  const first = proxyPlan?.httpsList?.[0] || proxyPlan?.httpList?.[0] || proxyPlan?.list?.[0] || null;
+  if (first && (first.username || first.password)) {
+    const hash = crypto
+      .createHash("sha256")
+      .update(`${first.server || ""}|${first.username || ""}|${first.password || ""}`)
+      .digest("hex")
+      .slice(0, 16);
+    return `${base}#${hash}`;
   }
-  return proxyPlan?.mode || "direct";
+  return base;
 }
 
 function withDefaults(defaults, overrides) {
@@ -653,7 +663,7 @@ export async function launch(options = {}) {
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
-    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
+    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display, ...(xvfbSession.xauthPath ? { XAUTHORITY: xvfbSession.xauthPath } : {}) } } : {};
     browser = await chromium.launch(mergeLaunchParams(launchOpts, launchPatch, envPatch));
   } catch (error) {
     await xvfbSession?.close().catch(() => {});
@@ -830,7 +840,7 @@ export async function launchContext(options = {}) {
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
-    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
+    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display, ...(xvfbSession.xauthPath ? { XAUTHORITY: xvfbSession.xauthPath } : {}) } } : {};
     browser = await chromium.launch(mergeLaunchParams(launchOpts, launchPatch, envPatch));
   } catch (error) {
     await closeSidecars();
@@ -942,7 +952,7 @@ export async function launchPersistentContext(options) {
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
-    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
+    const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display, ...(xvfbSession.xauthPath ? { XAUTHORITY: xvfbSession.xauthPath } : {}) } } : {};
     const mergedLaunch = mergeLaunchParams(launchOpts, launchPatch, envPatch);
     const needsDefaultViewport =
       settings.viewport === undefined &&

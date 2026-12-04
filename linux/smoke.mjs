@@ -51,5 +51,5 @@ try {
   console.error(JSON.stringify({ passed: false, phase, error: String(error) }));
   process.exitCode = 1;
 } finally {
-  await Promise.all(browsers.map(browser => browser.close()));
+  await Promise.allSettled(browsers.map(browser => browser.close()));
 }

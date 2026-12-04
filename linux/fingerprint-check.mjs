@@ -64,7 +64,9 @@ export function parseArgs(argv) {
     } else if (arg === "--xvfb") {
       opts.xvfb = true;
     } else if (arg === "--headful") {
-      Object.assign(opts, headfulPreset());
+      const preset = headfulPreset();
+      opts.headless = preset.headless;
+      if (opts.xvfb === false) opts.xvfb = preset.xvfb;
     } else if (arg === "--stealth") {
       opts.stealth = true;
     } else if (arg === "--webrtc") {
@@ -531,8 +533,7 @@ async function main() {
   }
 
   if (report.error) return emit(report, EXIT_ERROR);
-  const coherent = report.consistency ? report.consistency.summary.allConsistent : true;
-  emit(report, report.alignment.allConsistent && coherent ? EXIT_OK : EXIT_INCONSISTENT);
+  emit(report, report.summary.allConsistent ? EXIT_OK : EXIT_INCONSISTENT);
 }
 
 const isMain = (() => {

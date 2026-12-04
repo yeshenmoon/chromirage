@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import os
 import random
+import secrets
 import shutil
+import socket
+import struct
 import subprocess
+import tempfile
 import sys
 import time
 from collections.abc import Mapping
@@ -155,8 +159,27 @@ class XvfbSession:
         display_num = _find_free_display()
         self.display = f":{display_num}"
         screen_spec = f"{config['width']}x{config['height']}x{config['depth']}"
+        self._xauth_dir = tempfile.mkdtemp(prefix="lc-xauth-")
+        os.chmod(self._xauth_dir, 0o700)
+        self.xauth_path = os.path.join(self._xauth_dir, "Xauthority")
+        host_b = socket.gethostname().encode("utf-8")
+        num_b = str(display_num).encode("utf-8")
+        name_b = b"MIT-MAGIC-COOKIE-1"
+        cookie_b = secrets.token_bytes(16)
+        xauth_blob = (
+            struct.pack("!H", 256)
+            + struct.pack("!H", len(host_b)) + host_b
+            + struct.pack("!H", len(num_b)) + num_b
+            + struct.pack("!H", len(name_b)) + name_b
+            + struct.pack("!H", len(cookie_b)) + cookie_b
+        )
+        fd = os.open(self.xauth_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, xauth_blob)
+        finally:
+            os.close(fd)
         self._proc = subprocess.Popen(
-            [binary, self.display, "-screen", "0", screen_spec, "-nolisten", "tcp", "-ac"],
+            [binary, self.display, "-screen", "0", screen_spec, "-nolisten", "tcp", "-auth", self.xauth_path],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -172,6 +195,7 @@ class XvfbSession:
                 if self._proc.stderr is not None:
                     err_out = self._proc.stderr.read().decode("utf-8", errors="replace").strip()
                     self._proc.stderr.close()
+                shutil.rmtree(self._xauth_dir, ignore_errors=True)
                 raise RuntimeError(f"Xvfb exited early (code {ret}): {err_out or 'unknown error'}")
             if os.path.exists(socket_path):
                 return
@@ -197,3 +221,5 @@ class XvfbSession:
                     self._proc.stderr.close()
                 except OSError:
                     pass
+            if getattr(self, "_xauth_dir", None):
+                shutil.rmtree(self._xauth_dir, ignore_errors=True)

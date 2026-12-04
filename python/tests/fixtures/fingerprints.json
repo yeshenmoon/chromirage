@@ -70,7 +70,7 @@
         },
         {
           "name": "Otoya",
-          "lang": "ja-JA",
+          "lang": "ja-JP",
           "voiceURI": "Otoya",
           "localService": true,
           "default": false
@@ -175,16 +175,16 @@
           "default": true
         },
         {
-          "name": "Daniel",
+          "name": "Samantha",
           "lang": "en-US",
-          "voiceURI": "Daniel",
+          "voiceURI": "Samantha",
           "localService": true,
           "default": false
         },
         {
-          "name": "Samantha",
+          "name": "Alex",
           "lang": "en-US",
-          "voiceURI": "Samantha",
+          "voiceURI": "Alex",
           "localService": true,
           "default": false
         },
@@ -235,7 +235,7 @@
       "platformName": "Linux",
       "host": "linux",
       "locale": "de-DE",
-      "timezoneId": "Europe/Vienna",
+      "timezoneId": "Europe/Berlin",
       "languages": [
         "de-DE",
         "de",
@@ -244,7 +244,7 @@
       "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "chromeMajor": "159",
       "hardwareConcurrency": 4,
-      "deviceMemory": 16,
+      "deviceMemory": 8,
       "screen": {
         "width": 1920,
         "height": 1080,
@@ -286,9 +286,9 @@
           "default": true
         },
         {
-          "name": "Petra",
+          "name": "Anna",
           "lang": "de-DE",
-          "voiceURI": "Petra",
+          "voiceURI": "Anna",
           "localService": true,
           "default": false
         },
@@ -386,20 +386,6 @@
           "voiceURI": "Amelie",
           "localService": true,
           "default": true
-        },
-        {
-          "name": "Amelie",
-          "lang": "fr-FR",
-          "voiceURI": "Amelie",
-          "localService": true,
-          "default": false
-        },
-        {
-          "name": "Amelie",
-          "lang": "fr-FR",
-          "voiceURI": "Amelie",
-          "localService": true,
-          "default": false
         },
         {
           "name": "Thomas",
@@ -511,23 +497,9 @@
           "default": true
         },
         {
-          "name": "Ting-Ting",
-          "lang": "zh-ZH",
-          "voiceURI": "Ting-Ting",
-          "localService": true,
-          "default": false
-        },
-        {
           "name": "Mei-Jia",
-          "lang": "zh-ZH",
+          "lang": "zh-CN",
           "voiceURI": "Mei-Jia",
-          "localService": true,
-          "default": false
-        },
-        {
-          "name": "Ting-Ting",
-          "lang": "zh-ZH",
-          "voiceURI": "Ting-Ting",
           "localService": true,
           "default": false
         },

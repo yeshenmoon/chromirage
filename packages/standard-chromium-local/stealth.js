@@ -108,6 +108,12 @@ export function notificationPermissionFrom(permissions) {
  * page, so it must not close over anything from this module.
  */
 function stealthInit(config) {
+  "use strict";
+  const GUARD = Symbol.for("chromirage.stealth.v1");
+  if (typeof globalThis === "object" && globalThis !== null) {
+    if (globalThis[GUARD]) return;
+    try { Object.defineProperty(globalThis, GUARD, { value: true, enumerable: false, configurable: false }); } catch {}
+  }
   const cfg = config || {};
   const settings = cfg.settings || {};
   const PATCHED = new WeakMap();
@@ -182,20 +188,21 @@ function stealthInit(config) {
         },
         get(target, prop, receiver) {
           if (prop === "prototype") return undefined;
+          if (prop === "arguments" || prop === "caller") throw new TypeError("Illegal invocation");
           return Reflect.get(fn, prop, receiver);
         },
         getOwnPropertyDescriptor(target, prop) {
-          if (prop === "prototype") return undefined;
+          if (prop === "prototype" || prop === "arguments" || prop === "caller") return undefined;
           const desc = Object.getOwnPropertyDescriptor(fn, prop);
           if (desc) desc.configurable = true;
           return desc;
         },
         has(target, prop) {
-          if (prop === "prototype") return false;
+          if (prop === "prototype" || prop === "arguments" || prop === "caller") return false;
           return Reflect.has(fn, prop);
         },
         ownKeys() {
-          return Reflect.ownKeys(fn).filter(key => key !== "prototype");
+          return Reflect.ownKeys(fn).filter(key => key !== "prototype" && key !== "arguments" && key !== "caller");
         },
         defineProperty(target, prop, desc) {
           return Reflect.defineProperty(fn, prop, desc);
@@ -239,6 +246,9 @@ function stealthInit(config) {
     if (!chromeObject) {
       chromeObject = {};
       define(window, "chrome", { value: chromeObject, writable: true, enumerable: true, configurable: true });
+    }
+    if (settings.chrome === false) {
+      return chromeObject;
     }
     if (!chromeObject.app) {
       define(chromeObject, "app", {
@@ -509,19 +519,31 @@ function stealthInit(config) {
       );
     };
     const isPrivateV6 = address => {
-      const value = String(address).toLowerCase();
-      return value === "::1" || value.startsWith("fe80") || value.startsWith("fc") || value.startsWith("fd") || value === "::";
+      const value = String(address).toLowerCase().replace(/^\[|\]$/g, "");
+      if (value === "::1" || value === "::") return true;
+      if (/^fe[89ab][0-9a-f]:/.test(value) || value.startsWith("fc") || value.startsWith("fd")) return true;
+      if (value.startsWith("::ffff:")) {
+        const mapped = value.slice("::ffff:".length);
+        if (isPrivateV4(mapped)) return true;
+      }
+      return false;
     };
     const isPrivateAddress = address => isPrivateV4(address) || isPrivateV6(address);
 
     // Returns the candidate string to keep, or null to drop it.
     const scrubCandidate = candidate => {
-      if (typeof candidate !== "string" || !candidate) return null;
+      if (typeof candidate !== "string") return null;
+      if (candidate === "") return "";
       const parts = candidate.split(" ");
       const typIndex = parts.indexOf("typ");
       const type = typIndex > 0 ? parts[typIndex + 1] : "";
       const address = parts[4] || "";
       if ((type === "host" || type === "srflx" || type === "relay") && isPrivateAddress(address)) return null;
+      const raddrIdx = parts.indexOf("raddr");
+      if (raddrIdx > 0 && parts[raddrIdx + 1] && isPrivateAddress(parts[raddrIdx + 1])) {
+        parts[raddrIdx + 1] = parts[raddrIdx + 1].includes(":") ? "::" : "0.0.0.0";
+        return parts.join(" ");
+      }
       return candidate;
     };
     const scrubSdp = sdp => {
@@ -535,9 +557,31 @@ function stealthInit(config) {
           return !isPrivateAddress(address);
         })
         .map(line => {
-          if (!line.startsWith("c=IN IP4 ")) return line;
-          const address = line.slice("c=IN IP4 ".length).trim();
-          return isPrivateAddress(address) ? "c=IN IP4 0.0.0.0" : line;
+          if (line.startsWith("a=candidate:")) {
+            const parts = line.split(" ");
+            const raddrIdx = parts.indexOf("raddr");
+            if (raddrIdx > 0 && parts[raddrIdx + 1] && isPrivateAddress(parts[raddrIdx + 1])) {
+              parts[raddrIdx + 1] = parts[raddrIdx + 1].includes(":") ? "::" : "0.0.0.0";
+              return parts.join(" ");
+            }
+            return line;
+          }
+          if (line.startsWith("c=IN IP4 ")) {
+            const address = line.slice("c=IN IP4 ".length).trim();
+            return isPrivateAddress(address) ? "c=IN IP4 0.0.0.0" : line;
+          }
+          if (line.startsWith("c=IN IP6 ")) {
+            const address = line.slice("c=IN IP6 ".length).trim();
+            return isPrivateAddress(address) ? "c=IN IP6 ::" : line;
+          }
+          if (line.startsWith("o=")) {
+            const parts = line.split(" ");
+            if (parts.length >= 6 && isPrivateAddress(parts[5])) {
+              parts[5] = parts[4] === "IP6" ? "::" : "0.0.0.0";
+              return parts.join(" ");
+            }
+          }
+          return line;
         })
         .join("\r\n");
     };
@@ -602,11 +646,33 @@ function stealthInit(config) {
       wrapMethod(RTC.prototype, "setLocalDescription", original =>
         function setLocalDescription(description, ...rest) {
           if (description && typeof description.sdp === "string") {
-            description = { ...description, sdp: scrubSdp(description.sdp) };
+            description = { type: description.type, sdp: scrubSdp(description.sdp) };
           }
           return original.call(this, description, ...rest);
         }
       );
+      for (const sdpProp of ["localDescription", "currentLocalDescription", "pendingLocalDescription"]) {
+        const sdpDesc = Object.getOwnPropertyDescriptor(RTC.prototype, sdpProp);
+        if (sdpDesc && sdpDesc.get) {
+          define(RTC.prototype, sdpProp, {
+            get: markNative(function () {
+              const val = sdpDesc.get.call(this);
+              if (!val || typeof val.sdp !== "string") return val;
+              const scrubbed = scrubSdp(val.sdp);
+              if (scrubbed === val.sdp) return val;
+              try {
+                return typeof RTCSessionDescription === "function"
+                  ? new RTCSessionDescription({ type: val.type, sdp: scrubbed })
+                  : { type: val.type, sdp: scrubbed, toJSON: () => ({ type: val.type, sdp: scrubbed }) };
+              } catch {
+                return { type: val.type, sdp: scrubbed, toJSON: () => ({ type: val.type, sdp: scrubbed }) };
+              }
+            }, "get " + sdpProp, 0),
+            enumerable: true,
+            configurable: true,
+          });
+        }
+      }
       const descriptor = Object.getOwnPropertyDescriptor(RTC.prototype, "onicecandidate");
       if (descriptor && descriptor.get && descriptor.set) {
         define(RTC.prototype, "onicecandidate", {
@@ -644,6 +710,12 @@ function stealthInit(config) {
           return Reflect.get(target, prop, receiver);
         },
       });
+      if (NativeRTC.prototype && typeof NativeRTC.prototype === "object") {
+        rtcProtoPatched.add(NativeRTC.prototype);
+        try {
+          Object.defineProperty(NativeRTC.prototype, "constructor", { value: rtcProxy, writable: true, enumerable: false, configurable: true });
+        } catch {}
+      }
       PATCHED.set(rtcProxy, "function RTCPeerConnection() { [native code] }");
       try {
         Object.defineProperty(rtcProxy, "name", { value: "RTCPeerConnection", configurable: true });
@@ -652,6 +724,9 @@ function stealthInit(config) {
         /* frozen */
       }
       define(window, "RTCPeerConnection", { value: rtcProxy, writable: true, enumerable: false, configurable: true });
+      if ("webkitRTCPeerConnection" in window) {
+        define(window, "webkitRTCPeerConnection", { value: rtcProxy, writable: true, enumerable: false, configurable: true });
+      }
     }
   }
 
@@ -833,7 +908,7 @@ function stealthInit(config) {
     // A real window has browser chrome around the viewport; the headless shell reports outer === inner.
     // Native outerWidth/outerHeight are own window accessors (not on Window.prototype); keep that shape
     // and share one getter pair so both descriptor probes agree.
-    if (cfg.headless) {
+    if (cfg.headless && window === window.top) {
       const chromeHeight = 87;
       accessor(window, "outerWidth", function outerWidth() {
         return window.innerWidth;
@@ -1184,7 +1259,7 @@ function stealthInit(config) {
             try {
               result = original.call(this, constraints);
             } catch (error) {
-              return Promise.resolve(fallback(error));
+              return Promise.resolve().then(() => fallback(error));
             }
             const native = Promise.resolve(result).then(
               value => ({ kind: "ok", value }),
@@ -1199,8 +1274,12 @@ function stealthInit(config) {
               if (outcome.error && outcome.error.name === "NotFoundError") return makeStream(constraints);
               throw outcome.error;
             });
-            const timer = new Promise(resolve => setTimeout(() => resolve({ kind: "timeout" }), 2500));
+            let timerId;
+            const timer = new Promise(resolve => {
+              timerId = setTimeout(() => resolve({ kind: "timeout" }), 2500);
+            });
             return Promise.race([native, timer]).then(outcome => {
+              clearTimeout(timerId);
               if (outcome.kind === "ok") return outcome.value;
               if (outcome.kind === "error") return fallback(outcome.error);
               return makeStream(constraints);
@@ -1275,6 +1354,7 @@ function stealthInit(config) {
     };
 
     function workerInit(workerCfg) {
+      "use strict";
       const PATCHED = new WeakMap();
       const ORIGINAL_TO_STRING = Function.prototype.toString;
       function nativeShape(fn) {
@@ -1287,20 +1367,21 @@ function stealthInit(config) {
             },
             get(target, prop, receiver) {
               if (prop === "prototype") return undefined;
+              if (prop === "arguments" || prop === "caller") throw new TypeError("Illegal invocation");
               return Reflect.get(fn, prop, receiver);
             },
             getOwnPropertyDescriptor(target, prop) {
-              if (prop === "prototype") return undefined;
+              if (prop === "prototype" || prop === "arguments" || prop === "caller") return undefined;
               const desc = Object.getOwnPropertyDescriptor(fn, prop);
               if (desc) desc.configurable = true;
               return desc;
             },
             has(target, prop) {
-              if (prop === "prototype") return false;
+              if (prop === "prototype" || prop === "arguments" || prop === "caller") return false;
               return Reflect.has(fn, prop);
             },
             ownKeys() {
-              return Reflect.ownKeys(fn).filter(key => key !== "prototype");
+              return Reflect.ownKeys(fn).filter(key => key !== "prototype" && key !== "arguments" && key !== "caller");
             },
             defineProperty(target, prop, desc) {
               return Reflect.defineProperty(fn, prop, desc);
@@ -1423,11 +1504,17 @@ function stealthInit(config) {
               return original.call(this, pname);
             }
           );
+          const cachedDebugExt = new WeakMap();
           wrapWorkerMethod(ctor.prototype, "getExtension", original =>
             function getExtension(name) {
               const ext = original.call(this, name);
-              if (ext || name !== DEBUG_EXT) return ext;
-              return Object.create(debugProto);
+              if (ext || String(name || "").toLowerCase() !== DEBUG_EXT.toLowerCase()) return ext;
+              let synthetic = cachedDebugExt.get(this);
+              if (!synthetic) {
+                synthetic = Object.create(debugProto);
+                cachedDebugExt.set(this, synthetic);
+              }
+              return synthetic;
             }
           );
           wrapWorkerMethod(ctor.prototype, "getSupportedExtensions", original =>
@@ -1572,6 +1659,9 @@ function stealthInit(config) {
           } catch (error) {
             /* already gone */
           }
+          if (delayedRevokes.get(absolute) === null) {
+            delayedRevokes.delete(absolute);
+          }
         }, 30000);
         return worker;
       },
@@ -1591,6 +1681,12 @@ function stealthInit(config) {
         return Reflect.get(target, prop, receiver);
       },
     });
+    if (NativeWorker.prototype && typeof NativeWorker.prototype === "object") {
+      workerProtoPatched.add(NativeWorker.prototype);
+      try {
+        Object.defineProperty(NativeWorker.prototype, "constructor", { value: workerProxy, writable: true, enumerable: false, configurable: true });
+      } catch {}
+    }
     PATCHED.set(workerProxy, "function Worker() { [native code] }");
     try {
       Object.defineProperty(workerProxy, "name", { value: "Worker", configurable: true });

@@ -6,7 +6,12 @@ import http.client
 import json
 import re
 import threading
+import re
 import time
+
+_MAX_GEOIP_RESPONSE_BYTES = 256 * 1024
+_MAX_GEOIP_CACHE_ENTRIES = 512
+_BCP47_LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
@@ -208,7 +213,9 @@ def _fetch_json(url: str, *, bridge_url: str | None, timeout_s: float, ca_trust:
     try:
         conn.request("GET", req_path, headers=headers)
         resp = conn.getresponse()
-        body = resp.read()
+        body = resp.read(_MAX_GEOIP_RESPONSE_BYTES + 1)
+        if len(body) > _MAX_GEOIP_RESPONSE_BYTES:
+            raise ValueError(f"GeoIP response exceeded {_MAX_GEOIP_RESPONSE_BYTES} bytes")
         if resp.status < 200 or resp.status >= 300:
             raise RuntimeError(f"HTTP {resp.status} from {url}")
         return json.loads(body.decode("utf-8"))
@@ -246,6 +253,12 @@ def lookup_exit_geo(
             parsed = parse_geoip_payload(payload, source=ep)
             if ttl_s > 0:
                 with _CACHE_LOCK:
+                    if len(_GEOIP_CACHE) >= _MAX_GEOIP_CACHE_ENTRIES:
+                        expired = [k for k, (exp, _) in _GEOIP_CACHE.items() if now >= exp]
+                        for k in expired:
+                            _GEOIP_CACHE.pop(k, None)
+                        while len(_GEOIP_CACHE) >= _MAX_GEOIP_CACHE_ENTRIES:
+                            _GEOIP_CACHE.pop(next(iter(_GEOIP_CACHE)))
                     _GEOIP_CACHE[full_key] = (now + ttl_s, parsed)
             return parsed
         except Exception as exc:

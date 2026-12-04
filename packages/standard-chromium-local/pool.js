@@ -221,8 +221,14 @@ export function createBrowserPool({
       if (entry.pid) killProcessTree(entry.pid, { force: true });
     }
   };
-  const onSigInt = () => { cleanupSync(); };
-  const onSigTerm = () => { cleanupSync(); };
+  const makeSignalHandler = signal => () => {
+    cleanupSync();
+    if (process.listenerCount(signal) === 0) {
+      try { process.kill(process.pid, signal); } catch {}
+    }
+  };
+  const onSigInt = makeSignalHandler("SIGINT");
+  const onSigTerm = makeSignalHandler("SIGTERM");
   if (registerSignalCleanup) {
     process.once("exit", cleanupSync);
     process.once("SIGINT", onSigInt);
@@ -278,8 +284,19 @@ export function createBrowserPool({
       throw new Error("BrowserPool is closed");
     }
 
-    totalLaunched += 1;
     const pid = await extractBrowserPid(browser);
+    if (closed) {
+      inFlight = Math.max(0, inFlight - 1);
+      try {
+        await browser.close();
+      } catch {
+        if (pid) killProcessTree(pid, { force: true });
+      }
+      drainQueue();
+      throw new Error("BrowserPool is closed");
+    }
+
+    totalLaunched += 1;
     const entry = { pid, launchedAt: Date.now(), closing: false, released: false };
     active.set(browser, entry);
     if (pid && !("browserPid" in browser)) {

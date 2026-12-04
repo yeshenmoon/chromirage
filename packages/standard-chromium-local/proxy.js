@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import crypto from "node:crypto";
 import tls from "node:tls";
+
+function redactRawProxyUrl(raw) {
+  return String(raw).replace(/(:\/\/)[^\/@\s]+@/g, "$1***@");
+}
 import { loadCaCertificates } from "./tls-trust.js";
 
 const ALLOWED_PROXY_KEYS = ["server", "username", "password", "bypass"];
@@ -68,7 +73,7 @@ function parseProxyUrl(raw, label) {
   try {
     parsed = new URL(withScheme);
   } catch {
-    throw new TypeError(`${label}: invalid proxy URL "${raw}"`);
+    throw new TypeError(`${label}: invalid proxy URL "${redactRawProxyUrl(raw)}"`);
   }
   const protocol = parsed.protocol.toLowerCase();
   if (!SUPPORTED_PROTOCOLS.has(protocol)) {
@@ -80,7 +85,7 @@ function parseProxyUrl(raw, label) {
   }
   const port = parsed.port ? Number(parsed.port) : DEFAULT_PORTS[protocol];
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    throw new TypeError(`${label}: invalid proxy port in "${raw}"`);
+    throw new TypeError(`${label}: invalid proxy port in "${redactRawProxyUrl(raw)}"`);
   }
   const hasEmbeddedAuth = parsed.username !== "" || parsed.password !== "";
   const username = hasEmbeddedAuth ? decodeCredential(parsed.username) : undefined;
@@ -366,33 +371,77 @@ function splitHostPortRule(rule) {
   return { host: rule, port: null };
 }
 
+function extractMappedIpv4(ip) {
+  if (net.isIP(ip) !== 6) return null;
+  const v6 = ipv6ToBigInt(ip);
+  if (v6 === null) return null;
+  if ((v6 >> 32n) === 0xffffn) {
+    const low = Number(v6 & 0xffffffffn);
+    return `${(low >>> 24) & 255}.${(low >>> 16) & 255}.${(low >>> 8) & 255}.${low & 255}`;
+  }
+  return null;
+}
+
+function isLoopbackHost(host) {
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  const v = net.isIP(host);
+  if (v === 4) return host.startsWith("127.");
+  if (v === 6) {
+    const val = ipv6ToBigInt(host);
+    if (val === 1n) return true;
+    const mapped = extractMappedIpv4(host);
+    return mapped ? mapped.startsWith("127.") : false;
+  }
+  return false;
+}
+
+function ipsEqual(a, b) {
+  const va = net.isIP(a);
+  const vb = net.isIP(b);
+  if (!va || !vb) return false;
+  if (va === 4 && vb === 4) return ipv4ToBigInt(a) === ipv4ToBigInt(b);
+  if (va === 6 && vb === 6) return ipv6ToBigInt(a) === ipv6ToBigInt(b);
+  const mA = va === 6 ? extractMappedIpv4(a) : null;
+  const mB = vb === 6 ? extractMappedIpv4(b) : null;
+  if (mA && vb === 4) return ipv4ToBigInt(mA) === ipv4ToBigInt(b);
+  if (mB && va === 4) return ipv4ToBigInt(a) === ipv4ToBigInt(mB);
+  return false;
+}
+
 export function shouldBypassHost(hostname, port, rules, { envSemantics = false } = {}) {
   if (!rules || !rules.length) return false;
-  const targetHost = stripIpv6Brackets(hostname).toLowerCase();
+  const targetHost = stripIpv6Brackets(hostname).toLowerCase().replace(/\.+$/, "");
   const targetPort = Number(port);
   const targetIsIp = net.isIP(targetHost) !== 0;
+  const mappedV4 = targetIsIp ? extractMappedIpv4(targetHost) : null;
+  const hasNegateLoopback = rules.some(r => r.trim().toLowerCase() === "<-loopback>");
+  const targetIsLoopback = isLoopbackHost(targetHost);
 
   for (const rawRule of rules) {
     const rule = rawRule.trim();
     if (!rule) continue;
     const lowerRule = rule.toLowerCase();
-    if (lowerRule === "*") return true;
     if (lowerRule === "<-loopback>") continue;
+    if (lowerRule === "*") return true;
     if (lowerRule === "<loopback>") {
-      if (targetHost === "localhost" || targetHost === "127.0.0.1" || targetHost === "::1" || targetHost.startsWith("127.")) {
-        return true;
-      }
+      if (targetIsLoopback && !hasNegateLoopback) return true;
       continue;
     }
     if (lowerRule === "<local>") {
-      if (!targetHost.includes(".") && !targetHost.includes(":")) return true;
+      if (!targetHost.includes(".") && !targetHost.includes(":")) {
+        if (!(hasNegateLoopback && targetIsLoopback)) return true;
+      }
       continue;
     }
-    if (rule.includes("/") && targetIsIp && matchesCidr(targetHost, rule)) {
-      return true;
+    if (rule.includes("/") && targetIsIp) {
+      if (matchesCidr(targetHost, rule) || (mappedV4 && matchesCidr(mappedV4, rule))) {
+        if (!(hasNegateLoopback && targetIsLoopback)) return true;
+      }
+      continue;
     }
 
-    const { host: ruleHostRaw, port: rulePort } = splitHostPortRule(lowerRule);
+    const { host: ruleHostParsed, port: rulePort } = splitHostPortRule(lowerRule);
+    const ruleHostRaw = ruleHostParsed ? ruleHostParsed.replace(/\.+$/, "") : "";
     if (rulePort !== null && Number.isInteger(targetPort) && rulePort !== targetPort) {
       continue;
     }
@@ -413,7 +462,10 @@ export function shouldBypassHost(hostname, port, rules, { envSemantics = false }
       }
       continue;
     }
-    if (targetHost === ruleHostRaw) return true;
+    if (targetHost === ruleHostRaw || (targetIsIp && ipsEqual(targetHost, ruleHostRaw))) {
+      if (hasNegateLoopback && targetIsLoopback) continue;
+      return true;
+    }
     if (envSemantics && !targetIsIp && targetHost.endsWith(`.${ruleHostRaw}`)) {
       return true;
     }
@@ -577,12 +629,8 @@ class SocketReader {
       if (this.bufferedLength > 0) {
         const chunk = this._takeBuffer();
         combined = combined.length ? Buffer.concat([combined, chunk]) : chunk;
-        let delimLen = 4;
-        let idx = combined.indexOf("\r\n\r\n");
-        if (idx === -1) {
-          idx = combined.indexOf("\n\n");
-          delimLen = 2;
-        }
+        const delimLen = 4;
+        const idx = combined.indexOf("\r\n\r\n");
         if (idx !== -1) {
           const headerPart = combined.subarray(0, idx);
           const extra = combined.subarray(idx + delimLen);
@@ -688,9 +736,10 @@ function writeAll(socket, data) {
 async function openHttpProxyTunnel(upstream, targetHost, targetPort, trackSocket, timeoutMs = HANDSHAKE_TIMEOUT_MS) {
   const socket = await connectUpstreamSocket(upstream, trackSocket, timeoutMs);
   const reader = new SocketReader(socket);
-  socket.setTimeout(timeoutMs, () => {
+  const onTimeout = () => {
     socket.destroy(new Error("Upstream proxy CONNECT timed out"));
-  });
+  };
+  socket.setTimeout(timeoutMs, onTimeout);
   try {
     const authority = formatAuthority(targetHost, targetPort);
     const auth = basicAuthHeader(upstream);
@@ -734,10 +783,12 @@ async function openHttpProxyTunnel(upstream, targetHost, targetPort, trackSocket
       err.proxyStatusText = statusText;
       throw err;
     }
+    socket.off("timeout", onTimeout);
     socket.setTimeout(0);
     const extra = reader.detach();
     return { socket, extra };
   } catch (err) {
+    socket.off("timeout", onTimeout);
     reader.detach();
     socket.destroy();
     throw err;
@@ -776,9 +827,10 @@ function encodeIpv6(ip) {
 async function openSocks5Tunnel(upstream, targetHost, targetPort, trackSocket, timeoutMs = HANDSHAKE_TIMEOUT_MS) {
   const socket = await connectTcp(upstream.hostname, upstream.port, trackSocket, timeoutMs);
   const reader = new SocketReader(socket);
-  socket.setTimeout(timeoutMs, () => {
+  const onTimeout = () => {
     socket.destroy(new Error("SOCKS5 handshake timed out"));
-  });
+  };
+  socket.setTimeout(timeoutMs, onTimeout);
   try {
     const hasAuth = upstream.username !== undefined || upstream.password !== undefined;
     const greeting = hasAuth ? Buffer.from([0x05, 0x02, 0x00, 0x02]) : Buffer.from([0x05, 0x01, 0x00]);
@@ -854,10 +906,12 @@ async function openSocks5Tunnel(upstream, targetHost, targetPort, trackSocket, t
       throw new Error(`Unsupported SOCKS5 address type: ${atyp}`);
     }
 
+    socket.off("timeout", onTimeout);
     socket.setTimeout(0);
     const extra = reader.detach();
     return { socket, extra };
   } catch (err) {
+    socket.off("timeout", onTimeout);
     reader.detach();
     socket.destroy();
     throw err;
@@ -867,11 +921,18 @@ async function openSocks5Tunnel(upstream, targetHost, targetPort, trackSocket, t
 async function openSocks4Tunnel(upstream, targetHost, targetPort, trackSocket, timeoutMs = HANDSHAKE_TIMEOUT_MS) {
   const socket = await connectTcp(upstream.hostname, upstream.port, trackSocket, timeoutMs);
   const reader = new SocketReader(socket);
-  socket.setTimeout(timeoutMs, () => {
+  const onTimeout = () => {
     socket.destroy(new Error("SOCKS4 handshake timed out"));
-  });
+  };
+  socket.setTimeout(timeoutMs, onTimeout);
   try {
     const bareHost = stripIpv6Brackets(targetHost);
+    if (net.isIPv6(bareHost)) {
+      const err = new Error("SOCKS4/SOCKS4a does not support IPv6 target addresses");
+      err.proxyStatusCode = 502;
+      err.proxyStatusText = "Bad Gateway";
+      throw err;
+    }
     const portBuf = Buffer.alloc(2);
     portBuf.writeUInt16BE(targetPort, 0);
     let reqBuf;
@@ -889,16 +950,18 @@ async function openSocks4Tunnel(upstream, targetHost, targetPort, trackSocket, t
     }
     await writeAll(socket, reqBuf);
     const reply = await reader.readExact(8);
-    if (reply[1] !== 0x5a) {
+    if (reply[0] !== 0x00 || reply[1] !== 0x5a) {
       const err = new Error(`SOCKS4 connect failed with code 0x${reply[1].toString(16)}`);
       err.proxyStatusCode = 502;
       err.proxyStatusText = "Bad Gateway";
       throw err;
     }
+    socket.off("timeout", onTimeout);
     socket.setTimeout(0);
     const extra = reader.detach();
     return { socket, extra };
   } catch (err) {
+    socket.off("timeout", onTimeout);
     reader.detach();
     socket.destroy();
     throw err;
@@ -1135,6 +1198,7 @@ function bridgeSockets(clientSocket, upstreamSocket, clientHead, upstreamExtra, 
   };
   clientSocket.on("close", () => {
     clientClosed = true;
+    if (!upstreamSocket.destroyed) upstreamSocket.end();
   });
   clientSocket.on("data", chunk => {
     clientBytes += chunk.length;
@@ -1162,6 +1226,7 @@ function bridgeSockets(clientSocket, upstreamSocket, clientHead, upstreamExtra, 
         })
         .catch(() => {});
     }
+    if (!clientSocket.destroyed) clientSocket.end();
   });
   if (upstreamExtra && upstreamExtra.length > 0 && !clientSocket.destroyed) {
     clientSocket.write(upstreamExtra);
@@ -1283,6 +1348,10 @@ export async function startProxyBridge({
       const now = Date.now();
       const prev = warnTimestamps.get(dedupKey) || 0;
       if (now - prev >= WARN_DEDUP_WINDOW_MS) {
+        if (warnTimestamps.size >= 512) {
+          const oldestKey = warnTimestamps.keys().next().value;
+          if (oldestKey !== undefined) warnTimestamps.delete(oldestKey);
+        }
         warnTimestamps.set(dedupKey, now);
         process.stderr.write(`[local-chromium proxy] ${logLine}\n`);
       }
@@ -1442,40 +1511,50 @@ export async function startProxyBridge({
       if (candidate.protocol === "http:" || candidate.protocol === "https:") {
         // Establish the upstream proxy TCP/TLS connection first so failover happens cleanly before consuming req body.
         const proxySocket = await connectUpstreamSocket(candidate, trackSocket);
-        const headers = ensureHostHeader(buildForwardHeaders(req.rawHeaders, { proxyAuth: basicAuthHeader(candidate) }));
-        const agent = new http.Agent({ keepAlive: false });
-        agent.createConnection = () => proxySocket;
-        return http.request({
-          host: candidate.hostname,
-          port: candidate.port,
-          method: req.method,
-          path: targetUrl.toString(),
-          headers,
-          agent,
-        });
+        try {
+          const headers = ensureHostHeader(buildForwardHeaders(req.rawHeaders, { proxyAuth: basicAuthHeader(candidate) }));
+          const agent = new http.Agent({ keepAlive: false });
+          agent.createConnection = () => proxySocket;
+          return http.request({
+            host: candidate.hostname,
+            port: candidate.port,
+            method: req.method,
+            path: targetUrl.toString(),
+            headers,
+            agent,
+          });
+        } catch (err) {
+          if (!proxySocket.destroyed) proxySocket.destroy();
+          throw err;
+        }
       }
       const { socket: tunneledSocket } = await openTunnel(candidate, targetHost, targetPort, trackSocket);
-      const headers = ensureHostHeader(buildForwardHeaders(req.rawHeaders, { stripProxyHeaders: true }));
-      const isHttpsTarget = targetUrl.protocol === "https:";
-      const requester = isHttpsTarget ? https : http;
-      const tunnelAgent = isHttpsTarget ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false });
-      const ca = isHttpsTarget ? getTlsCaOptions(caPem) : undefined;
-      tunnelAgent.createConnection = () =>
-        isHttpsTarget
-          ? tls.connect({
-              socket: tunneledSocket,
-              servername: net.isIP(targetHost) ? undefined : targetHost,
-              ...(ca ? { ca } : {}),
-            })
-          : tunneledSocket;
-      return requester.request({
-        host: targetHost,
-        port: targetPort,
-        method: req.method,
-        path: `${targetUrl.pathname}${targetUrl.search}`,
-        headers,
-        agent: tunnelAgent,
-      });
+      try {
+        const headers = ensureHostHeader(buildForwardHeaders(req.rawHeaders, { stripProxyHeaders: true }));
+        const isHttpsTarget = targetUrl.protocol === "https:";
+        const requester = isHttpsTarget ? https : http;
+        const tunnelAgent = isHttpsTarget ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false });
+        const ca = isHttpsTarget ? getTlsCaOptions(caPem) : undefined;
+        tunnelAgent.createConnection = () =>
+          isHttpsTarget
+            ? tls.connect({
+                socket: tunneledSocket,
+                servername: net.isIP(targetHost) ? undefined : targetHost,
+                ...(ca ? { ca } : {}),
+              })
+            : tunneledSocket;
+        return requester.request({
+          host: targetHost,
+          port: targetPort,
+          method: req.method,
+          path: `${targetUrl.pathname}${targetUrl.search}`,
+          headers,
+          agent: tunnelAgent,
+        });
+      } catch (err) {
+        if (!tunneledSocket.destroyed) tunneledSocket.destroy();
+        throw err;
+      }
     };
 
     try {
@@ -1586,7 +1665,7 @@ export async function startProxyBridge({
       return;
     }
 
-    const targetPort = targetUrl.port ? Number(targetUrl.port) : 80;
+    const targetPort = targetUrl.port ? Number(targetUrl.port) : (targetUrl.protocol === "https:" ? 443 : 80);
     const targetHost = stripIpv6Brackets(targetUrl.hostname);
     const bypass = shouldBypassHost(targetHost, targetPort, bypassRules, { envSemantics });
 

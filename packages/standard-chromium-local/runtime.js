@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import crypto from "node:crypto";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const REGION_PRESETS = Object.freeze({
   US: { locale: "en-US", timezoneId: "America/New_York", acceptLanguage: "en-US,en;q=0.9" },
@@ -144,11 +147,38 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function buildXauthorityEntry(displayNum) {
+  const host = Buffer.from(os.hostname(), "utf8");
+  const num = Buffer.from(String(displayNum), "utf8");
+  const name = Buffer.from("MIT-MAGIC-COOKIE-1", "utf8");
+  const cookie = crypto.randomBytes(16);
+  const parts = [];
+  const pushStr = buf => {
+    const len = Buffer.alloc(2);
+    len.writeUInt16BE(buf.length, 0);
+    parts.push(len, buf);
+  };
+  const family = Buffer.alloc(2);
+  family.writeUInt16BE(256, 0);
+  parts.push(family);
+  pushStr(host);
+  pushStr(num);
+  pushStr(name);
+  pushStr(cookie);
+  return Buffer.concat(parts);
+}
+
 export async function startXvfbSession(config, { spawnFn = spawn } = {}) {
   const displayNum = findFreeDisplayNumber();
   const display = `:${displayNum}`;
   const screenSpec = `${config.width}x${config.height}x${config.depth}`;
-  const args = [display, "-screen", "0", screenSpec, "-nolisten", "tcp", "-ac"];
+  const xauthDir = mkdtempSync(path.join(os.tmpdir(), "lc-xauth-"));
+  const xauthPath = path.join(xauthDir, "Xauthority");
+  writeFileSync(xauthPath, buildXauthorityEntry(displayNum), { mode: 0o600 });
+  const cleanupXauth = () => {
+    try { rmSync(xauthDir, { recursive: true, force: true }); } catch {}
+  };
+  const args = [display, "-screen", "0", screenSpec, "-nolisten", "tcp", "-auth", xauthPath];
 
   let stderrText = "";
   let exited = false;
@@ -159,6 +189,7 @@ export async function startXvfbSession(config, { spawnFn = spawn } = {}) {
     stdio: ["ignore", "ignore", "pipe"],
   });
   child.unref?.();
+  child.stderr?.unref?.();
 
   child.stderr?.on("data", chunk => {
     if (stderrText.length < 2048) stderrText += chunk.toString("utf8");
@@ -176,6 +207,7 @@ export async function startXvfbSession(config, { spawnFn = spawn } = {}) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     if (spawnError) {
+      cleanupXauth();
       if (spawnError.code === "ENOENT") {
         throw new Error(
           "Xvfb is required for headful mode without DISPLAY. Install it on Debian/Ubuntu with: sudo apt-get install -y xvfb"
@@ -184,6 +216,7 @@ export async function startXvfbSession(config, { spawnFn = spawn } = {}) {
       throw new Error(`Failed to start Xvfb: ${spawnError.message}`);
     }
     if (exited) {
+      cleanupXauth();
       throw new Error(`Xvfb exited early (code ${exitCode}): ${stderrText.trim() || "unknown error"}`);
     }
     if (existsSync(socketPath)) {
@@ -193,33 +226,44 @@ export async function startXvfbSession(config, { spawnFn = spawn } = {}) {
   }
 
   if (!existsSync(socketPath) && !exited) {
-    child.kill?.("SIGTERM");
+    try { child.kill?.("SIGTERM"); } catch {}
+    const killDeadline = Date.now() + 500;
+    while (!exited && Date.now() < killDeadline) await wait(25);
+    if (!exited) {
+      try { child.kill?.("SIGKILL"); } catch {}
+    }
+    cleanupXauth();
     throw new Error(`Timed out waiting for Xvfb display ${display} to become ready`);
   }
 
   let closed = false;
   return {
     display,
+    xauthPath,
     pid: child.pid,
     async close() {
       if (closed) return;
       closed = true;
-      if (exited) return;
       try {
-        child.kill?.("SIGTERM");
-      } catch {
-        return;
-      }
-      const stopDeadline = Date.now() + 1500;
-      while (!exited && Date.now() < stopDeadline) {
-        await wait(25);
-      }
-      if (!exited) {
+        if (exited) return;
         try {
-          child.kill?.("SIGKILL");
+          child.kill?.("SIGTERM");
         } catch {
-          // Process already exited.
+          return;
         }
+        const stopDeadline = Date.now() + 1500;
+        while (!exited && Date.now() < stopDeadline) {
+          await wait(25);
+        }
+        if (!exited) {
+          try {
+            child.kill?.("SIGKILL");
+          } catch {
+            // Process already exited.
+          }
+        }
+      } finally {
+        cleanupXauth();
       }
     },
   };

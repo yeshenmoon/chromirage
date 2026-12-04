@@ -66,17 +66,17 @@ def _navigate(page: Any, url: str, timeout_ms: float) -> dict[str, Any]:
     title = ""
     try:
         title = page.title()
-    except BaseException:
+    except Exception:
         pass
     html = ""
     try:
         html = str(page.content())[:16384]
-    except BaseException:
+    except Exception:
         pass
     final_url = ""
     try:
         final_url = page.url
-    except BaseException:
+    except Exception:
         pass
     http_status = response.status if response is not None else None
     classification = classify_page_observation(
@@ -107,17 +107,17 @@ async def _navigate_async(page: Any, url: str, timeout_ms: float) -> dict[str, A
     title = ""
     try:
         title = await page.title()
-    except BaseException:
+    except Exception:
         pass
     html = ""
     try:
         html = str(await page.content())[:16384]
-    except BaseException:
+    except Exception:
         pass
     final_url = ""
     try:
         final_url = page.url
-    except BaseException:
+    except Exception:
         pass
     http_status = response.status if response is not None else None
     classification = classify_page_observation(
@@ -144,7 +144,7 @@ def _clearance_cookies(page: Any, url: str) -> list[dict[str, Any]]:
         return []
     try:
         listed = context.cookies([url])
-    except BaseException:
+    except Exception:
         return []
     return [
         {"name": cookie.get("name"), "domain": cookie.get("domain"), "expires": cookie.get("expires")}
@@ -159,7 +159,7 @@ async def _clearance_cookies_async(page: Any, url: str) -> list[dict[str, Any]]:
         return []
     try:
         listed = await context.cookies([url])
-    except BaseException:
+    except Exception:
         return []
     return [
         {"name": cookie.get("name"), "domain": cookie.get("domain"), "expires": cookie.get("expires")}
@@ -489,7 +489,7 @@ def current_exit_ip(page: Any, *, geoip: dict[str, Any] | None = None, timeout_m
             value = _ip_from_payload(text or "")
             if value:
                 return value
-        except BaseException:
+        except Exception:
             continue
     return None
 
@@ -516,6 +516,6 @@ async def current_exit_ip_async(page: Any, *, geoip: dict[str, Any] | None = Non
             value = _ip_from_payload(text or "")
             if value:
                 return value
-        except BaseException:
+        except Exception:
             continue
     return None

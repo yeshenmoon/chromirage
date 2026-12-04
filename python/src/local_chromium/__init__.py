@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import math
+import hashlib
 import os
 import sys
 import threading
@@ -262,12 +263,20 @@ def _merge_launch_kwargs(launch_opts: dict[str, Any], launch_patch: dict[str, An
 
 
 def _proxy_cache_key(bridge: LocalProxyBridge | None, proxy_plan: Any) -> str:
+    base = str(getattr(proxy_plan, "mode", "direct"))
     if bridge is not None:
         diag = bridge.get_diagnostics()
         active = diag.get("active_https_upstream") or diag.get("active_http_upstream")
         if active:
-            return str(active)
-    return str(getattr(proxy_plan, "mode", "direct"))
+            base = str(active)
+    candidates = getattr(proxy_plan, "https_list", None) or getattr(proxy_plan, "http_list", None) or getattr(proxy_plan, "list", None) or ()
+    first = candidates[0] if candidates else None
+    if first is not None and (getattr(first, "username", None) or getattr(first, "password", None)):
+        digest = hashlib.sha256(
+            f"{getattr(first, 'server', '')}|{getattr(first, 'username', '') or ''}|{getattr(first, 'password', '') or ''}".encode("utf-8")
+        ).hexdigest()[:16]
+        return f"{base}#{digest}"
+    return base
 
 
 def _apply_geoip_defaults(settings: dict[str, Any], geo: dict[str, Any] | None, geoip_cfg: dict[str, Any] | None) -> None:
@@ -635,7 +644,7 @@ class _AsyncDriver:
         if driver is None and self._start_task is not None:
             try:
                 driver = await self._start_task
-            except BaseException:
+            except Exception:
                 return
         if driver is not None:
             await driver.stop()
@@ -936,9 +945,8 @@ def _apply_fingerprint_settings(settings: dict[str, Any], fingerprint: dict[str,
     if not fingerprint:
         return
     viewport = settings.get("viewport")
-    if viewport is None:
+    if viewport is None and not settings.get("no_viewport"):
         settings["viewport"] = dict(fingerprint["viewport"])
-        settings.pop("no_viewport", None)
     if "device_scale_factor" not in settings:
         settings["device_scale_factor"] = fingerprint["screen"]["devicePixelRatio"]
     if "user_agent" not in settings:
@@ -1049,7 +1057,7 @@ def _install_scripts(target: Any, scripts: list[str]) -> None:
     for script in scripts:
         try:
             target.add_init_script(script)
-        except BaseException:
+        except Exception:
             break
 
 
@@ -1059,7 +1067,7 @@ async def _install_scripts_async(target: Any, scripts: list[str]) -> None:
             pending = target.add_init_script(script)
             if inspect.isawaitable(pending):
                 await pending
-        except BaseException:
+        except Exception:
             break
 
 
@@ -1078,14 +1086,14 @@ def _attach_identity(target: Any, prepared: dict[str, Any] | None) -> None:
             }
         try:
             target.stealth_info = stealth_info
-        except BaseException:
+        except Exception:
             pass
     if fingerprint:
         def fingerprint_info() -> dict[str, Any] | None:
             return summarize_fingerprint(fingerprint["fingerprint"])
         try:
             target.fingerprint_info = fingerprint_info
-        except BaseException:
+        except Exception:
             pass
 
 

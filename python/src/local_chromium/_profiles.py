@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import tempfile
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
@@ -71,10 +72,19 @@ def _read_json_safe(path: Path) -> dict[str, Any] | None:
 
 
 def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        os.chmod(tmp_name, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, indent=2) + "\n")
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _now_iso() -> str:
@@ -187,6 +197,8 @@ class ProfileManager:
         info = _read_json_safe(lock_path)
         if not info or not isinstance(info.get("pid"), int):
             return {"locked": False, "stale": True, "lock": info}
+        if info.get("hostname") and info.get("hostname") != socket.gethostname():
+            return {"locked": True, "stale": False, "lock": info}
         alive = self._is_pid_alive(info["pid"])
         return {"locked": alive, "stale": not alive, "lock": info}
 
@@ -203,7 +215,7 @@ class ProfileManager:
 
         for _ in range(2):
             try:
-                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 try:
                     os.write(fd, (json.dumps(payload, indent=2) + "\n").encode("utf-8"))
                 finally:

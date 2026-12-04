@@ -78,9 +78,8 @@ export function createProxyRouter({
     return node.openUntil > ts;
   }
 
-  function recordSuccess(proxyRef, latencyMs = null) {
-    const node = findNode(proxyRef);
-    if (!node) return;
+  function recordNodeSuccess(node, latencyMs = null) {
+    if (!node) return false;
     node.successCount += 1;
     node.consecutiveFailures = 0;
     node.openUntil = 0;
@@ -91,17 +90,26 @@ export function createProxyRouter({
         ? latencyMs
         : Math.round((0.35 * latencyMs + 0.65 * node.ewmaLatencyMs) * 100) / 100;
     }
+    return true;
   }
 
-  function recordFailure(proxyRef, errorMessage = null) {
-    const node = findNode(proxyRef);
-    if (!node) return;
+  function recordNodeFailure(node, errorMessage = null) {
+    if (!node) return false;
     node.failureCount += 1;
     node.consecutiveFailures += 1;
     node.lastError = errorMessage ? String(errorMessage) : "proxy error";
     if (node.consecutiveFailures >= failureThreshold && cooldownMs > 0) {
       node.openUntil = now() + cooldownMs;
     }
+    return true;
+  }
+
+  function recordSuccess(proxyRef, latencyMs = null) {
+    return recordNodeSuccess(findNode(proxyRef), latencyMs);
+  }
+
+  function recordFailure(proxyRef, errorMessage = null) {
+    return recordNodeFailure(findNode(proxyRef), errorMessage);
   }
 
   async function probeAll({ timeoutMs = probeTimeoutMs } = {}) {
@@ -121,9 +129,9 @@ export function createProxyRouter({
           error,
         };
         if (reachable) {
-          recordSuccess(node.redacted, latencyMs);
+          recordNodeSuccess(node, latencyMs);
         } else {
-          recordFailure(node.redacted, error);
+          recordNodeFailure(node, error);
         }
         return normalized;
       })
@@ -179,9 +187,23 @@ export function createProxyRouter({
   }
 
   function onProxyError(event) {
-    if (event && event.proxy) {
-      recordFailure(event.proxy, event.message || event.code || "upstream error");
+    const proxyRef = event?.upstream ?? event?.proxy;
+    if (proxyRef && proxyRef !== "direct") {
+      recordFailure(proxyRef, event.message || event.code || "upstream error");
     }
+  }
+
+  function reset() {
+    for (const node of nodes) {
+      node.ewmaLatencyMs = null;
+      node.lastLatencyMs = null;
+      node.successCount = 0;
+      node.failureCount = 0;
+      node.consecutiveFailures = 0;
+      node.openUntil = 0;
+      node.lastError = null;
+    }
+    rrCursor = 0;
   }
 
   function launchOptions(sessionKey = null) {
@@ -212,9 +234,11 @@ export function createProxyRouter({
     recordSuccess,
     recordFailure,
     getOrderedProxies,
+    ordered: getOrderedProxies,
     select,
     onProxyError,
     launchOptions,
+    reset,
     stats,
   };
 }

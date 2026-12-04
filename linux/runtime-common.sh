@@ -25,7 +25,7 @@ check_platform() {
     fi
     major=${BASH_REMATCH[1]}
     minor=${BASH_REMATCH[2]}
-    (( major > 2 || (major == 2 && minor >= 28) )) || fail "检测到 $libc；官方 Node 运行时至少需要 glibc 2.28。"
+    (( 10#$major > 2 || (10#$major == 2 && 10#$minor >= 28) )) || fail "检测到 $libc；官方 Node 运行时至少需要 glibc 2.28。"
     LOCAL_NODE="$RUNTIME/node-$NODE_VERSION-linux-$NODE_ARCH"
 }
 
@@ -63,9 +63,9 @@ install_node() (
     curl --proto '=https' --proto-redir '=https' -fL --retry 2 --connect-timeout 15 --max-time 900 \
         "$url" -o "$archive" || fail "下载失败。请检查此环境能否访问 $url，然后重试。"
     if command -v sha256sum >/dev/null; then
-        digest=$(sha256sum "$archive")
+        digest=$(sha256sum < "$archive")
     elif command -v shasum >/dev/null; then
-        digest=$(shasum -a 256 "$archive")
+        digest=$(shasum -a 256 < "$archive")
     else
         fail "校验 Node 需要 sha256sum 或 shasum。"
     fi
@@ -84,7 +84,7 @@ check_payload() {
             const pkg = require(base + "/node_modules/" + name + "/package.json");
             if (pkg.version !== expected) throw Error(name + ": expected " + expected + ", got " + pkg.version);
         }
-        for (const [name, version] of [["standard-chromium-local","1.2.0"],["cloakbrowser","1.1.0-local.0"]]) {
+        for (const [name, version] of [["standard-chromium-local","1.2.0"],["cloakbrowser","1.2.0-local.0"]]) {
             const pkg = require(base + "/node_modules/" + name + "/package.json");
             if (pkg.version !== version) throw Error(name + ": expected " + version + ", got " + pkg.version);
         }
@@ -94,9 +94,9 @@ check_payload() {
 sha256_file() {
     local file="$1" digest
     if command -v sha256sum >/dev/null; then
-        digest=$(sha256sum "$file")
+        digest=$(sha256sum < "$file")
     elif command -v shasum >/dev/null; then
-        digest=$(shasum -a 256 "$file")
+        digest=$(shasum -a 256 < "$file")
     else
         fail "校验文件需要 sha256sum 或 shasum。"
     fi
@@ -127,14 +127,28 @@ extract_zip_archive() {
         unzip -oq "$archive" -d "$dest"
     elif command -v python3 >/dev/null; then
         python3 -c '
-import os, sys, zipfile
-archive, dest = sys.argv[1], sys.argv[2]
+import os, stat, sys, zipfile
+archive, dest = sys.argv[1], os.path.realpath(sys.argv[2])
+dir_modes = []
 with zipfile.ZipFile(archive, "r") as zf:
     for info in zf.infolist():
-        target = zf.extract(info, dest)
         mode = info.external_attr >> 16
+        if stat.S_ISLNK(mode):
+            raise SystemExit(f"refusing symlink entry in archive: {info.filename}")
+        norm = os.path.normpath(info.filename)
+        if os.path.isabs(info.filename) or norm == ".." or norm.startswith(".." + os.sep):
+            raise SystemExit(f"refusing unsafe path in archive: {info.filename}")
+        target = os.path.realpath(os.path.join(dest, norm))
+        if target != dest and not target.startswith(dest + os.sep):
+            raise SystemExit(f"refusing escaping path in archive: {info.filename}")
+        extracted = zf.extract(info, dest)
         if mode:
-            os.chmod(target, mode & 0o777)
+            if info.is_dir():
+                dir_modes.append((extracted, mode & 0o777))
+            elif stat.S_ISREG(mode) or (mode & 0o170000) == 0:
+                os.chmod(extracted, mode & 0o777)
+for dpath, dmode in reversed(dir_modes):
+    os.chmod(dpath, dmode)
 ' "$archive" "$dest"
     else
         fail "解压 Chromium ZIP 需要 unzip 或 python3。"
@@ -191,8 +205,8 @@ place_chromium_archive() (
     # staged tree into place, so an incomplete or wrong archive never replaces a working install.
     local archive="$1" target_dir="$2" stage backup chrome rel mode
     verify_zip_archive "$archive"
+    set -euo pipefail
     mkdir -p -- "$PLAYWRIGHT_BROWSERS_PATH" || fail "无法创建 $PLAYWRIGHT_BROWSERS_PATH。"
-    rm -rf -- "$PLAYWRIGHT_BROWSERS_PATH"/.chromium-stage.* 2>/dev/null || true
     stage=$(mktemp -d "$PLAYWRIGHT_BROWSERS_PATH/.chromium-stage.XXXXXXXX") || fail "无法在 $PLAYWRIGHT_BROWSERS_PATH 创建临时解压目录。"
     trap 'rm -rf -- "$stage"' EXIT
     mode=$(printf '%03o' $(( 0777 & ~$(umask) )))
@@ -207,10 +221,11 @@ place_chromium_archive() (
     [[ -f $stage/$rel ]] || fail "压缩包中缺少 $rel。请确认它是与 Playwright $PW_VERSION 匹配的 Chromium ZIP（Chrome for Testing linux64）。"
     chmod 755 -- "$stage/$rel" 2>/dev/null || true
     [[ -x $stage/$rel ]] || fail "解压后的 Chromium 不可执行：$stage/$rel。请检查目录是否以 noexec 方式挂载。"
-    : > "$stage/INSTALLATION_COMPLETE"
+    : > "$stage/INSTALLATION_COMPLETE" || fail "无法写入 $stage/INSTALLATION_COMPLETE。"
     backup=""
     if [[ -e $target_dir ]]; then
-        backup="${target_dir}.old.$$"
+        backup=$(mktemp -d "${target_dir}.old.XXXXXXXX") || fail "无法创建备份目录。"
+        rmdir -- "$backup"
         mv -- "$target_dir" "$backup" || fail "无法备份现有的 $target_dir。"
     fi
     if ! mv -- "$stage" "$target_dir"; then
@@ -227,7 +242,7 @@ file_size() {
 
 positive_int() {
     # positive_int <value> <default>
-    if [[ $1 =~ ^[0-9]+$ ]] && (( $1 > 0 )); then printf '%s' "$1"; else printf '%s' "$2"; fi
+    if [[ $1 =~ ^[0-9]+$ ]] && (( 10#$1 > 0 )); then printf '%s' "$((10#$1))"; else printf '%s' "$2"; fi
 }
 
 download_resumable() {
@@ -242,8 +257,8 @@ download_resumable() {
     delay=${LOCAL_CHROMIUM_DOWNLOAD_RETRY_DELAY:-3}
     [[ $delay =~ ^[0-9]+$ ]] || delay=3
     connect_timeout=20
-    if [[ ${PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT:-} =~ ^[0-9]+$ ]] && (( PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT > 0 )); then
-        connect_timeout=$(( (PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT + 999) / 1000 ))
+    if [[ ${PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT:-} =~ ^[0-9]+$ ]] && (( 10#$PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT > 0 )); then
+        connect_timeout=$(( (10#$PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT + 999) / 1000 ))
     fi
     for (( attempt = 1; attempt <= attempts; attempt++ )); do
         size=$(file_size "$archive")
@@ -299,7 +314,7 @@ install_chromium_fallback() {
     done <<< "$plan"
     [[ -n $target_dir && ${#urls[@]} -gt 0 ]] || fail "Playwright 未返回有效的 Chromium 下载信息。"
 
-    mkdir -p -- "$RUNTIME/.downloads"
+    mkdir -p -- "$RUNTIME/.downloads" || fail "无法创建下载缓存目录 $RUNTIME/.downloads。"
     archive="$RUNTIME/.downloads/$(basename -- "$target_dir")-$(basename -- "${urls[0]%%\?*}")"
     printf 'Chromium 目标目录：%s\n分片文件：%s\n候选下载源（按顺序）：\n' "$target_dir" "$archive"
     printf '  %s\n' "${urls[@]}"
