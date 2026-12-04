@@ -15,6 +15,27 @@ function makeFakeBrowser(pid = 999999) {
 }
 
 describe("browser concurrency pool and memory watchdog", () => {
+  it("closes a browser that finishes launching after pool.close()", async () => {
+    let resolveLaunch;
+    const gate = new Promise(resolve => { resolveLaunch = resolve; });
+    const browser = makeFakeBrowser(0);
+    const pool = createBrowserPool({
+      maxConcurrent: 1,
+      registerSignalCleanup: false,
+      launcher: async () => { await gate; return browser; },
+    });
+
+    const acquiring = pool.acquire();
+    await new Promise(resolve => setTimeout(resolve, 20)); // acquire is now inside the launcher
+    await pool.close();
+    resolveLaunch();
+
+    await assert.rejects(() => acquiring, /closed/i);
+    assert.ok(browser.isClosed(), "the late-launched browser must be closed, not leaked");
+    assert.equal(pool.stats().active, 0);
+    assert.equal(pool.stats().totalLaunched, 0);
+  });
+
   it("measures current process tree RSS on Linux", () => {
     if (process.platform !== "linux") return;
     const rss = getProcessTreeRssMB(process.pid);

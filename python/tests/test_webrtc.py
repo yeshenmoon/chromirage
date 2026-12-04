@@ -60,6 +60,16 @@ class WebrtcLaunchArgsTests(unittest.TestCase):
                     self.driver.chromium.launch_persistent_context.call_args.kwargs["args"], ["--no-proxy-server", FLAG]
                 )
 
+    def test_explicit_false_beats_proxy_auto_policy(self):
+        # Under proxy + stealth the automatic WebRTC policy engages only when the option is absent;
+        # an explicit False must win (parity with the JS SDK's webrtcLeakPrevention: false).
+        with client.launch(proxy="http://127.0.0.1:9", stealth=True):
+            self.assertIn(FLAG, self.driver.chromium.launch.call_args.kwargs.get("args", []))
+        with client.launch(proxy="http://127.0.0.1:9", stealth=True, webrtc_leak_prevention=False):
+            self.assertNotIn(FLAG, self.driver.chromium.launch.call_args.kwargs.get("args", []))
+        with client.launch(proxy="http://127.0.0.1:9", stealth=True, webrtc_leak_prevention=True):
+            self.assertIn(FLAG, self.driver.chromium.launch.call_args.kwargs.get("args", []))
+
     def test_invalid_value_and_raw_args_rejected(self):
         self.driver.chromium.launch.reset_mock()
         with self.assertRaises(TypeError):

@@ -266,6 +266,17 @@ class BrowserPool:
         except Exception:
             self._sem.release()
             raise
+        if self._closed:
+            # close() ran while the launch was in flight; don't leave a browser the pool no longer
+            # tracks running until the caller's with-block happens to exit.
+            self._sem.release()
+            try:
+                browser.close()
+            except Exception:
+                pid = _extract_browser_pid_sync(browser)
+                if pid:
+                    kill_process_tree(pid, force=True)
+            raise RuntimeError("BrowserPool is closed")
         pid = _extract_browser_pid_sync(browser)
         key = id(browser)
         with self._lock:
@@ -433,6 +444,16 @@ class AsyncBrowserPool:
         except Exception:
             self._sem.release()
             raise
+        if self._closed:
+            # aclose() ran while the launch was in flight; close the untracked browser now.
+            self._sem.release()
+            try:
+                await browser.close()
+            except Exception:
+                pid = await _extract_browser_pid_async(browser)
+                if pid:
+                    kill_process_tree(pid, force=True)
+            raise RuntimeError("AsyncBrowserPool is closed")
         pid = await _extract_browser_pid_async(browser)
         key = id(browser)
         self._total_launched += 1

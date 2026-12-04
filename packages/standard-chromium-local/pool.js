@@ -263,6 +263,21 @@ export function createBrowserPool({
       throw err;
     }
 
+    // The pool may have been closed while the launch was in flight. Handing back a browser the
+    // pool no longer tracks would leak it (close() already ran and will not run again), so close
+    // it here, release the slot and surface the closed state to the caller.
+    if (closed) {
+      inFlight = Math.max(0, inFlight - 1);
+      const pid = await extractBrowserPid(browser);
+      try {
+        await browser.close();
+      } catch {
+        if (pid) killProcessTree(pid, { force: true });
+      }
+      drainQueue();
+      throw new Error("BrowserPool is closed");
+    }
+
     totalLaunched += 1;
     const pid = await extractBrowserPid(browser);
     const entry = { pid, launchedAt: Date.now(), closing: false, released: false };

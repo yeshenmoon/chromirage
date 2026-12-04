@@ -1009,10 +1009,21 @@ def _prepare_page_identity(
     }
 
 
-def _auto_webrtc_policy(explicit: str | None, stealth_option: dict[str, Any] | None, bridge: Any) -> str | None:
-    """Under a proxy the page-level filter alone is not enough; mirror the JS auto policy."""
+def _auto_webrtc_policy(
+    explicit: str | None,
+    stealth_option: dict[str, Any] | None,
+    bridge: Any,
+    explicit_off: bool = False,
+) -> str | None:
+    """Under a proxy the page-level filter alone is not enough; mirror the JS auto policy.
+
+    An explicit ``webrtc_leak_prevention=False`` must beat the proxy-driven automatic policy;
+    only an absent option (UNSET) lets the automatic switch engage.
+    """
     if explicit:
         return explicit
+    if explicit_off:
+        return None
     stealth_webrtc = bool(stealth_option and stealth_option["settings"].get("webrtc", True))
     return "disable_non_proxied_udp" if bridge is not None and stealth_webrtc else None
 
@@ -1091,7 +1102,7 @@ def launch(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
-    webrtc_leak_prevention: Any = False,
+    webrtc_leak_prevention: Any = UNSET,
     stealth: Any = None,
     fingerprint: Any = None,
     **options: Any,
@@ -1106,7 +1117,7 @@ def launch(
     _identity_dir = None
     explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(None if webrtc_leak_prevention is UNSET else webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
     fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
@@ -1115,7 +1126,7 @@ def launch(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
     geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
-    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge, webrtc_leak_prevention is False)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
@@ -1176,7 +1187,7 @@ async def launch_async(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
-    webrtc_leak_prevention: Any = False,
+    webrtc_leak_prevention: Any = UNSET,
     stealth: Any = None,
     fingerprint: Any = None,
     **options: Any,
@@ -1191,7 +1202,7 @@ async def launch_async(
     _identity_dir = None
     explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(None if webrtc_leak_prevention is UNSET else webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
     fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
@@ -1200,7 +1211,7 @@ async def launch_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
     geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
-    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge, webrtc_leak_prevention is False)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
@@ -1265,7 +1276,7 @@ def launch_context(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
-    webrtc_leak_prevention: Any = False,
+    webrtc_leak_prevention: Any = UNSET,
     stealth: Any = None,
     fingerprint: Any = None,
     **options: Any,
@@ -1280,7 +1291,7 @@ def launch_context(
     _identity_dir = None
     explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(None if webrtc_leak_prevention is UNSET else webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
     fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
@@ -1289,7 +1300,7 @@ def launch_context(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
     geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
-    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge, webrtc_leak_prevention is False)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
@@ -1346,7 +1357,7 @@ async def launch_context_async(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
-    webrtc_leak_prevention: Any = False,
+    webrtc_leak_prevention: Any = UNSET,
     stealth: Any = None,
     fingerprint: Any = None,
     **options: Any,
@@ -1361,7 +1372,7 @@ async def launch_context_async(
     _identity_dir = None
     explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(None if webrtc_leak_prevention is UNSET else webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
     fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
@@ -1370,7 +1381,7 @@ async def launch_context_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
     geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
-    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge, webrtc_leak_prevention is False)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
@@ -1432,7 +1443,7 @@ def launch_persistent_context(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
-    webrtc_leak_prevention: Any = False,
+    webrtc_leak_prevention: Any = UNSET,
     stealth: Any = None,
     fingerprint: Any = None,
     **options: Any,
@@ -1448,7 +1459,7 @@ def launch_persistent_context(
     _identity_dir = user_data_dir
     explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(None if webrtc_leak_prevention is UNSET else webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
     fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
@@ -1457,7 +1468,7 @@ def launch_persistent_context(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
     geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
-    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge, webrtc_leak_prevention is False)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None
@@ -1512,7 +1523,7 @@ async def launch_persistent_context_async(
     on_proxy_error: Any = None,
     ca_cert_path: str | os.PathLike | None = None,
     xvfb: Any = False,
-    webrtc_leak_prevention: Any = False,
+    webrtc_leak_prevention: Any = UNSET,
     stealth: Any = None,
     fingerprint: Any = None,
     **options: Any,
@@ -1528,7 +1539,7 @@ async def launch_persistent_context_async(
     _identity_dir = user_data_dir
     explicit_geoip_cfg = validate_geoip_option(None if geoip is UNSET else geoip)
     _validate_proxy_callbacks(proxy_health_check, on_proxy_error)
-    explicit_webrtc_policy = resolve_webrtc_policy(webrtc_leak_prevention)
+    explicit_webrtc_policy = resolve_webrtc_policy(None if webrtc_leak_prevention is UNSET else webrtc_leak_prevention)
     stealth_option = resolve_stealth_option(stealth)
     fingerprint_option = resolve_fingerprint_option(fingerprint)
     ca_trust = _resolve_ca_trust(ca_cert_path)
@@ -1537,7 +1548,7 @@ async def launch_persistent_context_async(
         proxy_plan, health_check=proxy_health_check, on_proxy_error=on_proxy_error, ca_trust=ca_trust
     )
     geoip_cfg = _auto_geoip_config(explicit_geoip_cfg, fingerprint_option, explicit_region, bridge, geoip is False)
-    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge)
+    webrtc_policy = _auto_webrtc_policy(explicit_webrtc_policy, stealth_option, bridge, webrtc_leak_prevention is False)
     launch_patch = _with_trust_args(launch_patch, ca_trust, webrtc_policy)
     xvfb_session: XvfbSession | None = None
     exit_geo: dict[str, Any] | None = None

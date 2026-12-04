@@ -141,3 +141,59 @@ class BrowserPoolTests(unittest.TestCase):
 
     async def _make_async_launcher(self, **kw):
         return _FakeAsyncBrowser()
+
+    def test_sync_pool_close_during_launch_closes_browser(self):
+        gate = threading.Event()
+        browser = _FakeBrowser()
+
+        def launcher(**kw):
+            gate.wait(5)
+            return browser
+
+        pool = client.BrowserPool(max_concurrent=1, launcher=launcher)
+        outcome = {}
+
+        def worker():
+            try:
+                with pool.acquire():
+                    outcome["ok"] = True
+            except RuntimeError as exc:
+                outcome["err"] = str(exc)
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        time.sleep(0.05)  # acquire is now blocked inside the launcher
+        pool.close()
+        gate.set()
+        thread.join(5)
+        self.assertIn("closed", outcome.get("err", ""))
+        self.assertTrue(browser.closed)
+        self.assertEqual(pool.stats()["active"], 0)
+        self.assertEqual(pool.stats()["total_launched"], 0)
+
+    def test_async_pool_close_during_launch_closes_browser(self):
+        async def scenario():
+            gate = asyncio.Event()
+            browser = _FakeAsyncBrowser()
+
+            async def launcher(**kw):
+                await gate.wait()
+                return browser
+
+            pool = client.AsyncBrowserPool(max_concurrent=1, launcher=launcher)
+
+            async def worker():
+                async with pool.acquire():
+                    return "ok"
+
+            task = asyncio.create_task(worker())
+            await asyncio.sleep(0.05)
+            await pool.aclose()
+            gate.set()
+            with self.assertRaises(RuntimeError):
+                await task
+            self.assertTrue(browser.closed)
+            self.assertEqual(pool.stats()["active"], 0)
+            self.assertEqual(pool.stats()["total_launched"], 0)
+
+        asyncio.run(scenario())
