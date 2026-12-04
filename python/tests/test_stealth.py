@@ -35,9 +35,9 @@ class StealthOptionTests(unittest.TestCase):
             resolve_stealth_option({"bogus": True})
         with self.assertRaisesRegex(TypeError, "stealth.webdriver must be a boolean"):
             resolve_stealth_option({"webdriver": 1})
-        with self.assertRaisesRegex(TypeError, "non-empty array"):
+        with self.assertRaisesRegex(TypeError, "non-empty list of plugin names"):
             resolve_stealth_option({"plugins": []})
-        with self.assertRaisesRegex(TypeError, "non-empty array"):
+        with self.assertRaisesRegex(TypeError, "non-empty list of plugin names"):
             resolve_stealth_option({"plugins": "PDF Viewer"})
 
         # ``plugins: False`` is documented as "turn the layer off" and must not be rejected. It is carried on

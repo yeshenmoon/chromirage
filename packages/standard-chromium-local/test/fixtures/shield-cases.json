@@ -1,0 +1,235 @@
+{
+  "comment": "Shared shield-classification fixtures. Both SDKs run these and must produce identical verdicts. Kept as data so neither implementation owns the truth.",
+  "cases": [
+    {
+      "name": "cloudflare managed challenge",
+      "input": {
+        "status": 403,
+        "headers": {
+          "cf-ray": "a642fe558f685f2c-SIN",
+          "cf-mitigated": "challenge"
+        },
+        "cookies": [
+          "cf_clearance",
+          "__cf_bm"
+        ],
+        "title": "Just a moment...",
+        "html": "<script src=\"/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1\"></script>",
+        "text": "Performing security verification"
+      },
+      "expect": {
+        "vendor": "cloudflare",
+        "kind": "challenge",
+        "embedded": false
+      }
+    },
+    {
+      "name": "datadome challenge",
+      "input": {
+        "status": 403,
+        "headers": {
+          "x-datadome": "protected"
+        },
+        "cookies": [
+          {
+            "name": "datadome"
+          }
+        ],
+        "html": "<iframe src=\"https://geo.captcha-delivery.com/captcha/?initialCid=x\"></iframe>",
+        "title": "Access to this page has been denied",
+        "text": "Access to this page has been denied"
+      },
+      "expect": {
+        "vendor": "datadome",
+        "kind": "challenge",
+        "embedded": false
+      }
+    },
+    {
+      "name": "datadome behind cloudflare cdn",
+      "input": {
+        "status": 200,
+        "headers": {
+          "cf-ray": "abc-SIN"
+        },
+        "cookies": [
+          "__cf_bm",
+          "datadome"
+        ],
+        "title": "The official shop",
+        "html": "<html>real content</html>",
+        "text": "Real shop content"
+      },
+      "expect": {
+        "vendor": "datadome",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "akamai bot manager",
+      "input": {
+        "status": 403,
+        "cookies": [
+          "_abck",
+          "bm_sz",
+          "ak_bmsc"
+        ],
+        "html": "<p>Reference #18.3f2a1b4c.1733270000.1a2b3c4d</p>"
+      },
+      "expect": {
+        "vendor": "akamai",
+        "kind": "challenge",
+        "embedded": false
+      }
+    },
+    {
+      "name": "kasada rate limit",
+      "input": {
+        "status": 429,
+        "headers": {
+          "x-kpsdk-ct": "abc"
+        },
+        "cookies": [
+          "kp_uidz-1"
+        ]
+      },
+      "expect": {
+        "vendor": "kasada",
+        "kind": "rate-limit",
+        "embedded": false
+      }
+    },
+    {
+      "name": "perimeterx challenge",
+      "input": {
+        "status": 403,
+        "cookies": [
+          "_px3",
+          "_pxhd"
+        ],
+        "html": "<script src=\"/px-captcha/init.js\"></script>",
+        "text": "Press & Hold to confirm you are a human"
+      },
+      "expect": {
+        "vendor": "perimeterx",
+        "kind": "challenge",
+        "embedded": false
+      }
+    },
+    {
+      "name": "imperva incapsula",
+      "input": {
+        "status": 403,
+        "cookies": [
+          "incap_ses_123_456",
+          "visid_incap_789"
+        ],
+        "html": "<script src=\"/_Incapsula_Resource?SWJIYLWA=1\"></script>",
+        "text": "Please wait while we verify your browser"
+      },
+      "expect": {
+        "vendor": "imperva",
+        "kind": "challenge",
+        "embedded": false
+      }
+    },
+    {
+      "name": "aws waf",
+      "input": {
+        "status": 405,
+        "cookies": [
+          "aws-waf-token"
+        ],
+        "html": "<script src=\"https://abc.token.awswaf.com/abc/challenge.js\"></script>"
+      },
+      "expect": {
+        "vendor": "aws-waf",
+        "kind": "challenge",
+        "embedded": false
+      }
+    },
+    {
+      "name": "plain page",
+      "input": {
+        "status": 200,
+        "title": "Example Domain",
+        "html": "<h1>Example Domain</h1>"
+      },
+      "expect": {
+        "vendor": "none",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "page that embeds turnstile",
+      "input": {
+        "status": 200,
+        "title": "My shop",
+        "html": "<div class=\"cf-turnstile\"></div><script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\"></script>",
+        "text": "My shop home page"
+      },
+      "expect": {
+        "vendor": "cloudflare",
+        "kind": "ok",
+        "embedded": true
+      }
+    },
+    {
+      "name": "ordinary page whose scripts mention forbidden",
+      "input": {
+        "status": 200,
+        "title": "My shop",
+        "html": "<script>var err=\"Access denied\";var l=\"rate limit\";</script><p>Welcome</p>",
+        "text": "Welcome to my shop"
+      },
+      "expect": {
+        "vendor": "none",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "bigip rejection",
+      "input": {
+        "status": 403,
+        "html": "<html><body>The requested URL was rejected. Please consult with your administrator.</body></html>",
+        "text": "The requested URL was rejected. Please consult with your administrator."
+      },
+      "expect": {
+        "vendor": "bigip",
+        "kind": "block",
+        "embedded": false
+      }
+    },
+    {
+      "name": "playwright flat headers and cookie string",
+      "input": {
+        "headers": [
+          "cf-ray",
+          "abc-SIN",
+          "content-type",
+          "text/html"
+        ],
+        "cookies": "__cf_bm=1; cf_clearance=2; other=3"
+      },
+      "expect": {
+        "vendor": "cloudflare",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "status only",
+      "input": {
+        "status": 503
+      },
+      "expect": {
+        "vendor": "none",
+        "kind": "challenge",
+        "embedded": false
+      }
+    }
+  ]
+}

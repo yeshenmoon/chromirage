@@ -138,6 +138,21 @@ from ._challenge import (
     visit_with_challenge_async,
 )
 from ._webrtc import chromium_webrtc_args, resolve_webrtc_policy
+from ._shields import (
+    SHIELD_VENDORS,
+    classify_shield,
+    is_retryable_shield,
+    is_shielded,
+)
+from ._shield_wait import (
+    DEFAULT_SHIELD_POLL_MS,
+    DEFAULT_SHIELD_TIMEOUT_MS,
+    actions_for_shield,
+    read_shield_observation,
+    read_shield_observation_async,
+    settle_shield,
+    settle_shield_async,
+)
 
 __all__ = [
     "Browser", "AsyncBrowser", "BrowserContext", "AsyncBrowserContext",
@@ -160,6 +175,10 @@ __all__ = [
     "solve_turnstile", "solve_turnstile_async", "visit_with_challenge", "visit_with_challenge_async",
     "reuse_clearance", "remember_clearance", "current_exit_ip", "current_exit_ip_async",
     "wait_for_stable_widget", "wait_for_stable_widget_async",
+    # cross-shield identification + settlement
+    "SHIELD_VENDORS", "classify_shield", "is_shielded", "is_retryable_shield",
+    "DEFAULT_SHIELD_TIMEOUT_MS", "DEFAULT_SHIELD_POLL_MS", "actions_for_shield",
+    "read_shield_observation", "read_shield_observation_async", "settle_shield", "settle_shield_async",
     # clearance diagnosis (post-clearance re-challenge attribution)
     "CLEARANCE_COOKIE", "CLEARANCE_BUNDLE_COOKIE", "CLEARANCE_RECHALLENGE_CODE", "CLEARANCE_ATTRIBUTION",
     "FINALIZE_GRACE_MS", "MIN_INTERACTION_DELAY_MS", "HANDOFF_IDLE_MS", "WIDGET_STABLE_MS",

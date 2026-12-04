@@ -85,6 +85,15 @@ export {
   userAgentFor,
 } from "./fingerprint.js";
 export { buildStealthScript, notificationPermissionFrom, resolveStealthOption } from "./stealth.js";
+export { SHIELD_VENDORS, classifyShield, isRetryableShield, isShielded } from "./shields.js";
+export {
+  DEFAULT_SHIELD_POLL_MS,
+  DEFAULT_SHIELD_TIMEOUT_MS,
+  actionsForShield,
+  pressAndHold,
+  readShieldObservation,
+  settleShield,
+} from "./shield-wait.js";
 export {
   FINGERPRINT_COHERENCE_SOURCE,
   FINGERPRINT_SNAPSHOT_SOURCE,

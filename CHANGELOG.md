@@ -147,6 +147,42 @@ the challenge: the flow was changed to stop interrupting it and to report precis
    - Files: `packages/standard-chromium-local/clearance.js`, `behavior.js`, `challenge.js`, `diagnostics.js`,
      `python/src/local_chromium/_clearance.py`, `_behavior.py`, `_challenge.py`, `_diagnostics.py`.
 
+### Cross-shield identification and a reproducible benchmark
+
+Everything above is Cloudflare-specific because Cloudflare was the original target. This section generalises
+the detector and adds the evidence needed to say, per vendor, whether a site can be automated through.
+
+1. **Vendor classifier (`shields.js`)** — `classifyShield({status, headers, cookies, title, text, html})`
+   returns `{vendor, kind, confidence, embedded, evidence, retryable, status}` and covers Cloudflare, DataDome,
+   Akamai Bot Manager, Kasada, PerimeterX/HUMAN, Imperva/Incapsula, AWS WAF, Sucuri and F5 BIG-IP. It is pure
+   data in / data out, so the same rules run in JS and Python and the same fixtures assert both.
+   - Three rules were needed to make it correct, each found by running it against live sites:
+     - **A vendor on the wire is not the vendor in front.** Hermès serves `cf-ray` and `__cf_bm` because
+       Cloudflare is its CDN, but the shield that decides the verdict is DataDome (`datadome` cookie). Cloudflare
+       is therefore only reported when no real bot-management vendor matches.
+     - **Phrase markers must be matched against visible text, not raw HTML.** Discord Status and Walmart were
+       classified as challenges because their own scripts contain the words "captcha" / "verify". `kind` now
+       reads title + `innerText`; the raw HTML is only used for structural markers (`id="challenge-stage"`,
+       `px-captcha`, `_Incapsula_Resource`, ...).
+     - **Block wording needs an error status.** Ordinary pages say "access denied" in their own copy, so
+       `block` requires `status >= 400`. Akamai's "Access Denied" + `Reference #` is a block (not retryable);
+       a 429 is a bare rate limit.
+2. **Settlement for non-Cloudflare shields (`shield-wait.js`)** — `settleShield(page)` waits for a challenge
+   to clear and interacts only when the vendor actually shows a control: a user-like press-and-hold for
+   PerimeterX, a small scroll for DataDome/Imperva, a pointer nudge otherwise. It stops immediately on a
+   non-retryable block and once the page has gone `stallMs * 2` without changing, so a stubborn page yields a
+   verdict instead of a spin. `readShieldObservation()` is the matching page reader.
+3. **Benchmark (`benchmark.js`, `benchmark-targets.js`, `benchmark-cli.mjs`)** — 21 landing pages across all
+   nine vendors, `N` rounds each (default 2, because a single Cloudflare run swings from 0/5 to 3/3 within
+   minutes), judged by `classifyShield` and by the site's own content. Results are a JSON snapshot with per-vendor
+   totals, `permanentlyBlocked()` lists never-passed targets with the observed shape, and `diffSnapshots()`
+   reports a per-target regression so the CLI can gate on `--baseline`. Run `node benchmark-cli.mjs --mode stock`
+   for a stock-Playwright control, `--no-settle` for the raw first look, `--proxy` for a specific exit.
+4. **`classifyPageObservation().shield`** — the existing diagnostics result now also carries the shield verdict,
+   so `diagnosePage()` reports which vendor handled the response alongside the Cloudflare-centric status.
+5. **Shared fixtures** — `test/fixtures/shield-cases.json` is asserted by both `test/shields.test.mjs` and
+   `python/tests/test_shields.py`, so the two SDKs cannot drift.
+
 ### Python SDK parity
 
 The Python entry points now accept `stealth=` and `fingerprint=` (same semantics and same `TypeError`
@@ -236,6 +272,14 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | Live `nowsecure.nl` (baseline, 2 rounds) | `cleared: true`, `layer: ok` — and now correctly labelled `interstitialFalsePositive: true` instead of being reported as a re-challenge |
 | Feature-off parity | every new path is read-only or gated on a detected challenge: with no challenge, no probe runs and no navigation is added, so 1.1 behaviour is unchanged |
 | HTML-heuristic false positive | a local site that loads the challenge script on its own page is `cleared: true`, `layer: ok`, `rechallenge: null` with the real browser; a non-challenge title makes `attributeClearanceRechallenge()` return `null` |
+| Cross-shield classifier (unit + shared fixtures) | 15 JS assertions and 19 Python assertions on `test/fixtures/shield-cases.json`, byte-for-byte agreement between the two SDKs; junk inputs (`undefined`, `null`, `{headers:null}`, `{cookies:5}`, `{html:42}`, `{status:NaN}`) never throw |
+| Cross-shield classifier (live) | three rule fixes were found only by running it: Hermès serves `cf-ray` + `__cf_bm` **and** `datadome`, and the verdict now names DataDome; Discord Status (200, 1375 chars) and Walmart (200, 4000 chars) are no longer "challenges" just because their scripts contain "captcha"; Akamai's `Access Denied` + `Reference #` is a `block`, not a retryable challenge |
+| Cross-shield benchmark, 2 rounds, macOS direct (`bench/baseline.json`) | **16/23 targets solvable, 32/46 attempts (70%)** — Cloudflare 4/6 (8/12), DataDome 2/4 (4/8), Akamai 4/4 (8/8), Kasada 1/2 (2/4), PerimeterX 1/3 (2/6), Imperva 1/1 (2/2), AWS WAF 2/2 (4/4), unshielded control 1/1 (2/2); every passing target passed **both** rounds |
+| Cross-shield benchmark, 1 round vs 2 rounds | the single-round run scored 15/23 and the 2-round run 16/23 on the same targets, and `nopecha` has swung 0/5 → 3/3 within minutes on one exit, so the default is 2 rounds and the diff is per target rather than one average |
+| Settlement actually helping | `cf-nowsecure` went 0/1 → 1/1 once `settleShield` was allowed to wait; `px-zillow` and `dd-etsy` were unchanged, which is what produced the `control-not-rendered` / `captcha-required` reasons instead of a vague failure |
+| Documented-impossible list (`bench/blocked-targets.json`) | 7 targets with a measured reason (`challenge-never-completes` ×3, `control-not-rendered`, `captcha-required`, `puzzle-required`, `connection-closed`); the audit splits these from new failures, exits 1 on a new one, and reports a documented target that starts passing |
+| Python parity | 28 assertions across `test_shields.py` / `test_shield_wait.py` (sync **and** async settlement, press-and-hold emits move→down→up); full Python suite 148 pass / 0 fail / 10 skipped with the system browser path |
+| Regression suites | JS: 149 pass / 0 fail / 1 skipped (offline + behaviour batch), then `fingerprint` 15/15, `concurrency`+`pool`+`proxy` 19/19, `runtime`+`tls`+`webrtc`+`router` 13/13, `profiles`+`geoip`+`network-doctor`+`proxy-diagnostics` 15/17 (2 skipped) |
 
 ### Known limits
 

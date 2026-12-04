@@ -195,8 +195,81 @@ const result = await visitWithChallenge(page, targetUrl);
 ### 验收与限制
 
 - doctor.sh --network --stealth 会为每个站点标注 layer：transport / proxy / tls / challenge / fingerprint / stealth；卡在哪一层一眼可见，不必自己猜。
-- 限制（如实记录）：只支持 JS SDK 与 Linux 诊断脚本，Python SDK 暂无这些开关；字体只伪造 measureText / document.fonts.check 的可见性，不安装真实字体文件；Canvas 噪声幅度为 ±1，且只改已绘制像素；假 MediaStream 没有真实帧（video.srcObject 会黑屏，仅用于结构/枚举类检测），只在没有采集设备或权限被拒时启用；Worker 的 blob 注入在 30s 后回收，期间 self.location 被还原但 Worker 内部脚本 URL 仍是 blob；cf_clearance 绑定仍是建议性判断，命中不代表站点一定接受。WebRTC 现在代理下会自动同时打开页面过滤与 Chromium 原生策略（显式 webrtcLeakPrevention 优先，stealth.webrtc:false 两者都关），不再需要手工配两处。
+- 限制（如实记录）：字体只伪造 measureText / document.fonts.check 的可见性，不安装真实字体文件；Canvas 噪声幅度为 ±1，且只改已绘制像素；假 MediaStream 没有真实帧（video.srcObject 会黑屏，仅用于结构/枚举类检测），只在没有采集设备或权限被拒时启用；Worker 的 blob 注入在 30s 后回收，期间 self.location 被还原但 Worker 内部脚本 URL 仍是 blob；cf_clearance 绑定仍是建议性判断，命中不代表站点一定接受。WebRTC 现在代理下会自动同时打开页面过滤与 Chromium 原生策略（显式 webrtcLeakPrevention 优先，stealth.webrtc:false 两者都关），不再需要手工配两处。
 - 实测（macOS，Chromium 159.0.8154.6）：全开后自检 32/32 断言通过（含 getUserMedia 实解与 userAgentData 存在性）；关闭时 navigator.webdriver 仍为 true 且无注入；两个 profile 的 Canvas/Audio 哈希必然不同、同 profile 重启后逐字节相同；bot.sannysoft.com 关闭时 4 项失败、全开后连跑三次 0 失败 0 警告。
+
+### 跨盾识别与跨盾基准（`shields.js`、`shield-wait.js`、`benchmark.js`）
+
+上面的行为引擎只懂 Cloudflare。这一层补上其余厂商的识别与处置，并把"能不能自动过"变成可复现的证据。
+
+**识别**。`classifyShield({ status, headers, cookies, title, text, html })` 是纯函数，返回
+`{ vendor, kind, confidence, embedded, evidence, retryable, status }`：
+
+```js
+import { classifyShield, isShielded } from "standard-chromium-local";
+
+const verdict = classifyShield({
+  status: 403,
+  headers: page.headers(),
+  cookies: cookieNames,
+  title: await page.title(),
+  text: await page.innerText("body"),
+  html: await page.content(),
+});
+// { vendor: "datadome", kind: "challenge", confidence: 1, embedded: false, retryable: true, ... }
+isShielded(verdict); // true
+```
+
+- `vendor`：`cloudflare | datadome | akamai | kasada | perimeterx | imperva | aws-waf | sucuri | bigip | none`
+- `kind`：`ok`（没有要做的）/ `challenge`（可解，值得等）/ `block`（硬拒绝）/ `rate-limit`（退避）
+- `retryable`：`false` 表示重试无益（例如 `The requested URL was rejected` 这类规则拒绝）。
+- 三条实测得出的规则：① Cloudflare 常只是前置 CDN，Hermès 同时有 `cf-ray` 和 `datadome`，报的是后者；
+  ② 短语标记只匹配标题与可见文本，否则脚本里带 "captcha" 的正常页面会被误判（Discord Status、Walmart 踩过）；
+  ③ block 措辞要求 HTTP ≥ 400，因为正常页面自己也会写 "access denied"。
+- `classifyPageObservation()` 的返回值现在也带 `shield` 字段，`diagnosePage()` 一并报告。
+
+**处置**。`settleShield(page)` 等待非 Cloudflare 挑战自行消解，只在厂商确实渲染了控件时才动手：
+PerimeterX 用拟人化的 press-and-hold（先移动、按下、持续按住、松开），DataDome/Imperva 做小幅滚动，
+其余只做指针微动。硬拒绝立刻返回，页面 `stallMs * 2` 不变即停止，所以卡死的页面会给出结论而不是空转。
+
+```js
+import { settleShield } from "standard-chromium-local";
+
+const outcome = await settleShield(page, { status: response.status(), timeoutMs: 25_000 });
+// { cleared: true|false, verdict, waitedMs, actions: ["hold"], reason: "ok" | "hard-block" | "stalled" | "timeout" }
+```
+
+**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 23 个落地页，默认每站跑 2 轮（单轮波动大：同一出口上
+`nopecha` 曾在几分钟内从 0/5 变 3/3），用 `classifyShield` 加"页面是否有真实内容"双重判定：
+
+```sh
+node benchmark-cli.mjs                                   # SDK 模式，2 轮
+node benchmark-cli.mjs --mode stock                      # 原版 Playwright 作对照
+node benchmark-cli.mjs --no-settle                       # 只看第一眼，不做处置
+node benchmark-cli.mjs --vendor datadome,akamai --rounds 3
+node benchmark-cli.mjs --proxy socks5://127.0.0.1:17023  # 指定住宅出口
+node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
+```
+
+2 轮基线（`bench/baseline.json`，macOS 本机直连）：
+
+| 盾 | 站点 | 尝试通过 |
+|---|---|---|
+| Cloudflare | 4/6 | 8/12 |
+| DataDome | 2/4 | 4/8 |
+| Akamai | 4/4 | 8/8 |
+| Kasada | 1/2 | 2/4 |
+| PerimeterX/HUMAN | 1/3 | 2/6 |
+| Imperva | 1/1 | 2/2 |
+| AWS WAF | 2/2 | 4/4 |
+| 无盾对照 | 1/1 | 2/2 |
+| **合计** | **16/23** | **32/46 (70%)** |
+
+过不了的 7 个站点连原因记进 `bench/blocked-targets.json`，基准运行会区分"已记录的预期失败"与"新失败"：
+新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单缩短，
+清单因此不会腐烂。原因分类：`challenge-never-completes`（挑战组件从不挂载，等多久都没用，如 nopecha）、
+`control-not-rendered`（容器在但可交互控件是 `display:none`，如 Zillow）、`captcha-required`（需解谜，如 Etsy）、
+`puzzle-required`（只有文字提示，如 Fiverr）、`connection-closed`（源站直接断连，如 Foot Locker）。
 
 ## 能力边界声明
 

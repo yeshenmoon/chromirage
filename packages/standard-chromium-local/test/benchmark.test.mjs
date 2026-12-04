@@ -1,0 +1,285 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  judgeObservation,
+  observeTarget,
+  runBenchmark,
+  summarize,
+  permanentlyBlocked,
+  diffSnapshots,
+  auditAgainstBlockedList,
+  DEFAULT_ROUNDS,
+} from "../benchmark.js";
+import { BENCHMARK_TARGETS, targetsByVendor } from "../benchmark-targets.js";
+
+/** Minimal page double: `goto` returns a status/headers, `evaluate` returns the snapshot. */
+function mockPage({ status = 200, headers = {}, title = "Site", text = "x".repeat(400), html = "<html></html>" } = {}) {
+  return {
+    goto: async () => ({ status: () => status, headers: () => headers }),
+    waitForTimeout: async () => {},
+    evaluate: async () => ({ title, html, text, url: "https://example.test/", visible: text.length }),
+    context: () => ({ cookies: async () => [] }),
+  };
+}
+
+const target = { id: "t1", vendor: "cloudflare", url: "https://example.test/", expect: "content" };
+
+describe("judgeObservation", () => {
+  it("passes a page with real content and no shield", () => {
+    const r = judgeObservation(
+      { status: 200, headers: {}, cookies: [], snapshot: { title: "Site", html: "<html></html>", text: "y".repeat(400), url: "https://example.test/" }, navigationError: null },
+      target
+    );
+    assert.equal(r.passed, true);
+    assert.equal(r.verdict.vendor, "none");
+  });
+
+  it("fails a cloudflare interstitial", () => {
+    const r = judgeObservation(
+      {
+        status: 403,
+        headers: { "cf-ray": "abc-SIN", "cf-mitigated": "challenge" },
+        cookies: ["cf_clearance"],
+        snapshot: { title: "Just a moment...", html: '<script src="/cdn-cgi/challenge-platform/h/g/x"></script>', text: "Performing security verification", url: "https://example.test/" },
+        navigationError: null,
+      },
+      target
+    );
+    assert.equal(r.passed, false);
+    assert.equal(r.verdict.vendor, "cloudflare");
+    assert.equal(r.observable.shielded, true);
+  });
+
+  it("fails a datadome captcha page", () => {
+    const r = judgeObservation(
+      {
+        status: 403,
+        headers: { "x-datadome": "protected" },
+        cookies: ["datadome"],
+        snapshot: { title: "Access to this page has been denied", html: "<iframe src='https://geo.captcha-delivery.com/x'></iframe>", text: "Access to this page has been denied because we believe you are using automation tools.", url: "https://x.test/" },
+        navigationError: null,
+      },
+      target
+    );
+    assert.equal(r.passed, false);
+    assert.equal(r.verdict.vendor, "datadome");
+  });
+
+  it("treats a page that merely embeds Turnstile as usable", () => {
+    const r = judgeObservation(
+      {
+        status: 200,
+        headers: {},
+        cookies: [],
+        snapshot: { title: "My shop", html: '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>', text: "z".repeat(500), url: "https://x.test/" },
+        navigationError: null,
+      },
+      target
+    );
+    assert.equal(r.passed, true);
+    assert.equal(r.verdict.embedded, true);
+  });
+
+  it("honours expect:status for pages without stable text", () => {
+    const t = { ...target, expect: "status" };
+    const r = judgeObservation(
+      { status: 200, headers: {}, cookies: [], snapshot: { title: "", html: "", text: "", url: "https://x.test/" }, navigationError: null },
+      t
+    );
+    assert.equal(r.passed, true);
+  });
+
+  it("fails on a navigation error", () => {
+    const r = judgeObservation(
+      { status: null, headers: {}, cookies: [], snapshot: { title: "", html: "", text: "", url: "" }, navigationError: "net::ERR_TIMED_OUT" },
+      target
+    );
+    assert.equal(r.passed, false);
+  });
+});
+
+describe("observeTarget", () => {
+  it("collects status, headers, cookies and page state", async () => {
+    const page = mockPage({ status: 201, headers: { "cf-ray": "x" } });
+    page.context = () => ({ cookies: async () => [{ name: "cf_clearance" }] });
+    const obs = await observeTarget(page, { settleMs: 0, url: target.url, autoSettle: false });
+    assert.equal(obs.status, 201);
+    assert.equal(obs.headers["cf-ray"], "x");
+    assert.deepEqual(obs.cookies, ["cf_clearance"]);
+    assert.equal(obs.snapshot.url, "https://example.test/");
+  });
+
+  it("survives a page that closed mid-read", async () => {
+    const page = {
+      goto: async () => {
+        throw new Error("Target closed");
+      },
+      waitForTimeout: async () => {},
+      evaluate: async () => {
+        throw new Error("Target closed");
+      },
+      context: () => {
+        throw new Error("closed");
+      },
+    };
+    const obs = await observeTarget(page, { settleMs: 0, url: target.url, autoSettle: false });
+    assert.match(obs.navigationError, /Target closed/);
+    assert.equal(obs.snapshot.text, "");
+  });
+});
+
+describe("runBenchmark", () => {
+  it("repeats each target and aggregates passes", async () => {
+    let n = 0;
+    const snapshot = await runBenchmark({
+      targets: [target],
+      rounds: 3,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      createPage: async () => {
+        n += 1;
+        // two passes, one challenge
+        return n === 2
+          ? mockPage({ status: 403, headers: { "cf-ray": "a" }, title: "Just a moment...", text: "Performing security verification", html: '<script src="/cdn-cgi/challenge-platform/x"></script>' })
+          : mockPage();
+      },
+    });
+    assert.equal(snapshot.targets[0].rounds, 3);
+    assert.equal(snapshot.targets[0].passes, 2);
+    assert.equal(snapshot.totals.attempts, 3);
+    assert.equal(snapshot.totals.passes, 2);
+    assert.equal(snapshot.vendors.cloudflare.targetPasses, 1);
+    assert.deepEqual(snapshot.targets[0].attempts.map(a => a.kind), ["ok", "challenge", "ok"]);
+  });
+
+  it("records an exception as a failed attempt instead of aborting the run", async () => {
+    let n = 0;
+    const snapshot = await runBenchmark({
+      targets: [target],
+      rounds: 2,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      createPage: async () => {
+        n += 1;
+        if (n === 1) throw new Error("browser crashed");
+        return mockPage();
+      },
+    });
+    assert.equal(snapshot.targets[0].passes, 1);
+    assert.equal(snapshot.targets[0].attempts[0].kind, "error");
+  });
+
+  it("calls closePage even when a page fails", async () => {
+    let closed = 0;
+    await runBenchmark({
+      targets: [target],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      createPage: async () => mockPage(),
+      closePage: async () => {
+        closed += 1;
+      },
+    });
+    assert.equal(closed, 1);
+  });
+
+  it("@dour validates its arguments", async () => {
+    await assert.rejects(() => runBenchmark({ targets: [], createPage: async () => mockPage() }), /non-empty targets/);
+    await assert.rejects(() => runBenchmark({ targets: [target] }), /createPage/);
+  });
+});
+
+describe("snapshot helpers", () => {
+  const snap = (targets) => summarize({
+    results: targets.map(item => ({ passRate: item.rounds ? item.passes / item.rounds : 0, ...item })),
+    startedAt: "t",
+    mode: "sdk",
+    rounds: 1,
+    egress: "x",
+  });
+
+  it("summarizes vendors and targets", () => {
+    const s = snap([
+      { id: "a", vendor: "cloudflare", url: "u", expect: "content", rounds: 2, passes: 2, attempts: [] },
+      { id: "b", vendor: "cloudflare", url: "u", expect: "content", rounds: 2, passes: 0, attempts: [] },
+      { id: "c", vendor: "akamai", url: "u", expect: "status", rounds: 2, passes: 1, attempts: [] },
+    ]);
+    assert.equal(s.totals.targets, 3);
+    assert.equal(s.totals.solvedTargets, 2);
+    assert.equal(s.vendors.cloudflare.targetPasses, 1);
+    assert.equal(s.vendors.cloudflare.passRate, 0.5);
+    assert.equal(s.vendors.akamai.targetPassRate, 1);
+  });
+
+  it("lists never-passed targets with their observed shape", () => {
+    const s = snap([
+      {
+        id: "bad",
+        vendor: "datadome",
+        url: "u",
+        expect: "content",
+        rounds: 1,
+        passes: 0,
+        attempts: [{ round: 1, passed: false, kind: "block", vendor: "datadome", observable: { status: 403, title: "Access denied" }, evidence: ["cookie datadome"] }],
+      },
+    ]);
+    const blocked = permanentlyBlocked(s);
+    assert.equal(blocked.length, 1);
+    assert.equal(blocked[0].id, "bad");
+    assert.deepEqual(blocked[0].kinds, ["block"]);
+  });
+
+  it("diffs snapshots per target", () => {
+    const before = snap([{ id: "a", vendor: "x", url: "u", expect: "content", rounds: 2, passes: 2, attempts: [] }]);
+    const after = snap([{ id: "a", vendor: "x", url: "u", expect: "content", rounds: 2, passes: 1, attempts: [] }]);
+    const diff = diffSnapshots(before, after);
+    assert.equal(diff.changed, true);
+    assert.equal(diff.changes[0].change, "regressed");
+  });
+
+  it("separates documented failures from new ones and flags recovered targets", () => {
+    const snapshot = snap([
+      { id: "known", vendor: "x", url: "u", expect: "content", rounds: 1, passes: 0, attempts: [{ round: 1, passed: false, kind: "challenge", observable: { status: 403, title: "t" }, evidence: [] }] },
+      { id: "new", vendor: "x", url: "u", expect: "content", rounds: 1, passes: 0, attempts: [{ round: 1, passed: false, kind: "challenge", observable: { status: 403, title: "t" }, evidence: [] }] },
+      { id: "recovered", vendor: "x", url: "u", expect: "content", rounds: 1, passes: 1, attempts: [{ round: 1, passed: true, kind: "ok", observable: { status: 200, title: "t" }, evidence: [] }] },
+    ]);
+    const audit = auditAgainstBlockedList(snapshot, [
+      { id: "known", reason: "control-not-rendered" },
+      { id: "recovered", reason: "captcha-required" },
+    ]);
+    assert.deepEqual(audit.expected.map(item => item.id), ["known"]);
+    assert.equal(audit.expected[0].reason, "control-not-rendered");
+    assert.deepEqual(audit.unexpected.map(item => item.id), ["new"]);
+    assert.deepEqual(audit.nowPassing.map(item => item.id), ["recovered"]);
+  });
+});
+
+describe("benchmark targets", () => {
+  it("covers every non-Cloudflare vendor the goal names", () => {
+    const vendors = new Set(BENCHMARK_TARGETS.map(target => target.vendor));
+    for (const vendor of ["cloudflare", "datadome", "akamai", "kasada", "perimeterx", "imperva", "aws-waf"]) {
+      assert.ok(vendors.has(vendor), `missing ${vendor}`);
+    }
+  });
+
+  it("has unique ids and http(s) urls", () => {
+    const ids = BENCHMARK_TARGETS.map(target => target.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const target of BENCHMARK_TARGETS) assert.match(target.url, /^https:\/\//);
+  });
+
+  it("groups by vendor", () => {
+    const groups = targetsByVendor();
+    assert.ok(groups.cloudflare.length >= 2);
+    assert.ok(Object.keys(groups).length >= 7);
+  });
+
+  it("defaults to more than one round so a single swing is not a verdict", () => {
+    assert.ok(DEFAULT_ROUNDS >= 2);
+  });
+});

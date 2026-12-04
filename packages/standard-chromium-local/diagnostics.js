@@ -4,6 +4,7 @@ import {
   describeClearance,
   readChallengeState,
 } from "./clearance.js";
+import { classifyShield } from "./shields.js";
 
 const INTERSTITIAL_TITLE_PATTERNS = [
   /just a moment/i,
@@ -106,7 +107,20 @@ function summarizeHeaders(lowerHeaders) {
  * Strictly observational: reports what the browser received without performing any bypass or interaction.
  */
 export function classifyPageObservation(input = {}) {
-  return { hint: null, attribution: null, ...classifyInner(input) };
+  const classification = { hint: null, attribution: null, ...classifyInner(input) };
+  // Cross-vendor shield identity, independent of the Cloudflare-centric interstitial rules above: it names
+  // which bot-management product handled the response (DataDome, Akamai, Kasada, ...) and whether the page
+  // is a solvable challenge or a hard block, so callers can decide to wait rather than retry blindly.
+  classification.shield = classifyShield({
+    url: input.finalUrl,
+    title: input.title,
+    text: input.text,
+    html: input.htmlSnippet,
+    status: input.httpStatus,
+    headers: input.headers,
+    cookies: input.cookies,
+  });
+  return classification;
 }
 
 function proxyUpstreamCount(proxyDiagnostics) {

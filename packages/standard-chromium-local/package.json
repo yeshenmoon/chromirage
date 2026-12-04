@@ -29,6 +29,10 @@
     "behavior.js",
     "challenge.js",
     "clearance.js",
+    "shields.js",
+    "shield-wait.js",
+    "benchmark.js",
+    "benchmark-targets.js",
     "npm-shrinkwrap.json"
   ],
   "scripts": {

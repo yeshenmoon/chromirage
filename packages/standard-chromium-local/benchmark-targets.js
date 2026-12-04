@@ -1,0 +1,57 @@
+// Cross-shield benchmark targets.
+//
+// One entry per vendor, each with a stable public landing page. `vendor` is what the site is *expected*
+// to run; the benchmark records what was actually observed, so a vendor being replaced upstream shows up
+// as a mismatch instead of silently passing. `expect` narrows how a pass is judged:
+//   "content" - the page must render real site content (default)
+//   "status"  - a 2xx/3xx with no challenge markers is enough (pages without stable text)
+//
+// Sites are picked for having no login wall on the landing page, so a run costs one navigation.
+
+export const BENCHMARK_TARGETS = Object.freeze([
+  // --- Cloudflare: Managed Challenge (Turnstile interstitial) ---
+  { id: "cf-nowsecure", vendor: "cloudflare", url: "https://nowsecure.nl/", expect: "status" },
+  { id: "cf-nopecha", vendor: "cloudflare", url: "https://nopecha.com/demo/cloudflare", expect: "status" },
+  { id: "ks-ticketmaster", vendor: "kasada", url: "https://www.ticketmaster.com/", expect: "status" },
+  { id: "ks-etsy-adjacent", vendor: "kasada", url: "https://www.asos.com/", expect: "status" },
+  { id: "cf-sneakernews", vendor: "cloudflare", url: "https://sneakernews.com/", expect: "content" },
+  { id: "cf-discord-status", vendor: "cloudflare", url: "https://discordstatus.com/", expect: "content" },
+
+  // --- DataDome ---
+  { id: "dd-hermes", vendor: "datadome", url: "https://www.hermes.com/us/en/", expect: "content" },
+  { id: "dd-vinted", vendor: "datadome", url: "https://www.vinted.com/", expect: "content" },
+  { id: "dd-footlocker", vendor: "datadome", url: "https://www.footlocker.com/", expect: "status" },
+
+  // --- Akamai Bot Manager ---
+  { id: "ak-aircanada", vendor: "akamai", url: "https://www.aircanada.com/", expect: "status" },
+  { id: "ak-bestbuy", vendor: "akamai", url: "https://www.bestbuy.com/", expect: "status" },
+  { id: "ak-adobe", vendor: "akamai", url: "https://www.adobe.com/", expect: "status" },
+
+  // --- Kasada ---
+  { id: "ak-nike", vendor: "akamai", url: "https://www.nike.com/", expect: "status" },
+  { id: "cf-fanatical", vendor: "cloudflare", url: "https://www.fanatical.com/", expect: "content" },
+  { id: "aws-hypebeast", vendor: "aws-waf", url: "https://hypebeast.com/", expect: "status" },
+
+  // --- PerimeterX / HUMAN ---
+  { id: "px-walmart", vendor: "perimeterx", url: "https://www.walmart.com/", expect: "status" },
+  { id: "px-zillow", vendor: "perimeterx", url: "https://www.zillow.com/", expect: "status" },
+  { id: "dd-etsy", vendor: "datadome", url: "https://www.etsy.com/", expect: "status" },
+
+  // --- Imperva / Incapsula ---
+  { id: "cf-upwork", vendor: "cloudflare", url: "https://www.upwork.com/", expect: "status" },
+  { id: "px-fiverr", vendor: "perimeterx", url: "https://www.fiverr.com/", expect: "status" },
+  { id: "im-imdb", vendor: "imperva", url: "https://www.imdb.com/", expect: "status" },
+
+  // --- AWS WAF ---
+  { id: "plain-scratch", vendor: "none", url: "https://scratch.mit.edu/", expect: "content" },
+  { id: "aws-twitch", vendor: "aws-waf", url: "https://www.twitch.tv/", expect: "status" },
+]);
+
+/** Group targets by vendor for reporting. */
+export function targetsByVendor(targets = BENCHMARK_TARGETS) {
+  const out = {};
+  for (const target of targets) {
+    (out[target.vendor] ||= []).push(target);
+  }
+  return out;
+}

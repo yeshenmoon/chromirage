@@ -763,18 +763,110 @@ export function createProxyRouter(options: ProxyRouterOptions): ProxyRouter;
 export function validateProfileName(name: string): string;
 export function createProfileManager(options?: ProfileManagerOptions): ProfileManager;
 
+export type ShieldVendor =
+  | "cloudflare"
+  | "datadome"
+  | "akamai"
+  | "kasada"
+  | "perimeterx"
+  | "imperva"
+  | "aws-waf"
+  | "sucuri"
+  | "bigip"
+  | "none";
+
+export type ShieldKind = "ok" | "challenge" | "block" | "rate-limit";
+
+export interface ShieldVerdict {
+  /** Which bot-management product handled the response (Cloudflare is only named when it is the shield, not just the CDN). */
+  vendor: ShieldVendor;
+  /** What the visitor has to do: nothing (`ok`), a solvable `challenge`, a hard `block`, or back off (`rate-limit`). */
+  kind: ShieldKind;
+  /** 0..1, rises with the number of independent markers that matched. */
+  confidence: number;
+  /** True when the page merely references the vendor (an embedded widget) rather than being challenged by it. */
+  embedded: boolean;
+  evidence: string[];
+  /** False when retrying cannot help (a hard IP/URL rejection). */
+  retryable?: boolean;
+  status: number | null;
+}
+
+/**
+ * Classify one page observation into a shield vendor + kind. Pure: pass response status, headers, cookie names
+ * and the page's title/visible text/HTML; no browser required.
+ */
+export function classifyShield(input?: {
+  url?: string;
+  title?: string;
+  text?: string;
+  html?: string;
+  status?: number | null;
+  headers?: Record<string, string> | string[];
+  cookies?: string[] | Array<{ name: string }> | string;
+}): ShieldVerdict;
+
+export const SHIELD_VENDORS: readonly ShieldVendor[];
+
+/** True when the observation still requires the visitor to do something. */
+export function isShielded(verdict: ShieldVerdict | null | undefined): boolean;
+
+/** Whether another attempt is worth it (a hard URL rejection is not). */
+export function isRetryableShield(verdict: ShieldVerdict | null | undefined): boolean;
+
+export const DEFAULT_SHIELD_TIMEOUT_MS: number;
+export const DEFAULT_SHIELD_POLL_MS: number;
+
+/** Read the page as the classifier sees it (title, visible text, HTML, cookie names). */
+export function readShieldObservation(
+  page: Page,
+  options?: { status?: number | null }
+): Promise<{ verdict: ShieldVerdict; snapshot: { title: string; text: string; html: string; url: string }; cookies: string[] }>;
+
+/** Which interactions are worth trying for a given shield. Empty means "waiting is the only lever". */
+export function actionsForShield(verdict: ShieldVerdict | null | undefined): string[];
+
+/** User-like press-and-hold, used for PerimeterX-style controls. */
+export function pressAndHold(page: Page, point: { x: number; y: number }, options?: { holdMs?: number; rng?: () => number }): Promise<void>;
+
+/**
+ * Wait for a non-Cloudflare shield to clear, interacting only when the vendor shows a control.
+ * Returns a verdict either way; `reason` says why it stopped.
+ */
+export function settleShield(
+  page: Page,
+  options?: {
+    status?: number | null;
+    timeoutMs?: number;
+    pollIntervalMs?: number;
+    stallMs?: number;
+    actionDelayMs?: number;
+    maxActions?: number;
+    rng?: () => number;
+    onObservation?: (observation: { phase: string } & Awaited<ReturnType<typeof readShieldObservation>>) => void;
+  }
+): Promise<{ cleared: boolean; verdict: ShieldVerdict; waitedMs: number; actions: string[]; reason: "ok" | "hard-block" | "stalled" | "timeout" }>;
+
 export function classifyPageObservation(input?: {
   httpStatus?: number | null;
   headers?: Record<string, string>;
   title?: string;
+  text?: string;
   htmlSnippet?: string;
   finalUrl?: string;
+  cookies?: string[] | Array<{ name: string }> | string;
   errorMessage?: string | null;
   proxyDiagnostics?: ProxyDiagnosticsSnapshot | null;
   proxyProbe?: ProxyUpstreamProbe | null;
   proxyErrorDuringNavigation?: boolean | null;
   caTrust?: CaTrustInfo | null;
-}): { status: DiagnosticStatus; indicators: string[]; hint: string | null; attribution: string | null };
+}): {
+  status: DiagnosticStatus;
+  indicators: string[];
+  hint: string | null;
+  attribution: string | null;
+  shield: ShieldVerdict;
+};
 
 export function diagnosePage(page: Page, url: string, options?: DiagnosePageOptions): Promise<PageDiagnosticResult>;
 
