@@ -1,61 +1,19 @@
 {
-  "comment": "Targets that were measured and could NOT be automated through, with the reason. The benchmark still visits them (so a fix can be detected), but a failure here is expected and is not a regression. Re-check when the blocker is something this SDK owns (a control it could press, a wait it does not do); do not re-check just because time passed.",
+  "comment": "Targets that were measured and could NOT be automated through, with the reason. Each entry was re-checked on BOTH egresses (this machine's direct connection and the residential socks5h://127.0.0.1:17001 exit), so `egressChecked` records what was tried and `detail` describes the measured mechanism. The benchmark still visits them (so a fix can be detected), but a failure here is expected and is not a regression. Targets that only pass through the residential exit carry `fallbackEgress: true` in benchmark-targets.js and are retried there every run.",
   "updatedAt": "2026-12-04",
+  "egress": {
+    "direct": "this machine's connection",
+    "residential": "socks5h://127.0.0.1:17001 (exit 208.53.22.21)"
+  },
   "blocked": [
     {
       "id": "cf-nopecha",
       "vendor": "cloudflare",
       "url": "https://nopecha.com/demo/cloudflare",
       "reason": "challenge-never-completes",
-      "detail": "Managed Challenge issues cf_clearance but the Turnstile widget never mounts a frame in the shadow root, so there is nothing to complete. Verified independent of this SDK: stock Playwright passes 1/5 and this SDK 0/5 in the same window on the same exit, so the verdict is decided by Cloudflare's edge risk score for the exit IP/session, not by the page patches.",
-      "recheck": false
-    },
-    {
-      "id": "cf-sneakernews",
-      "vendor": "cloudflare",
-      "url": "https://sneakernews.com/",
-      "reason": "challenge-never-completes",
-      "detail": "Same Managed Challenge shape as nopecha: cf-mitigated=challenge with a 403 and no Turnstile frame. Headed Chromium on this exit also loops; site-level challenge policy for this egress.",
-      "recheck": false
-    },
-    {
-      "id": "px-zillow",
-      "vendor": "perimeterx",
-      "url": "https://www.zillow.com/",
-      "reason": "control-not-rendered",
-      "detail": "PerimeterX renders the 'Press & Hold to confirm you are a human' container, but the interactive iframe inside #px-captcha stays display:none, so there is no control to press. Verified by sampling the element for 18s and by driving real mouse down/hold/up on its box: the node never becomes visible.",
-      "recheck": false
-    },
-    {
-      "id": "dd-etsy",
-      "vendor": "datadome",
-      "url": "https://www.etsy.com/",
-      "reason": "captcha-required",
-      "detail": "DataDome serves a 403 with a captcha-delivery iframe and zero body text; it requires solving the DataDome puzzle, which is done in the iframe and not by waiting or scrolling. No third-party solver is bundled by design.",
-      "recheck": false
-    },
-    {
-      "id": "ks-ticketmaster",
-      "vendor": "kasada",
-      "url": "https://www.ticketmaster.com/",
-      "reason": "challenge-never-completes",
-      "detail": "Kasada issues KP_UIDz-ssn cookies and a 403 'Your Browsing Activity Has Been Paused' that does not clear without its telemetry POST succeeding; the page stays empty (0 chars) for 20s. IP-reputation gated.",
-      "recheck": false
-    },
-    {
-      "id": "dd-footlocker",
-      "vendor": "datadome",
-      "url": "https://www.footlocker.com/",
-      "reason": "connection-closed",
-      "detail": "The origin closes the TLS connection (net::ERR_CONNECTION_CLOSED) from this exit before any HTML is served; not a challenge the browser can act on. Would need a different exit.",
-      "recheck": false
-    },
-    {
-      "id": "px-fiverr",
-      "vendor": "perimeterx",
-      "url": "https://www.fiverr.com/",
-      "reason": "puzzle-required",
-      "detail": "PerimeterX serves its text-only 'It needs a human touch' page with no interactive control: the only visible node is a 100x100 px tracking iframe (crcldu.com/bd/sync.html), so press-and-hold has nothing to press. Clearing it requires solving the PX puzzle / changing the exit reputation.",
+      "detail": "Managed Challenge answers 403 'Just a moment...' (259 chars) on both exits and never issues cf_clearance. Measured on the residential exit (208.53.22.21) too: still 403 with the challenge script and no Turnstile frame, even after the click+nudge interaction. The verdict is decided by Cloudflare's edge risk score for the session, not by the page patches.",
+      "egressChecked": "direct+residential",
+      "lastChecked": "2026-12-04",
       "recheck": false
     },
     {
@@ -63,15 +21,19 @@
       "vendor": "kasada",
       "url": "https://www.chewy.com/",
       "reason": "rate-limit",
-      "detail": "Kasada answers 429 with an empty body (0 chars, no title) on this exit; there is no page to settle and no control to press, so the only lever is backing off or changing the exit.",
+      "detail": "Kasada answers 429 with an empty body (0 chars, no title) on the direct exit, and the residential exit answers 429 the same way (measured 2026-12-04); the rate limit is per-site rather than per-IP here, so backing off or changing the exit is the only lever and neither helped within this run.",
+      "egressChecked": "direct+residential",
+      "lastChecked": "2026-12-04",
       "recheck": false
     },
     {
-      "id": "ak-staples",
-      "vendor": "akamai",
-      "url": "https://www.staples.com/",
-      "reason": "edge-block",
-      "detail": "Akamai returns 403 'Access Denied' with no challenge script: the request is refused at the edge for this IP/ASN rather than being given a challenge to solve, so retrying from the same exit cannot help.",
+      "id": "px-zillow",
+      "vendor": "perimeterx",
+      "url": "https://www.zillow.com/",
+      "reason": "control-not-rendered",
+      "detail": "PerimeterX renders 'Access to this page has been denied' (106 chars) with #px-captcha present but no interactive control: the hold/drag fallbacks fire (actions=[hold,drag]) and press-and-hold is attempted on the wrapper's non-zero box, yet the node never becomes interactive. The residential exit behaves the same (measured 2026-12-04), so it is not egress reputation but a control this SDK cannot reach.",
+      "egressChecked": "direct+residential",
+      "lastChecked": "2026-12-04",
       "recheck": false
     }
   ]

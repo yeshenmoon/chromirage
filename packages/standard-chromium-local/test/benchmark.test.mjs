@@ -9,6 +9,7 @@ import {
   permanentlyBlocked,
   diffSnapshots,
   auditAgainstBlockedList,
+  isEgressSuspect,
   DEFAULT_ROUNDS,
 } from "../benchmark.js";
 import { BENCHMARK_TARGETS, targetsByVendor } from "../benchmark-targets.js";
@@ -256,6 +257,154 @@ describe("snapshot helpers", () => {
     assert.equal(audit.expected[0].reason, "control-not-rendered");
     assert.deepEqual(audit.unexpected.map(item => item.id), ["new"]);
     assert.deepEqual(audit.nowPassing.map(item => item.id), ["recovered"]);
+  });
+});
+
+describe("isEgressSuspect", () => {
+  const base = { id: "t1", observable: { status: 200, navigationError: null } };
+  it("flags rate limits and transport failures regardless of eligibility", () => {
+    assert.equal(isEgressSuspect({ ...base, verdict: { kind: "rate-limit" } }, { eligible: false }), true);
+    assert.equal(isEgressSuspect({ ...base, verdict: { kind: "ok" }, observable: { status: null, navigationError: "net::ERR_CONNECTION_CLOSED" } }, { eligible: false }), true);
+  });
+
+  it("flags blocks and challenges only for an eligible target", () => {
+    const blocked = { ...base, verdict: { kind: "block" }, observable: { status: 403, navigationError: null } };
+    assert.equal(isEgressSuspect(blocked, { eligible: true }), true);
+    assert.equal(isEgressSuspect(blocked, { eligible: false }), false);
+
+    const challenged = { ...base, verdict: { kind: "challenge" }, observable: { status: 403, navigationError: null } };
+    assert.equal(isEgressSuspect(challenged, { eligible: true }), true);
+    assert.equal(isEgressSuspect(challenged, { eligible: false }), false);
+  });
+
+  it("flags an error verdict rather than pretending it is fine", () => {
+    assert.equal(isEgressSuspect({ ...base, verdict: { kind: "error" } }, { eligible: true }), false);
+  });
+
+  it("does not flag a healthy page", () => {
+    assert.equal(isEgressSuspect({ ...base, verdict: { kind: "ok" } }), false);
+  });
+});
+
+describe("runBenchmark egress retry", () => {
+  it("retries an egress-suspect attempt once and records which exit won", async () => {
+    let primaryCalls = 0;
+    const snapshot = await runBenchmark({
+      targets: [target],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      egress: "direct",
+      retryEgress: "residential",
+      createPage: async () => {
+        primaryCalls += 1;
+        return mockPage({ status: 429, title: "Too many requests", text: "rate limit" });
+      },
+      createRetryPage: async () => mockPage({ status: 200 }),
+    });
+    assert.equal(primaryCalls, 1);
+    const attempt = snapshot.targets[0].attempts[0];
+    assert.equal(attempt.passed, true);
+    assert.equal(attempt.egressUsed, "residential");
+    assert.deepEqual(attempt.egressAttempts.map(item => item.egress), ["direct", "residential"]);
+    assert.deepEqual(attempt.egressAttempts.map(item => item.kind), ["rate-limit", "ok"]);
+  });
+
+  it("does not retry a challenge for a target that is not eligible", async () => {
+    let retryCalls = 0;
+    const snapshot = await runBenchmark({
+      targets: [target],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      blockedIds: new Set(["someone-else"]),
+      createPage: async () =>
+        mockPage({ status: 403, headers: { "cf-ray": "a" }, title: "Just a moment...", text: "Performing security verification", html: '<script src="/cdn-cgi/challenge-platform/x"></script>' }),
+      createRetryPage: async () => {
+        retryCalls += 1;
+        return mockPage();
+      },
+    });
+    assert.equal(retryCalls, 0);
+    assert.equal(snapshot.targets[0].attempts[0].egressUsed, "direct");
+    assert.equal(snapshot.targets[0].attempts[0].egressAttempts.length, 1);
+  });
+
+  it("retries a challenge for a target flagged fallbackEgress even when it left the blocked list", async () => {
+    let retryCalls = 0;
+    const snapshot = await runBenchmark({
+      targets: [{ ...target, fallbackEgress: true }],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      egress: "direct",
+      retryEgress: "residential",
+      blockedIds: new Set(),
+      createPage: async () =>
+        mockPage({ status: 403, headers: { "cf-ray": "a" }, title: "Just a moment...", text: "Performing security verification", html: '<script src="/cdn-challenge-platform/x"></script>' }),
+      createRetryPage: async () => {
+        retryCalls += 1;
+        return mockPage();
+      },
+    });
+    assert.equal(retryCalls, 1);
+    assert.equal(snapshot.targets[0].attempts[0].egressUsed, "residential");
+  });
+
+  it("retries a documented challenge on the fallback exit and keeps the egress trail", async () => {
+    let retryCalls = 0;
+    const snapshot = await runBenchmark({
+      targets: [target],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      egress: "direct",
+      retryEgress: "residential",
+      blockedIds: new Set([target.id]),
+      createPage: async () =>
+        mockPage({ status: 403, headers: { "cf-ray": "a" }, title: "Just a moment...", text: "Performing security verification", html: '<script src="/cdn-cgi/challenge-platform/x"></script>' }),
+      createRetryPage: async () => {
+        retryCalls += 1;
+        return mockPage();
+      },
+    });
+    assert.equal(retryCalls, 1);
+    const attempt = snapshot.targets[0].attempts[0];
+    assert.equal(attempt.passed, true);
+    assert.equal(attempt.egressUsed, "residential");
+    assert.deepEqual(attempt.egressAttempts.map(item => item.egress), ["direct", "residential"]);
+  });
+
+  it("tries the fallback twice when the tunnel drops the navigation", async () => {
+    let retryCalls = 0;
+    const snapshot = await runBenchmark({
+      targets: [target],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      blockedIds: new Set([target.id]),
+      createPage: async () => mockPage({ status: 403, headers: { "akamai-x" : "a" }, title: "Access Denied", text: "Access Denied Reference #1.2", html: '<div id="sec-cpt"></div>' }),
+      createRetryPage: async () => {
+        retryCalls += 1;
+        if (retryCalls === 1) {
+          const page = mockPage();
+          page.goto = async () => {
+            throw new Error("page.goto: net::ERR_ABORTED");
+          };
+          return page;
+        }
+        return mockPage();
+      },
+    });
+    assert.equal(retryCalls, 2);
+    const attempt = snapshot.targets[0].attempts[0];
+    assert.equal(attempt.passed, true);
+    assert.equal(attempt.egressAttempts.length, 3);
   });
 });
 

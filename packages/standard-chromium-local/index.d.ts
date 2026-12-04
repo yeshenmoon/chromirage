@@ -824,10 +824,39 @@ export function readShieldObservation(
 ): Promise<{ verdict: ShieldVerdict; snapshot: { title: string; text: string; html: string; url: string }; cookies: string[] }>;
 
 /** Which interactions are worth trying for a given shield. Empty means "waiting is the only lever". */
-export function actionsForShield(verdict: ShieldVerdict | null | undefined): string[];
+export function actionsForShield(
+  verdict: ShieldVerdict | null | undefined,
+  options?: { html?: string }
+): string[];
 
 /** User-like press-and-hold, used for PerimeterX-style controls. */
 export function pressAndHold(page: Page, point: { x: number; y: number }, options?: { holdMs?: number; rng?: () => number }): Promise<void>;
+
+/** Move to `point` with a human path + hover correction and click once. Used for a Turnstile checkbox. */
+export function clickPoint(page: Page, point: { x: number; y: number }, options?: { rng?: () => number }): Promise<void>;
+
+/** Eased slider-drag points (horizontal travel + vertical jitter). Pure: same rng -> same path. */
+export function sliderDragPath(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  options?: { steps?: number; rng?: () => number }
+): Array<{ x: number; y: number; t: number }>;
+
+/** Press on `from`, drag to `to` through `sliderDragPath`, then release. */
+export function dragSlider(
+  page: Page,
+  points: { from: { x: number; y: number }; to: { x: number; y: number } },
+  options?: { rng?: () => number; steps?: number }
+): Promise<void>;
+
+/** A scatter of pointer positions across the viewport. Pure. */
+export function entropyPlan(options?: { width?: number; height?: number; count?: number; rng?: () => number }): Array<{ x: number; y: number; delayMs: number }>;
+
+/** Move the pointer around the viewport for up to `durationMs` (Cloudflare scores pointer entropy). */
+export function mouseEntropy(
+  page: Page,
+  options?: { rng?: () => number; durationMs?: number; count?: number; viewport?: { width: number; height: number } | null }
+): Promise<Array<{ x: number; y: number; delayMs: number }>>;
 
 /**
  * Wait for a non-Cloudflare shield to clear, interacting only when the vendor shows a control.

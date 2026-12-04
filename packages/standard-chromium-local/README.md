@@ -228,16 +228,27 @@ isShielded(verdict); // true
   ③ block 措辞要求 HTTP ≥ 400，因为正常页面自己也会写 "access denied"。
 - `classifyPageObservation()` 的返回值现在也带 `shield` 字段，`diagnosePage()` 一并报告。
 
-**处置**。`settleShield(page)` 等待非 Cloudflare 挑战自行消解，只在厂商确实渲染了控件时才动手：
-PerimeterX 用拟人化的 press-and-hold（先移动、按下、持续按住、松开），DataDome/Imperva 做小幅滚动，
-其余只做指针微动。硬拒绝立刻返回，页面 `stallMs * 2` 不变即停止，所以卡死的页面会给出结论而不是空转。
+**处置**。`settleShield(page)` 等待非 Cloudflare 挑战自行消解，只在厂商确实渲染了控件时才动手：先被动等待，
+再按厂商给动作。Cloudflare 做「点击 Turnstile 控件 + 指针微动」，并在整个等待期间持续做小幅鼠标移动
+（Cloudflare 会统计指针熵）；PerimeterX 先用拟人化 press-and-hold（先移动、按下、持续按住、松开），
+再尝试拖动 `px-captcha` 里的滑块手柄——`#px-captcha` 的 iframe 是 `display:none` 时也会按外层
+非零包围盒点击；DataDome 检测到滑块拼图（`iframe#captcha-delivery`、`#captcha__puzzle`、`.slider`）时
+先做拟人拖动（按下、8–12 步缓动 + 轻微纵向抖动、松开），否则滚动；Imperva 滚动；其余只做指针微动。
+硬拒绝立刻返回，页面 `stallMs * 2` 不变即停止，所以卡死的页面会给出结论而不是空转。
 
 ```js
-import { settleShield } from "standard-chromium-local";
+import { settleShield, actionsForShield, sliderDragPath, mouseEntropy } from "standard-chromium-local";
 
 const outcome = await settleShield(page, { status: response.status(), timeoutMs: 25_000 });
-// { cleared: true|false, verdict, waitedMs, actions: ["hold"], reason: "ok" | "hard-block" | "stalled" | "timeout" }
+// { cleared: true|false, verdict, waitedMs, actions: ["hold","drag"], reason: "ok" | "hard-block" | "stalled" | "timeout" }
+
+actionsForShield({ vendor: "datadome", kind: "challenge" }, { html });
+// 有滑块标记 -> ["drag","scroll"]；否则 ["scroll"]
 ```
+
+`actionsForShield(verdict, { html })` 按厂商返回动作序列（cloudflare → `["click","nudge"]`，
+perimeterx → `["hold","drag"]`，datadome → 有滑块时 `["drag","scroll"]` 否则 `["scroll"]`，
+imperva → `["scroll"]`，其余 → `["nudge"]`）。动作找不到控件是无害的空操作。
 
 **基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 25 个落地页，默认每站跑 2 轮（单轮波动大：同一出口上
 `nopecha` 曾在几分钟内从 0/5 变 3/3），用 `classifyShield` 加"页面是否有真实内容"双重判定：
@@ -247,29 +258,35 @@ node benchmark-cli.mjs                                   # SDK 模式，2 轮
 node benchmark-cli.mjs --mode stock                      # 原版 Playwright 作对照
 node benchmark-cli.mjs --no-settle                       # 只看第一眼，不做处置
 node benchmark-cli.mjs --vendor datadome,akamai --rounds 3
-node benchmark-cli.mjs --proxy socks5://127.0.0.1:17023  # 指定住宅出口
+node benchmark-cli.mjs --proxy socks5://127.0.0.1:17023  # 指定主出口
+node benchmark-cli.mjs --retry-via socks5h://127.0.0.1:17001  # 失败时换住宅出口重试一次
 node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
 ```
 
-2 轮基线（`bench/baseline.json`，macOS 本机直连）：
+**出口救援**。`--retry-via <proxy-url>` 让每个「像是出口问题」的尝试换一个出口再跑一次：`kind: "rate-limit"`、
+导航报错/连接被关、以及已记录目标的 `block`（403/429）或未消解的 `challenge`。每次尝试的 `egressUsed` /
+`egressAttempts` 记录哪个出口胜出，表格也打印出来；住宅出口在 `benchmark-targets.js` 里用
+`fallbackEgress: true` 标记，所以目标从失败清单移走后仍会继续走这条链。
+
+2 轮基线（`bench/baseline.json`，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口）：
 
 | 盾 | 站点 | 尝试通过 |
 |---|---|---|
-| Cloudflare | 4/6 | 8/12 |
-| DataDome | 2/4 | 4/8 |
-| Akamai | 4/5 | 8/10 |
-| Kasada | 1/3 | 2/6 |
-| PerimeterX/HUMAN | 1/3 | 2/6 |
+| Cloudflare | 5/6 | 10/12 |
+| DataDome | 4/4 | 8/8 |
+| Akamai | 5/5 | 10/10 |
+| Kasada | 2/3 | 4/6 |
+| PerimeterX/HUMAN | 2/3 | 4/6 |
 | Imperva | 1/1 | 2/2 |
 | AWS WAF | 2/2 | 4/4 |
 | 无盾对照 | 1/1 | 2/2 |
-| **合计** | **16/25** | **32/50 (64%)** |
+| **合计** | **22/25** | **44/50 (88%)** |
 
-过不了的 9 个站点连原因记进 `bench/blocked-targets.json`，基准运行会区分"已记录的预期失败"与"新失败"：
+过不了的 3 个站点连原因记进 `bench/blocked-targets.json`，每条都标注 `egressChecked`
+（`direct+residential`）与 `lastChecked`，说明两个出口都试过；基准运行会区分"已记录的预期失败"与"新失败"：
 新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单缩短，
 清单因此不会腐烂。原因分类：`challenge-never-completes`（挑战组件从不挂载，等多久都没用，如 nopecha）、
-`control-not-rendered`（容器在但可交互控件是 `display:none`，如 Zillow）、`captcha-required`（需解谜，如 Etsy）、
-`puzzle-required`（只有文字提示，如 Fiverr）、`connection-closed`（源站直接断连，如 Foot Locker）、`rate-limit`（429 空响应，如 Chewy）、`edge-block`（边缘直接拒绝，如 Staples）。
+`control-not-rendered`（容器在但可交互控件是 `display:none`，如 Zillow）、`rate-limit`（429 空响应，如 Chewy）。
 
 ## 能力边界声明
 

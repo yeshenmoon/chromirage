@@ -6,22 +6,26 @@
 //   "content" - the page must render real site content (default)
 //   "status"  - a 2xx/3xx with no challenge markers is enough (pages without stable text)
 //
+// `fallbackEgress: true` marks a target that only passes through a residential exit (measured: it fails
+// from this machine's default egress). It keeps the benchmark's fallback-exit retry on even after the
+// target leaves `bench/blocked-targets.json`, so the list can be trimmed without turning the retry off.
+//
 // Sites are picked for having no login wall on the landing page, so a run costs one navigation.
 
 export const BENCHMARK_TARGETS = Object.freeze([
   // --- Cloudflare: Managed Challenge (Turnstile interstitial) ---
   { id: "cf-nowsecure", vendor: "cloudflare", url: "https://nowsecure.nl/", expect: "status" },
   { id: "cf-nopecha", vendor: "cloudflare", url: "https://nopecha.com/demo/cloudflare", expect: "status" },
-  { id: "ks-ticketmaster", vendor: "kasada", url: "https://www.ticketmaster.com/", expect: "status" },
+  { id: "ks-ticketmaster", vendor: "kasada", url: "https://www.ticketmaster.com/", expect: "status", fallbackEgress: true },
   { id: "ks-etsy-adjacent", vendor: "kasada", url: "https://www.asos.com/", expect: "status" },
-  { id: "ks-chewy", vendor: "kasada", url: "https://www.chewy.com/", expect: "status" },
-  { id: "cf-sneakernews", vendor: "cloudflare", url: "https://sneakernews.com/", expect: "content" },
+  { id: "ks-chewy", vendor: "kasada", url: "https://www.chewy.com/", expect: "status", fallbackEgress: true },
+  { id: "cf-sneakernews", vendor: "cloudflare", url: "https://sneakernews.com/", expect: "content", fallbackEgress: true },
   { id: "cf-discord-status", vendor: "cloudflare", url: "https://discordstatus.com/", expect: "content" },
 
   // --- DataDome ---
   { id: "dd-hermes", vendor: "datadome", url: "https://www.hermes.com/us/en/", expect: "content" },
   { id: "dd-vinted", vendor: "datadome", url: "https://www.vinted.com/", expect: "content" },
-  { id: "dd-footlocker", vendor: "datadome", url: "https://www.footlocker.com/", expect: "status" },
+  { id: "dd-footlocker", vendor: "datadome", url: "https://www.footlocker.com/", expect: "status", fallbackEgress: true },
 
   // --- Akamai Bot Manager ---
   { id: "ak-aircanada", vendor: "akamai", url: "https://www.aircanada.com/", expect: "status" },
@@ -30,18 +34,18 @@ export const BENCHMARK_TARGETS = Object.freeze([
 
   // --- Kasada ---
   { id: "ak-nike", vendor: "akamai", url: "https://www.nike.com/", expect: "status" },
-  { id: "ak-staples", vendor: "akamai", url: "https://www.staples.com/", expect: "status" },
+  { id: "ak-staples", vendor: "akamai", url: "https://www.staples.com/", expect: "status", fallbackEgress: true },
   { id: "cf-fanatical", vendor: "cloudflare", url: "https://www.fanatical.com/", expect: "content" },
   { id: "aws-hypebeast", vendor: "aws-waf", url: "https://hypebeast.com/", expect: "status" },
 
   // --- PerimeterX / HUMAN ---
   { id: "px-walmart", vendor: "perimeterx", url: "https://www.walmart.com/", expect: "status" },
-  { id: "px-zillow", vendor: "perimeterx", url: "https://www.zillow.com/", expect: "status" },
-  { id: "dd-etsy", vendor: "datadome", url: "https://www.etsy.com/", expect: "status" },
+  { id: "px-zillow", vendor: "perimeterx", url: "https://www.zillow.com/", expect: "status", fallbackEgress: true },
+  { id: "dd-etsy", vendor: "datadome", url: "https://www.etsy.com/", expect: "status", fallbackEgress: true },
 
   // --- Imperva / Incapsula ---
   { id: "cf-upwork", vendor: "cloudflare", url: "https://www.upwork.com/", expect: "status" },
-  { id: "px-fiverr", vendor: "perimeterx", url: "https://www.fiverr.com/", expect: "status" },
+  { id: "px-fiverr", vendor: "perimeterx", url: "https://www.fiverr.com/", expect: "status", fallbackEgress: true },
   { id: "im-imdb", vendor: "imperva", url: "https://www.imdb.com/", expect: "status" },
 
   // --- AWS WAF ---

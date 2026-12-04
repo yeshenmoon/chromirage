@@ -150,28 +150,77 @@ export function judgeObservation(observation, target) {
   };
 }
 /**
+ * Does this outcome look like the *exit* is the problem rather than the page?
+ *
+ * These are the shapes a different egress can fix: a rate limit, a transport failure (the origin closed or
+ * refused the connection), or an edge block with 403/429 where the site never even offered a challenge. A
+ * block *with* a challenge script is a page problem, so it is not re-tried on another exit.
+ */
+/**
+ * Does this outcome look like the *exit* is the problem rather than the page?
+ *
+ * These are the shapes a different egress can fix: a rate limit, a transport failure (the origin closed or
+ * refused the connection), an edge block with 403/429 where the site never even offered a challenge, or a
+ * challenge that ran out of time without clearing. Measured on this repo, the same Cloudflare/Kasada/
+ * DataDome interstitials clear immediately from a residential exit.
+ *
+ * `eligible` decides which targets are worth the second attempt at all: the documented blocked list (so the
+ * list can be shrunk as targets recover), plus targets carrying `fallbackEgress: true` in their definition
+ * (recorded when a target only passes through the residential exit, so trimming the blocked list does not
+ * quietly turn the retry off).
+ */
+export function isEgressSuspect(outcome, { eligible = true } = {}) {
+  const kind = outcome?.verdict?.kind;
+  const observable = outcome?.observable || {};
+  if (kind === "rate-limit") return true;
+  if (observable.navigationError) return true;
+  if (!eligible) return false;
+  if (kind === "block" && [403, 429].includes(observable.status)) return true;
+  if (kind === "challenge") return true;
+  return false;
+}
+
+/** Compact per-egress record kept on an attempt so "which exit won" is in the JSON, not just the log. */
+function attemptSummary(egress, outcome) {
+  return {
+    egress: egress ?? null,
+    passed: Boolean(outcome?.passed),
+    kind: outcome?.verdict?.kind ?? null,
+    status: outcome?.observable?.status ?? null,
+    navigationError: outcome?.observable?.navigationError ?? null,
+  };
+}
+
+/**
  * Run the benchmark.
  *
  * @param {object} options
  * @param {Array} options.targets            target list (defaults to the caller's own)
  * @param {() => Promise<object>} options.createPage  returns a page-like object; may be called per attempt
+ * @param {() => Promise<object>} [options.createRetryPage]  fallback-egress factory; when set, an attempt that
+ *   looks like the exit is the problem is repeated once through it
  * @param {(page:object) => Promise<void>} [options.closePage]  cleanup for a page/context created above
  * @param {number} [options.rounds]
  * @param {number} [options.settleMs]
  * @param {string} [options.mode]            label for the snapshot ("sdk" | "stock" | ...)
  * @param {string} [options.egress]          free-form egress label (proxy, IP, region)
+ * @param {string} [options.retryEgress]     label for the fallback egress
+ * @param {Set<string>} [options.blockedIds] ids documented as blocked (enables the block-with-403 retry)
  * @param {(event:object)=>void} [options.onResult] progress callback
  * @param {(ms:number)=>Promise<void>} [options.sleep]  injectable wait between attempts
  */
 export async function runBenchmark({
   targets,
   createPage,
+  createRetryPage = null,
   closePage,
   rounds = DEFAULT_ROUNDS,
   settleMs = DEFAULT_SETTLE_MS,
   navTimeoutMs = DEFAULT_NAV_TIMEOUT_MS,
   mode = "sdk",
   egress = null,
+  retryEgress = "fallback",
+  blockedIds = null,
   onResult,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   betweenAttemptsMs = 1_500,
@@ -182,32 +231,57 @@ export async function runBenchmark({
   if (!Number.isInteger(rounds) || rounds < 1) throw new TypeError("rounds must be a positive integer");
 
   const startedAt = new Date().toISOString();
+  const blockSet = blockedIds instanceof Set ? blockedIds : Array.isArray(blockedIds) ? new Set(blockedIds) : null;
   const results = [];
   for (const target of targets) {
     const attempts = [];
     for (let round = 1; round <= rounds; round++) {
-      let page = null;
-      let outcome;
-      let observation = null;
-      try {
-        page = await createPage();
-        observation = await observeTarget(page, { settleMs, navTimeoutMs, url: target.url, autoSettle });
-        outcome = judgeObservation(observation, target);
-      } catch (error) {
-        outcome = {
-          passed: false,
-          verdict: { vendor: "none", kind: "error", confidence: 0, embedded: false, evidence: [], status: null },
-          observable: { status: null, chars: 0, title: "", finalUrl: "", navigationError: String((error && error.message) || error).slice(0, 300), contentOk: false, httpOk: false, shielded: false },
-        };
-      } finally {
-        if (page && typeof closePage === "function") {
-          try {
-            await closePage(page);
-          } catch {
-            /* already gone */
+      const runOnce = async (factory, egressLabel) => {
+        let page = null;
+        try {
+          page = await factory();
+          const observation = await observeTarget(page, { settleMs, navTimeoutMs, url: target.url, autoSettle });
+          const outcome = judgeObservation(observation, target);
+          return { outcome, observation, egress: egressLabel };
+        } catch (error) {
+          return {
+            outcome: {
+              passed: false,
+              verdict: { vendor: "none", kind: "error", confidence: 0, embedded: false, evidence: [], status: null },
+              observable: { status: null, chars: 0, title: "", finalUrl: "", navigationError: String((error && error.message) || error).slice(0, 300), contentOk: false, httpOk: false, shielded: false },
+            },
+            observation: null,
+            egress: egressLabel,
+          };
+        } finally {
+          if (page && typeof closePage === "function") {
+            try {
+              await closePage(page);
+            } catch {
+              /* already gone */
+            }
           }
         }
+      };
+
+      let first = await runOnce(createPage, egress || "direct");
+      const egressAttempts = [attemptSummary(first.egress, first.outcome)];
+      let final = first;
+      const eligible = target.fallbackEgress === true || !blockSet || blockSet.has(target.id);
+      if (typeof createRetryPage === "function" && isEgressSuspect(first.outcome, { eligible })) {
+        first = await runOnce(createRetryPage, retryEgress || "fallback");
+        egressAttempts.push(attemptSummary(first.egress, first.outcome));
+        // A transport drop on the fallback (ERR_ABORTED / premature EOF from the proxy) is not a verdict
+        // about the site; one more try is cheaper than recording a failure that came from the tunnel.
+        if (first.outcome.observable.navigationError && !first.outcome.passed) {
+          first = await runOnce(createRetryPage, retryEgress || "fallback");
+          egressAttempts.push(attemptSummary(first.egress, first.outcome));
+        }
+        final = first;
       }
+
+      const outcome = final.outcome;
+      const observation = final.observation;
       const record = {
         round,
         passed: outcome.passed,
@@ -217,6 +291,8 @@ export async function runBenchmark({
         vendorMatched: outcome.verdict.vendor === target.vendor,
         confidence: outcome.verdict.confidence,
         evidence: outcome.verdict.evidence,
+        egressUsed: final.egress,
+        egressAttempts,
         settled: observation && observation.settled
           ? { cleared: observation.settled.cleared, reason: observation.settled.reason, actions: observation.settled.actions, waitedMs: observation.settled.waitedMs }
           : null,
@@ -245,11 +321,11 @@ export async function runBenchmark({
     });
   }
 
-  return summarize({ results, startedAt, mode, rounds, egress });
+  return summarize({ results, startedAt, mode, rounds, egress, retryEgress });
 }
 
 /** Aggregate per-target results into vendor and overall totals. */
-export function summarize({ results, startedAt, mode, rounds, egress }) {
+export function summarize({ results, startedAt, mode, rounds, egress, retryEgress = null }) {
   const vendors = {};
   for (const item of results) {
     const bucket = (vendors[item.vendor] ||= { targets: 0, attempts: 0, passes: 0, targetPasses: 0 });
@@ -271,6 +347,7 @@ export function summarize({ results, startedAt, mode, rounds, egress }) {
     mode,
     rounds,
     egress,
+    retryEgress,
     totals: {
       targets: results.length,
       attempts,

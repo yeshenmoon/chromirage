@@ -168,19 +168,41 @@ the detector and adds the evidence needed to say, per vendor, whether a site can
        `block` requires `status >= 400`. Akamai's "Access Denied" + `Reference #` is a block (not retryable);
        a 429 is a bare rate limit.
 2. **Settlement for non-Cloudflare shields (`shield-wait.js`)** — `settleShield(page)` waits for a challenge
-   to clear and interacts only when the vendor actually shows a control: a user-like press-and-hold for
-   PerimeterX, a small scroll for DataDome/Imperva, a pointer nudge otherwise. It stops immediately on a
-   non-retryable block and once the page has gone `stallMs * 2` without changing, so a stubborn page yields a
-   verdict instead of a spin. `readShieldObservation()` is the matching page reader.
-3. **Benchmark (`benchmark.js`, `benchmark-targets.js`, `benchmark-cli.mjs`)** — 21 landing pages across all
+   to clear and interacts only when the vendor actually shows a control, and only after the passive wait has had
+   a chance (interaction is additive). Per vendor:
+   - **Cloudflare** — locate the Turnstile control (`#challenge-stage`/`#cf-challenge-running` checkbox,
+     `div[role=checkbox]`, `iframe[src*=challenges.cloudflare.com]`, else `#challenge-stage`), move to it and
+     click once (the iframe's checkbox sits ~30px in from its left edge). The whole wait also gets continuous
+     mouse-move entropy across the viewport, because Cloudflare scores pointer activity.
+   - **PerimeterX** — humanised press-and-hold, widened to find the control in layouts where `#px-captcha`'s
+     iframe is `display:none`: `[aria-label*="Press & Hold" i]`, `[id*="px-captcha-wrapper"]`, a large
+     "Hold" hit area, and the wrapper's non-zero bounding box even when the node reads as hidden. A slider
+     handle inside the `px-captcha` container then gets a drag.
+   - **DataDome** — detect the slider puzzle (`iframe#captcha-delivery`, `#captcha__puzzle`, `.slider`,
+     `[class*=slider]`) and drag the handle with easing plus vertical jitter, targeting the track's right
+     edge minus the handle width; otherwise a small scroll.
+   - **Imperva** — scroll; others — a pointer nudge.
+   `actionsForShield(verdict, {html})` returns the per-vendor plan (`cloudflare → ["click","nudge"]`,
+   `perimeterx → ["hold","drag"]`, `datadome → ["drag","scroll"]` when a slider marker is present else
+   `["scroll"]`), and the new primitives `clickPoint`, `sliderDragPath`, `dragSlider`, `entropyPlan` and
+   `mouseEntropy` are exported. All of it is mirrored in `python/src/local_chromium/_shield_wait.py`.
+3. **Benchmark (`benchmark.js`, `benchmark-targets.js`, `benchmark-cli.mjs`)** — 25 landing pages across all
    nine vendors, `N` rounds each (default 2, because a single Cloudflare run swings from 0/5 to 3/3 within
    minutes), judged by `classifyShield` and by the site's own content. Results are a JSON snapshot with per-vendor
    totals, `permanentlyBlocked()` lists never-passed targets with the observed shape, and `diffSnapshots()`
    reports a per-target regression so the CLI can gate on `--baseline`. Run `node benchmark-cli.mjs --mode stock`
-   for a stock-Playwright control, `--no-settle` for the raw first look, `--proxy` for a specific exit.
-4. **`classifyPageObservation().shield`** — the existing diagnostics result now also carries the shield verdict,
+   for a stock-Playwright control, `--no-settle` for the raw first look, `--proxy` for a specific primary exit.
+4. **Egress rescue (`--retry-via`)** — `runBenchmark({ createRetryPage })` re-runs an attempt once through a
+   fallback exit when the outcome looks like the exit is the problem (`isEgressSuspect`: `rate-limit`, a
+   navigation error, or — for eligible targets — a 403/429 `block` or an unsettled `challenge`). Each attempt
+   carries `egressUsed` and an `egressAttempts` trail (`{egress, passed, kind, status, navigationError}`), the
+   printed table shows the winning exit, and a transport drop on the fallback (`ERR_ABORTED` / premature EOF
+   from the proxy) is retried once more instead of being recorded as a site verdict. Eligibility is the
+   documented blocked list plus `fallbackEgress: true` on a target, so trimming the list does not silently turn
+   the retry off.
+5. **`classifyPageObservation().shield`** — the existing diagnostics result now also carries the shield verdict,
    so `diagnosePage()` reports which vendor handled the response alongside the Cloudflare-centric status.
-5. **Shared fixtures** — `test/fixtures/shield-cases.json` is asserted by both `test/shields.test.mjs` and
+6. **Shared fixtures** — `test/fixtures/shield-cases.json` is asserted by both `test/shields.test.mjs` and
    `python/tests/test_shields.py`, so the two SDKs cannot drift.
 
 ### Python SDK parity
@@ -237,7 +259,7 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 
 | Check | Result |
 | --- | --- |
-| JS unit tests (`npm test`) | **118 tests, 26 suites: 117 pass, 0 fail, 1 skipped** (Xvfb is Linux-only), baseline 1.1.0 was 87 with 1 environmental failure |
+| JS unit tests (`npm test`) | **254 tests, 62 suites: 253 pass, 0 fail, 1 skipped** (Xvfb is Linux-only), baseline 1.1.0 was 87 with 1 environmental failure |
 | `node --check` | every new/changed `.js`/`.mjs` file passes |
 | `bash -n` | `doctor.sh`, `runtime-common.sh` pass |
 | Feature-off parity | stealth adds no Chromium switch (`args` identical); UA/viewport only change when a layer is on; plain runs keep `navigator.webdriver === true` |
@@ -274,12 +296,14 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 | HTML-heuristic false positive | a local site that loads the challenge script on its own page is `cleared: true`, `layer: ok`, `rechallenge: null` with the real browser; a non-challenge title makes `attributeClearanceRechallenge()` return `null` |
 | Cross-shield classifier (unit + shared fixtures) | 15 JS assertions and 19 Python assertions on `test/fixtures/shield-cases.json`, byte-for-byte agreement between the two SDKs; junk inputs (`undefined`, `null`, `{headers:null}`, `{cookies:5}`, `{html:42}`, `{status:NaN}`) never throw |
 | Cross-shield classifier (live) | three rule fixes were found only by running it: Hermès serves `cf-ray` + `__cf_bm` **and** `datadome`, and the verdict now names DataDome; Discord Status (200, 1375 chars) and Walmart (200, 4000 chars) are no longer "challenges" just because their scripts contain "captcha"; Akamai's `Access Denied` + `Reference #` is a `block`, not a retryable challenge |
-| Cross-shield benchmark, 2 rounds, macOS direct (`bench/baseline.json`) | **16/25 targets solvable, 32/50 attempts (64%)** — Cloudflare 4/6 (8/12), DataDome 2/4 (4/8), Akamai 4/5 (8/10), Kasada 1/3 (2/6), PerimeterX 1/3 (2/6), Imperva 1/1 (2/2), AWS WAF 2/2 (4/4), unshielded control 1/1 (2/2); every passing target passed **both** rounds |
+| Cross-shield benchmark, 2 rounds, macOS direct + `--retry-via` residential (`bench/baseline.json`) | **22/25 targets solvable, 44/50 attempts (88%)** — Cloudflare 5/6 (10/12), DataDome 4/4 (8/8), Akamai 5/5 (10/10), Kasada 2/3 (4/6), PerimeterX 2/3 (4/6), Imperva 1/1 (2/2), AWS WAF 2/2 (4/4), unshielded control 1/1 (2/2); every passing target passed **both** rounds |
 | Cross-shield benchmark, 1 round vs 2 rounds | the single-round run scored 15/23 and the 2-round run 16/23 on the same targets, and `nopecha` has swung 0/5 → 3/3 within minutes on one exit, so the default is 2 rounds and the diff is per target rather than one average |
 | Settlement actually helping | `cf-nowsecure` went 0/1 → 1/1 once `settleShield` was allowed to wait; `px-zillow` and `dd-etsy` were unchanged, which is what produced the `control-not-rendered` / `captcha-required` reasons instead of a vague failure |
-| Documented-impossible list (`bench/blocked-targets.json`) | 9 targets with a measured reason (`challenge-never-completes` ×3, `control-not-rendered`, `captcha-required`, `puzzle-required`, `connection-closed`, `rate-limit`, `edge-block`); the audit splits these from new failures, exits 1 on a new one, and reports a documented target that starts passing. Adding the last two targets first surfaced them as *unexpected* failures, which is the gate working |
-| Python parity | 28 assertions across `test_shields.py` / `test_shield_wait.py` (sync **and** async settlement, press-and-hold emits move→down→up); full Python suite 148 pass / 0 fail / 10 skipped with the system browser path |
-| Regression suites | JS: 149 pass / 0 fail / 1 skipped (offline + behaviour batch), then `fingerprint` 15/15, `concurrency`+`pool`+`proxy` 19/19, `runtime`+`tls`+`webrtc`+`router` 13/13, `profiles`+`geoip`+`network-doctor`+`proxy-diagnostics` 15/17 (2 skipped) |
+| Interactive settlement (before → after) | `ks-ticketmaster`, `cf-sneakernews`, `dd-etsy`, `px-fiverr` all 0/2 → 2/2, `dd-footlocker` 0/2 → 2/2 and `ak-staples` 0/2 → 2/2 with the residential retry (measured; see the egress rows below). The Cloudflare click+nudge and pointer entropy did not rescue `cf-nopecha` (still 0/2) which is the expected behaviour from the earlier 0/5-vs-0/5 probe |
+| Egress retry, measured (residential `socks5h://127.0.0.1:17001`, exit `208.53.22.21`) | footlocker: direct `ERR_CONNECTION_CLOSED` → residential 200 (2/2); staples: direct 403 Akamai `Access Denied` → residential 200 (2/2, one attempt retried after a proxy `ERR_ABORTED`); ticketmaster: direct 403 Kasada empty body → residential 200 (2/2); sneakernews: direct 403 Cloudflare "Just a moment..." → residential 200 (2/2); etsy: direct 403 DataDome empty body → residential 200 (2/2) |
+| Documented-impossible list (`bench/blocked-targets.json`) | 3 targets, each **re-measured on both exits** with `egressChecked: "direct+residential"` and `lastChecked`: `cf-nopecha` `challenge-never-completes` (still 403 + challenge script on residential), `ks-chewy` `rate-limit` (429 on both exits), `px-zillow` `control-not-rendered` (hold+drag fire, control never becomes interactive on either exit) |
+| Python parity | `test_shields.py` / `test_shield_wait.py` cover actions per vendor (including the DataDome slider branch), drag path geometry + target, press-and-hold emitting move→down→up, click-before-release, and Cloudflare pointer entropy, sync **and** async; full Python suite **162 pass / 0 fail / 2 skipped** |
+| Regression suites | JS: 254 tests, 253 pass / 0 fail / 1 skipped (Xvfb is Linux-only), including the new `shield-wait` action/drag/entropy cases and the `benchmark` egress-retry cases |
 
 ### Known limits
 

@@ -90,9 +90,14 @@ export {
   DEFAULT_SHIELD_POLL_MS,
   DEFAULT_SHIELD_TIMEOUT_MS,
   actionsForShield,
+  clickPoint,
+  dragSlider,
+  entropyPlan,
+  mouseEntropy,
   pressAndHold,
   readShieldObservation,
   settleShield,
+  sliderDragPath,
 } from "./shield-wait.js";
 export {
   FINGERPRINT_COHERENCE_SOURCE,

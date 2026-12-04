@@ -27,7 +27,7 @@ async function readBlockedList() {
 }
 
 function parseArgs(argv) {
-  const out = { mode: "sdk", rounds: 2, headless: false, settleMs: 12000, out: null, baseline: null, proxy: null, vendor: null, egress: null, autoSettle: true };
+  const out = { mode: "sdk", rounds: 2, headless: false, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -43,12 +43,13 @@ function parseArgs(argv) {
       case "--out": out.out = next(); break;
       case "--baseline": out.baseline = next(); break;
       case "--proxy": out.proxy = next(); break;
+      case "--retry-via": out.retryVia = next(); break;
       case "--vendor": out.vendor = next().split(",").map(item => item.trim()).filter(Boolean); break;
       case "--egress": out.egress = next(); break;
       case "--no-settle": out.autoSettle = false; break;
       case "--help":
       case "-h":
-        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headless]");
+        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--retry-via URL] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headless]");
         process.exit(0);
       default:
         throw new Error(`unknown argument ${arg}`);
@@ -60,31 +61,33 @@ function parseArgs(argv) {
 
 async function makeSdkFactory(options) {
   const { launchContext } = await import("./index.js");
-  return async () => {
+  const factoryFor = proxy => async () => {
     const context = await launchContext({
       headless: options.headless,
       stealth: true,
       fingerprint: true,
-      ...(options.proxy ? { proxy: options.proxy } : {}),
+      ...(proxy ? { proxy } : {}),
     });
     const page = await context.newPage();
     page.__context = context;
     return page;
   };
+  return { primary: factoryFor(options.proxy), retry: options.retryVia ? factoryFor(options.retryVia) : null };
 }
 
 async function makeStockFactory(options) {
-  return async () => {
+  const factoryFor = proxy => async () => {
     const browser = await chromium.launch({
       headless: options.headless,
       args: ["--disable-blink-features=AutomationControlled"],
-      ...(options.proxy ? { proxy: { server: options.proxy } } : {}),
+      ...(proxy ? { proxy: { server: proxy } } : {}),
     });
     const context = await browser.newContext();
     const page = await context.newPage();
     page.__browser = browser;
     return page;
   };
+  return { primary: factoryFor(options.proxy), retry: options.retryVia ? factoryFor(options.retryVia) : null };
 }
 
 async function closePage(page) {
@@ -105,12 +108,13 @@ function selectTargets(vendors) {
 function formatTable(snapshot) {
   const lines = [];
   const pad = (text, width) => String(text).padEnd(width);
-  lines.push(`${pad("target", 22)} ${pad("vendor", 12)} ${pad("pass", 8)} ${pad("kinds", 30)} title`);
+  lines.push(`${pad("target", 22)} ${pad("vendor", 12)} ${pad("pass", 8)} ${pad("egress", 14)} ${pad("kinds", 30)} title`);
   for (const target of snapshot.targets) {
     const marks = target.attempts.map(item => (item.passed ? "PASS" : "fail")).join(",");
     const kinds = [...new Set(target.attempts.map(item => item.kind))].join("/");
+    const egresses = [...new Set(target.attempts.map(item => item.egressUsed || "-").filter(Boolean))].join("/");
     const title = target.attempts[target.attempts.length - 1].observable.title;
-    lines.push(`${pad(target.id, 22)} ${pad(target.vendor, 12)} ${pad(`${target.passes}/${target.rounds}`, 8)} ${pad(kinds, 30)} ${title}`);
+    lines.push(`${pad(target.id, 22)} ${pad(target.vendor, 12)} ${pad(`${target.passes}/${target.rounds}`, 8)} ${pad(egresses, 14)} ${pad(kinds, 30)} ${title}`);
   }
   const t = snapshot.totals;
   lines.push("");
@@ -121,31 +125,46 @@ function formatTable(snapshot) {
   return lines.join("\n");
 }
 
+function egressLabel(url) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return /^socks/.test(parsed.protocol) ? `socks ${parsed.host}` : parsed.host || url;
+  } catch {
+    return url;
+  }
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const targets = selectTargets(options.vendor);
   if (targets.length === 0) throw new Error(`no targets for vendor(s) ${options.vendor.join(",")}`);
 
-  const createPage = options.mode === "sdk" ? await makeSdkFactory(options) : await makeStockFactory(options);
+  const factories = options.mode === "sdk" ? await makeSdkFactory(options) : await makeStockFactory(options);
+  const known = await readBlockedList();
 
   let done = 0;
   const total = targets.length * options.rounds;
   const startedAt = Date.now();
   const snapshot = await runBenchmark({
     targets,
-    createPage,
+    createPage: factories.primary,
+    createRetryPage: factories.retry,
     closePage,
     rounds: options.rounds,
     settleMs: options.settleMs,
     autoSettle: options.autoSettle,
     mode: options.mode,
-    egress: options.egress || options.proxy || process.env.BENCHMARK_EGRESS || null,
+    egress: options.egress || options.proxy || process.env.BENCHMARK_EGRESS || "direct",
+    retryEgress: options.retryVia ? egressLabel(options.retryVia) : null,
+    blockedIds: new Set(known.map(item => item.id)),
     onResult: ({ target, round, record }) => {
       done += 1;
       const elapsed = ((Date.now() - startedAt) / 1000).toFixed(0);
+      const retried = record.egressAttempts && record.egressAttempts.length > 1 ? ` egress=${record.egressUsed}` : "";
       process.stdout.write(
         `[${String(done).padStart(2)}/${total} ${elapsed}s] ${target.id} r${round} ${record.passed ? "PASS" : "fail"} ` +
-          `vendor=${record.vendor} kind=${record.kind} status=${record.observable.status} chars=${record.observable.chars}\n`
+          `vendor=${record.vendor} kind=${record.kind} status=${record.observable.status} chars=${record.observable.chars}${retried}\n`
       );
     },
   });

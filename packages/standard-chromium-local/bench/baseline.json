@@ -1,49 +1,50 @@
 {
-  "generatedAt": "2026-12-04T12:57:55.059Z",
-  "startedAt": "2026-12-04T12:42:49.579Z",
+  "generatedAt": "2026-12-04T15:33:26.835Z",
+  "startedAt": "2026-12-04T15:09:24.480Z",
   "mode": "sdk",
   "rounds": 2,
-  "egress": null,
+  "egress": "direct",
+  "retryEgress": "socks 127.0.0.1:17001",
   "totals": {
     "targets": 25,
     "attempts": 50,
-    "passes": 32,
-    "passRate": 0.64,
-    "solvedTargets": 16,
-    "solvedTargetRate": 0.64
+    "passes": 44,
+    "passRate": 0.88,
+    "solvedTargets": 22,
+    "solvedTargetRate": 0.88
   },
   "vendors": {
     "cloudflare": {
       "targets": 6,
       "attempts": 12,
-      "passes": 8,
-      "targetPasses": 4,
-      "passRate": 0.6666666666666666,
-      "targetPassRate": 0.6666666666666666
+      "passes": 10,
+      "targetPasses": 5,
+      "passRate": 0.8333333333333334,
+      "targetPassRate": 0.8333333333333334
     },
     "kasada": {
       "targets": 3,
       "attempts": 6,
-      "passes": 2,
-      "targetPasses": 1,
-      "passRate": 0.3333333333333333,
-      "targetPassRate": 0.3333333333333333
+      "passes": 4,
+      "targetPasses": 2,
+      "passRate": 0.6666666666666666,
+      "targetPassRate": 0.6666666666666666
     },
     "datadome": {
       "targets": 4,
       "attempts": 8,
-      "passes": 4,
-      "targetPasses": 2,
-      "passRate": 0.5,
-      "targetPassRate": 0.5
+      "passes": 8,
+      "targetPasses": 4,
+      "passRate": 1,
+      "targetPassRate": 1
     },
     "akamai": {
       "targets": 5,
       "attempts": 10,
-      "passes": 8,
-      "targetPasses": 4,
-      "passRate": 0.8,
-      "targetPassRate": 0.8
+      "passes": 10,
+      "targetPasses": 5,
+      "passRate": 1,
+      "targetPassRate": 1
     },
     "aws-waf": {
       "targets": 2,
@@ -56,10 +57,10 @@
     "perimeterx": {
       "targets": 3,
       "attempts": 6,
-      "passes": 2,
-      "targetPasses": 1,
-      "passRate": 0.3333333333333333,
-      "targetPassRate": 0.3333333333333333
+      "passes": 4,
+      "targetPasses": 2,
+      "passRate": 0.6666666666666666,
+      "targetPassRate": 0.6666666666666666
     },
     "imperva": {
       "targets": 1,
@@ -98,6 +99,16 @@
             "cookie cf_clearance",
             "html /cdn-cgi\\/challenge\\-platform/i"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
@@ -122,6 +133,16 @@
             "header cf-ray",
             "cookie cf_clearance",
             "html /cdn-cgi\\/challenge\\-platform/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -157,19 +178,34 @@
           "evidence": [
             "header cf-ray",
             "header cf-mitigated",
-            "cookie cf_clearance",
-            "cookie cf_clearance",
-            "cookie cf_chl_rc_ni",
             "html /cdn-cgi\\/challenge\\-platform/i",
             "html /_cf_chl_opt/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            }
           ],
           "settled": {
             "cleared": false,
             "reason": "stalled",
             "actions": [
+              "click",
               "nudge"
             ],
-            "waitedMs": 20115
+            "waitedMs": 21250
           },
           "observable": {
             "status": 403,
@@ -193,19 +229,34 @@
           "evidence": [
             "header cf-ray",
             "header cf-mitigated",
-            "cookie cf_clearance",
-            "cookie cf_clearance",
-            "cookie cf_chl_rc_ni",
             "html /cdn-cgi\\/challenge\\-platform/i",
             "html /_cf_chl_opt/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            }
           ],
           "settled": {
             "cleared": false,
             "reason": "stalled",
             "actions": [
+              "click",
               "nudge"
             ],
-            "waitedMs": 20080
+            "waitedMs": 19965
           },
           "observable": {
             "status": 403,
@@ -231,9 +282,9 @@
       "attempts": [
         {
           "round": 1,
-          "passed": false,
+          "passed": true,
           "vendor": "kasada",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "kasada",
           "vendorMatched": true,
           "confidence": 1,
@@ -241,30 +292,40 @@
             "cookie KP_UIDz-ssn",
             "cookie KP_UIDz"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "nudge"
-            ],
-            "waitedMs": 20062
-          },
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 0,
-            "title": "Your Browsing Activity Has Been Paused",
+            "status": 200,
+            "chars": 3998,
+            "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
             "finalUrl": "https://www.ticketmaster.com/",
             "navigationError": null,
-            "contentOk": false,
-            "httpOk": false,
-            "shielded": true
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
           }
         },
         {
           "round": 2,
-          "passed": false,
+          "passed": true,
           "vendor": "kasada",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "kasada",
           "vendorMatched": true,
           "confidence": 1,
@@ -272,29 +333,39 @@
             "cookie KP_UIDz-ssn",
             "cookie KP_UIDz"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "nudge"
-            ],
-            "waitedMs": 20381
-          },
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 0,
-            "title": "Your Browsing Activity Has Been Paused",
+            "status": 200,
+            "chars": 3999,
+            "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
             "finalUrl": "https://www.ticketmaster.com/",
             "navigationError": null,
-            "contentOk": false,
-            "httpOk": false,
-            "shielded": true
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
           }
         }
       ],
-      "passes": 0,
+      "passes": 2,
       "rounds": 2,
-      "passRate": 0
+      "passRate": 1
     },
     {
       "id": "ks-etsy-adjacent",
@@ -315,6 +386,16 @@
             "cookie ak_bmsc",
             "cookie _abck",
             "cookie bm_sz"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -341,6 +422,16 @@
             "cookie ak_bmsc",
             "cookie _abck",
             "cookie bm_sz"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -378,11 +469,28 @@
             "cookie KP_UIDz",
             "html /kpsdk/i"
           ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            }
+          ],
           "settled": {
             "cleared": false,
             "reason": "stalled",
             "actions": [],
-            "waitedMs": 16087
+            "waitedMs": 16098
           },
           "observable": {
             "status": 429,
@@ -408,11 +516,28 @@
             "cookie KP_UIDz",
             "html /kpsdk/i"
           ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            }
+          ],
           "settled": {
             "cleared": false,
             "reason": "stalled",
             "actions": [],
-            "waitedMs": 16077
+            "waitedMs": 16100
           },
           "observable": {
             "status": 429,
@@ -438,77 +563,92 @@
       "attempts": [
         {
           "round": 1,
-          "passed": false,
+          "passed": true,
           "vendor": "cloudflare",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "cloudflare",
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
             "header cf-ray",
-            "header cf-mitigated",
             "cookie cf_clearance",
-            "cookie cf_clearance",
-            "cookie cf_chl_rc_ni",
-            "html /cdn-cgi\\/challenge\\-platform/i",
-            "html /_cf_chl_opt/i"
+            "html /cdn-cgi\\/challenge\\-platform/i"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "nudge"
-            ],
-            "waitedMs": 20613
-          },
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 263,
-            "title": "Just a moment...",
+            "status": 200,
+            "chars": 3631,
+            "title": "Sneaker News - Air Jordans, Sneaker Release Dates, News and More",
             "finalUrl": "https://sneakernews.com/",
             "navigationError": null,
             "contentOk": true,
-            "httpOk": false,
-            "shielded": true
+            "httpOk": true,
+            "shielded": false
           }
         },
         {
           "round": 2,
-          "passed": false,
+          "passed": true,
           "vendor": "cloudflare",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "cloudflare",
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
             "header cf-ray",
-            "header cf-mitigated",
-            "html /cdn-cgi\\/challenge\\-platform/i",
-            "html /_cf_chl_opt/i"
+            "cookie cf_clearance",
+            "html /cdn-cgi\\/challenge\\-platform/i"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "nudge"
-            ],
-            "waitedMs": 20463
-          },
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 263,
-            "title": "Just a moment...",
+            "status": 200,
+            "chars": 3347,
+            "title": "Sneaker News - Air Jordans, Sneaker Release Dates, News and More",
             "finalUrl": "https://sneakernews.com/",
             "navigationError": null,
             "contentOk": true,
-            "httpOk": false,
-            "shielded": true
+            "httpOk": true,
+            "shielded": false
           }
         }
       ],
-      "passes": 0,
+      "passes": 2,
       "rounds": 2,
-      "passRate": 0
+      "passRate": 1
     },
     {
       "id": "cf-discord-status",
@@ -525,10 +665,20 @@
           "vendorMatched": false,
           "confidence": 1,
           "evidence": [],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1437,
+            "chars": 1375,
             "title": "Discord Status",
             "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
@@ -546,10 +696,20 @@
           "vendorMatched": false,
           "confidence": 1,
           "evidence": [],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1375,
+            "chars": 1437,
             "title": "Discord Status",
             "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
@@ -581,6 +741,16 @@
             "header x-datadome",
             "cookie datadome"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
@@ -604,6 +774,16 @@
           "evidence": [
             "header x-datadome",
             "cookie datadome"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -639,10 +819,20 @@
           "evidence": [
             "cookie datadome"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3011,
+            "chars": 3034,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -662,10 +852,20 @@
           "evidence": [
             "cookie datadome"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3011,
+            "chars": 3025,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -687,50 +887,88 @@
       "attempts": [
         {
           "round": 1,
-          "passed": false,
-          "vendor": "none",
+          "passed": true,
+          "vendor": "kasada",
           "kind": "ok",
           "expectedVendor": "datadome",
           "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [],
+          "confidence": 0.7,
+          "evidence": [
+            "html /kpsdk/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
-            "status": null,
-            "chars": 96,
-            "title": "www.footlocker.com",
-            "finalUrl": "chrome-error://chromewebdata/",
-            "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n",
-            "contentOk": false,
-            "httpOk": false,
+            "status": 200,
+            "chars": 4000,
+            "title": "Sneakers, Apparel & More | Foot Locker",
+            "finalUrl": "https://www.footlocker.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
             "shielded": false
           }
         },
         {
           "round": 2,
-          "passed": false,
-          "vendor": "none",
+          "passed": true,
+          "vendor": "kasada",
           "kind": "ok",
           "expectedVendor": "datadome",
           "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [],
+          "confidence": 0.7,
+          "evidence": [
+            "html /kpsdk/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
-            "status": null,
-            "chars": 96,
-            "title": "www.footlocker.com",
-            "finalUrl": "chrome-error://chromewebdata/",
-            "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n",
-            "contentOk": false,
-            "httpOk": false,
+            "status": 200,
+            "chars": 4000,
+            "title": "Sneakers, Apparel & More | Foot Locker",
+            "finalUrl": "https://www.footlocker.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
             "shielded": false
           }
         }
       ],
-      "passes": 0,
+      "passes": 2,
       "rounds": 2,
-      "passRate": 0
+      "passRate": 1
     },
     {
       "id": "ak-aircanada",
@@ -749,6 +987,16 @@
           "evidence": [
             "cookie _abck",
             "cookie bm_sz"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -771,8 +1019,19 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
+            "header server ~ /akamai/i",
             "cookie _abck",
             "cookie bm_sz"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -810,6 +1069,16 @@
             "cookie ak_bmsc",
             "cookie _abck"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
@@ -834,6 +1103,16 @@
             "cookie bm_sz",
             "cookie ak_bmsc",
             "cookie _abck"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -867,6 +1146,16 @@
           "vendorMatched": false,
           "confidence": 1,
           "evidence": [],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
@@ -888,6 +1177,16 @@
           "vendorMatched": false,
           "confidence": 1,
           "evidence": [],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
@@ -926,6 +1225,16 @@
             "cookie ak_bmsc",
             "cookie bm_sv"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
@@ -949,9 +1258,19 @@
           "evidence": [
             "header server ~ /akamai/i",
             "cookie ak_bmsc",
-            "cookie bm_sv",
             "cookie ak_bmsc",
+            "cookie bm_sv",
             "cookie bm_sv"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -978,56 +1297,96 @@
       "attempts": [
         {
           "round": 1,
-          "passed": false,
+          "passed": true,
           "vendor": "akamai",
-          "kind": "block",
+          "kind": "ok",
           "expectedVendor": "akamai",
           "vendorMatched": true,
-          "confidence": 0.85,
+          "confidence": 1,
           "evidence": [
             "header server ~ /akamai/i",
-            "html /Reference #\\d+\\.[0-9a-f]+/i"
+            "cookie ak_bmsc",
+            "cookie _abck",
+            "cookie bm_sv",
+            "cookie bm_sz"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "block",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 197,
-            "title": "Access Denied",
+            "status": 200,
+            "chars": 2160,
+            "title": "Staples® Official Online Store",
             "finalUrl": "https://www.staples.com/",
             "navigationError": null,
             "contentOk": true,
-            "httpOk": false,
-            "shielded": true
+            "httpOk": true,
+            "shielded": false
           }
         },
         {
           "round": 2,
-          "passed": false,
+          "passed": true,
           "vendor": "akamai",
-          "kind": "block",
+          "kind": "ok",
           "expectedVendor": "akamai",
           "vendorMatched": true,
-          "confidence": 0.85,
+          "confidence": 1,
           "evidence": [
             "header server ~ /akamai/i",
-            "html /Reference #\\d+\\.[0-9a-f]+/i"
+            "cookie ak_bmsc",
+            "cookie _abck",
+            "cookie bm_sv",
+            "cookie bm_sz"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "block",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 197,
-            "title": "Access Denied",
+            "status": 200,
+            "chars": 2160,
+            "title": "Staples® Official Online Store",
             "finalUrl": "https://www.staples.com/",
             "navigationError": null,
             "contentOk": true,
-            "httpOk": false,
-            "shielded": true
+            "httpOk": true,
+            "shielded": false
           }
         }
       ],
-      "passes": 0,
+      "passes": 2,
       "rounds": 2,
-      "passRate": 0
+      "passRate": 1
     },
     {
       "id": "cf-fanatical",
@@ -1046,10 +1405,20 @@
           "evidence": [
             "header cf-ray"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3659,
+            "chars": 3686,
             "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
             "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
@@ -1069,10 +1438,20 @@
           "evidence": [
             "header cf-ray"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3659,
+            "chars": 3686,
             "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
             "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
@@ -1103,6 +1482,16 @@
           "evidence": [
             "cookie aws-waf-token"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 202,
@@ -1125,6 +1514,16 @@
           "confidence": 0.7,
           "evidence": [
             "cookie aws-waf-token"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -1164,10 +1563,20 @@
             "html /perimeterx/i",
             "html /_pxAppId/i"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3897,
+            "chars": 3999,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1191,10 +1600,20 @@
             "html /perimeterx/i",
             "html /_pxAppId/i"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3897,
+            "chars": 3999,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1229,13 +1648,31 @@
             "html /perimeterx/i",
             "html /_pxAppId/i"
           ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            }
+          ],
           "settled": {
             "cleared": false,
             "reason": "stalled",
             "actions": [
-              "hold"
+              "hold",
+              "drag"
             ],
-            "waitedMs": 19087
+            "waitedMs": 19117
           },
           "observable": {
             "status": 403,
@@ -1263,21 +1700,39 @@
             "html /perimeterx/i",
             "html /_pxAppId/i"
           ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            }
+          ],
           "settled": {
             "cleared": false,
             "reason": "stalled",
             "actions": [
-              "hold"
+              "hold",
+              "drag"
             ],
-            "waitedMs": 19139
+            "waitedMs": 19140
           },
           "observable": {
             "status": 403,
-            "chars": 106,
+            "chars": 207,
             "title": "Access to this page has been denied",
             "finalUrl": "https://www.zillow.com/",
             "navigationError": null,
-            "contentOk": false,
+            "contentOk": true,
             "httpOk": false,
             "shielded": true
           }
@@ -1295,74 +1750,90 @@
       "attempts": [
         {
           "round": 1,
-          "passed": false,
+          "passed": true,
           "vendor": "datadome",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "datadome",
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
             "header x-datadome",
-            "cookie datadome",
-            "html /captcha-delivery\\.com/i",
-            "html /geo\\.captcha-delivery\\.com/i"
+            "cookie datadome"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "scroll"
-            ],
-            "waitedMs": 20074
-          },
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 0,
-            "title": "etsy.com",
+            "status": 200,
+            "chars": 2182,
+            "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
             "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
-            "contentOk": false,
-            "httpOk": false,
-            "shielded": true
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
           }
         },
         {
           "round": 2,
-          "passed": false,
+          "passed": true,
           "vendor": "datadome",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "datadome",
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
             "header x-datadome",
-            "cookie datadome",
-            "html /captcha-delivery\\.com/i",
-            "html /geo\\.captcha-delivery\\.com/i"
+            "cookie datadome"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "scroll"
-            ],
-            "waitedMs": 19951
-          },
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 0,
-            "title": "etsy.com",
+            "status": 200,
+            "chars": 1950,
+            "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
             "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
-            "contentOk": false,
-            "httpOk": false,
-            "shielded": true
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
           }
         }
       ],
-      "passes": 0,
+      "passes": 2,
       "rounds": 2,
-      "passRate": 0
+      "passRate": 1
     },
     {
       "id": "cf-upwork",
@@ -1384,6 +1855,16 @@
             "cookie cf_clearance",
             "cookie __cf_bm",
             "cookie __cf_bm"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -1411,6 +1892,16 @@
             "cookie cf_clearance",
             "cookie __cf_bm",
             "cookie __cf_bm"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -1437,78 +1928,78 @@
       "attempts": [
         {
           "round": 1,
-          "passed": false,
+          "passed": true,
           "vendor": "perimeterx",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "perimeterx",
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
             "cookie _pxhd",
             "cookie _px3",
-            "cookie pxcts",
-            "html /px-captcha/i",
-            "html /perimeterx/i",
-            "html /_pxAppId/i"
+            "cookie pxcts"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "hold"
-            ],
-            "waitedMs": 19157
-          },
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 582,
-            "title": "It needs a human touch",
+            "status": 200,
+            "chars": 3999,
+            "title": "Fiverr | Freelance services marketplace | Find top global talent",
             "finalUrl": "https://www.fiverr.com/",
             "navigationError": null,
             "contentOk": true,
-            "httpOk": false,
-            "shielded": true
+            "httpOk": true,
+            "shielded": false
           }
         },
         {
           "round": 2,
-          "passed": false,
+          "passed": true,
           "vendor": "perimeterx",
-          "kind": "challenge",
+          "kind": "ok",
           "expectedVendor": "perimeterx",
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
             "cookie _pxhd",
             "cookie _px3",
-            "cookie pxcts",
-            "html /px-captcha/i",
-            "html /perimeterx/i",
-            "html /_pxAppId/i"
+            "cookie pxcts"
           ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [
-              "hold"
-            ],
-            "waitedMs": 19139
-          },
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
           "observable": {
-            "status": 403,
-            "chars": 582,
-            "title": "It needs a human touch",
+            "status": 200,
+            "chars": 3999,
+            "title": "Fiverr | Freelance services marketplace | Find top global talent",
             "finalUrl": "https://www.fiverr.com/",
             "navigationError": null,
             "contentOk": true,
-            "httpOk": false,
-            "shielded": true
+            "httpOk": true,
+            "shielded": false
           }
         }
       ],
-      "passes": 0,
+      "passes": 2,
       "rounds": 2,
-      "passRate": 0
+      "passRate": 1
     },
     {
       "id": "im-imdb",
@@ -1527,6 +2018,16 @@
           "evidence": [
             "cookie aws-waf-token",
             "html /awswaf\\.com/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
           ],
           "settled": null,
           "observable": {
@@ -1552,14 +2053,24 @@
             "cookie aws-waf-token",
             "html /awswaf\\.com/i"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 202,
-            "chars": 2165,
+            "chars": 0,
             "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
             "finalUrl": "https://www.imdb.com/",
             "navigationError": null,
-            "contentOk": true,
+            "contentOk": false,
             "httpOk": true,
             "shielded": false
           }
@@ -1584,10 +2095,20 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1940,
+            "chars": 1938,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,
@@ -1607,10 +2128,20 @@
           "evidence": [
             "cookie __cf_bm"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1933,
+            "chars": 1931,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,
@@ -1641,10 +2172,20 @@
           "evidence": [
             "cookie KP_UIDz-ssn"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2095,
+            "chars": 1864,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,
@@ -1664,10 +2205,20 @@
           "evidence": [
             "cookie KP_UIDz-ssn"
           ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2163,
+            "chars": 1867,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,
