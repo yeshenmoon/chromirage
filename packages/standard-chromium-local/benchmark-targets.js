@@ -60,6 +60,20 @@ export const BENCHMARK_TARGETS = Object.freeze([
   { id: "aws-hypebeast", vendor: "aws-waf", url: "https://hypebeast.com/", expect: "status" },
   { id: "aws-imdb", vendor: "aws-waf", url: "https://www.imdb.com/", expect: "status" },
 
+  // --- Sucuri cloud proxy ---
+  // Both answer 200 with `x-sucuri-id` / `x-sucuri-cache` and `server: Sucuri/Cloudproxy`, which the
+  // classifier names as sucuri. Real live samples (previously this vendor had only a synthetic fixture).
+  { id: "su-sucuri", vendor: "sucuri", url: "https://sucuri.net/", expect: "content" },
+  { id: "su-themehigh", vendor: "sucuri", url: "https://www.themehigh.com/", expect: "content" },
+
+  // --- F5 BIG-IP ASM ---
+  // Not just load-balancer persistence cookies: both set the ASM/DOS sensor pair (`TS01*` + `BIGipServer`,
+  // plus `TSPD_101` on purdue) and answer an ASM rejection page ("The requested URL was rejected", e.g.
+  // https://www.purdue.edu/?x=%00 and https://www.census.gov/?x=%00). The classifier names bigip on the
+  // landing page itself from the TS cookie.
+  { id: "f5-purdue", vendor: "bigip", url: "https://www.purdue.edu/", expect: "content" },
+  { id: "f5-census", vendor: "bigip", url: "https://www.census.gov/", expect: "content" },
+
   // --- No shield: controls (measured clean of every vendor marker, kept so coverage is not lost) ---
   { id: "none-discord-status", vendor: "none", url: "https://discordstatus.com/", expect: "content" },
   { id: "none-scratch", vendor: "none", url: "https://scratch.mit.edu/", expect: "content" },

@@ -250,7 +250,7 @@ actionsForShield({ vendor: "datadome", kind: "challenge" }, { html });
 perimeterx → `["hold","drag"]`，datadome → 有滑块时 `["drag","scroll"]` 否则 `["scroll"]`，
 imperva → `["scroll"]`，其余 → `["nudge"]`）。动作找不到控件是无害的空操作。
 
-**基准**。`benchmark-cli.mjs` 覆盖 8 类盾 + 2 个无盾对照的 28 个落地页，默认每站只跑 **1 轮**：一个页面只
+**基准**。`benchmark-cli.mjs` 覆盖 9 类盾 + 2 个无盾对照的 32 个落地页，默认每站只跑 **1 轮**：一个页面只
 访问一次（加快进度），一次过不了就记进 `bench/blocked-targets.json` 而不是反复重试——过不了就算了。盾的
 判定会随出口信誉和时序摆动（`nopecha` 曾在几分钟内从 0/5 变 3/3），需要稳定性数据时用 `--rounds N` 显式
 多跑几轮即可。判定用 `classifyShield` 加"页面是否有真实内容"双重判定。**默认 headless**：
@@ -298,7 +298,7 @@ HTML 标记、Kasada 脚本路径 `149e9513-01fa-4fb0-aad4-566afd725d1b` 或 `ka
 `egressAttempts` 记录哪个出口胜出，表格也打印出来；住宅出口在 `benchmark-targets.js` 里用
 `fallbackEgress: true` 标记，所以目标从失败清单移走后仍会继续走这条链。
 
-1 轮基线（`bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，28 次尝试）：
+1 轮基线（`bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，32 次尝试）：
 
 | 盾（按重标后的真值分组） | 站点 | 尝试通过 |
 |---|---|---|
@@ -309,10 +309,16 @@ HTML 标记、Kasada 脚本路径 `149e9513-01fa-4fb0-aad4-566afd725d1b` 或 `ka
 | PerimeterX/HUMAN | 2/3 | 2/3 |
 | Imperva | 3/3 | 3/3 |
 | AWS WAF | 2/2 | 2/2 |
+| Sucuri | 2/2 | 2/2 |
+| F5 BIG-IP | 2/2 | 2/2 |
 | 无盾对照 | 2/2 | 2/2 |
-| **合计** | **24/28** | **24/28 (86%)** |
+| **合计** | **28/32** | **28/32 (88%)** |
 
-过不了的是 4 个站点，原因记进 `bench/blocked-targets.json`（见下）。`vendorDrift` 为空，说明 28 个标签都与实测一致。
+过不了的是 4 个站点，原因记进 `bench/blocked-targets.json`（见下）。`vendorDrift` 为空，说明 32 个标签都与实测一致。
+十家厂商现在每家都有真实站点而不是只有合成 fixture：Sucuri 是 `sucuri.net`、`themehigh.com`（200 +
+`x-sucuri-id`/`x-sucuri-cache` + `server: Sucuri/Cloudproxy`），F5 BIG-IP 是 `purdue.edu`、`census.gov`
+（`TS01*` + `BIGipServer`/`TSPD_101` 传感器对）。F5 的两个不只是负载均衡持久化 cookie：给这两个站加
+`?x=%00` 会返回 ASM 拒绝页 `The requested URL was rejected`，说明 ASM 确实在拦，分类不是靠一个无害 cookie。
 
 Imperva 的 3 个站点是 `www.imperva.com`、`www.experian.com`、`www.epson.com`（都是 200 + 真实正文 +
 `x-iinfo`/`x-cdn: Imperva` 头 + `incap_ses_*`/`visid_incap_*` cookie + `_Incapsula_Resource` 传感器脚本）。

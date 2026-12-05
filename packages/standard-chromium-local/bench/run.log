@@ -8,7 +8,7 @@ ks-ticketmaster        kasada       kasada       1/1      socks 127.0.0.1:17001 
 ks-chewy               kasada       kasada       0/1      socks 127.0.0.1:17001 rate-limit                     
 ks-footlocker          kasada       kasada       1/1      socks 127.0.0.1:17001 ok                             Sneakers, Apparel & More | Foot Locker
 ks-twitch              kasada       kasada       1/1      direct         ok                             Twitch
-dd-hermes              datadome     datadome     1/1      direct         ok                             The official Hermes online store | Hermès USA
+dd-hermes              datadome     datadome     1/1      socks 127.0.0.1:17001 ok                             The official Hermes online store | Hermès USA
 dd-vinted              datadome     datadome     1/1      direct         ok                             Vinted | Sell and buy clothes, shoes and accessories
 dd-etsy                datadome     datadome     1/1      socks 127.0.0.1:17001 ok                             Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone
 ak-aircanada           akamai       akamai       1/1      direct         ok                             Edition
@@ -25,10 +25,14 @@ im-experian            imperva      imperva      1/1      direct         ok     
 im-epson               imperva      imperva      1/1      direct         ok                             Epson Global Portal
 aws-hypebeast          aws-waf      aws-waf      1/1      direct         ok                             Hypebeast | Fashion, Sneakers, Art, Design & Culture News
 aws-imdb               aws-waf      aws-waf      1/1      direct         ok                             IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows
+su-sucuri              sucuri       sucuri       1/1      direct         ok                             Sucuri - Complete Website Security, Protection & Monitoring
+su-themehigh           sucuri       sucuri       1/1      direct         ok                             Best WooCommerce Plugins | Free & Pro | Themehigh
+f5-purdue              bigip        bigip        1/1      direct         ok                             Purdue University
+f5-census              bigip        bigip        1/1      direct         ok                             Census.gov | U.S. Census Bureau Homepage
 none-discord-status    none         none         1/1      direct         ok                             Discord Status
 none-scratch           none         none         1/1      direct         ok                             Scratch - Imagine, Program, Share
 
-overall: 24/28 targets solved, 24/28 attempts (86%)
+overall: 28/32 targets solved, 28/32 attempts (88%)
   cloudflare   3/5 targets, 3/5 attempts
   kasada       3/4 targets, 3/4 attempts
   datadome     3/3 targets, 3/3 attempts
@@ -36,12 +40,6 @@ overall: 24/28 targets solved, 24/28 attempts (86%)
   perimeterx   2/3 targets, 2/3 attempts
   imperva      3/3 targets, 3/3 attempts
   aws-waf      2/2 targets, 2/2 attempts
+  sucuri       2/2 targets, 2/2 attempts
+  bigip        2/2 targets, 2/2 attempts
   none         2/2 targets, 2/2 attempts
-
-expected failures (documented in bench/blocked-targets.json):
-  cf-nopecha (cloudflare) challenge-never-completes :: Just a moment...
-  cf-upwork (cloudflare) challenge-never-completes :: Just a moment...
-  ks-chewy (kasada) rate-limit :: 
-  px-zillow (perimeterx) control-not-rendered :: Access to this page has been denied
-
-wrote /Users/yelaifengyusheng/Documents/local-chromium/local-chromium/packages/standard-chromium-local/bench/baseline.json

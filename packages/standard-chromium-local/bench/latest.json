@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-05T11:19:11.303Z",
-  "startedAt": "2026-12-05T11:04:57.564Z",
+  "generatedAt": "2026-12-05T12:11:29.634Z",
+  "startedAt": "2026-12-05T11:55:24.505Z",
   "mode": "sdk",
   "rounds": 1,
   "egress": "direct",
   "retryEgress": "socks 127.0.0.1:17001",
   "totals": {
-    "targets": 28,
-    "attempts": 28,
-    "passes": 24,
-    "passRate": 0.8571428571428571,
-    "solvedTargets": 24,
-    "solvedTargetRate": 0.8571428571428571
+    "targets": 32,
+    "attempts": 32,
+    "passes": 28,
+    "passRate": 0.875,
+    "solvedTargets": 28,
+    "solvedTargetRate": 0.875
   },
   "vendors": {
     "cloudflare": {
@@ -63,6 +63,22 @@
       "targetPassRate": 1
     },
     "aws-waf": {
+      "targets": 2,
+      "attempts": 2,
+      "passes": 2,
+      "targetPasses": 2,
+      "passRate": 1,
+      "targetPassRate": 1
+    },
+    "sucuri": {
+      "targets": 2,
+      "attempts": 2,
+      "passes": 2,
+      "targetPasses": 2,
+      "passRate": 1,
+      "targetPassRate": 1
+    },
+    "bigip": {
       "targets": 2,
       "attempts": 2,
       "passes": 2,
@@ -172,7 +188,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 21661
+            "waitedMs": 22718
           },
           "observable": {
             "status": 403,
@@ -275,7 +291,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3700,
+            "chars": 3664,
             "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
             "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
@@ -334,7 +350,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 22768
+            "waitedMs": 21390
           },
           "observable": {
             "status": 403,
@@ -449,7 +465,7 @@
             "cleared": false,
             "reason": "stalled",
             "actions": [],
-            "waitedMs": 16088
+            "waitedMs": 16067
           },
           "observable": {
             "status": 429,
@@ -505,7 +521,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3177,
+            "chars": 4000,
             "title": "Sneakers, Apparel & More | Foot Locker",
             "finalUrl": "https://www.footlocker.com/",
             "navigationError": null,
@@ -550,7 +566,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 4000,
+            "chars": 1915,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,
@@ -581,12 +597,28 @@
           "confidence": 1,
           "evidence": [
             "header x-datadome",
-            "cookie datadome"
+            "cookie datadome",
+            "html /captcha-delivery\\.com/i",
+            "html /geo\\.captcha-delivery\\.com/i"
           ],
-          "egressUsed": "direct",
+          "egressUsed": "socks 127.0.0.1:17001",
           "egressAttempts": [
             {
               "egress": "direct",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.hermes.com/us/en/\nCall log:\n  - navigating to \"https://www.hermes.com/us/en/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.hermes.com/us/en/\nCall log:\n  - navigating to \"https://www.hermes.com/us/en/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
               "passed": true,
               "kind": "ok",
               "status": 200,
@@ -641,7 +673,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2976,
+            "chars": 3106,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -694,7 +726,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1953,
+            "chars": 1968,
             "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
             "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
@@ -992,7 +1024,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1973,
+            "chars": 2160,
             "title": "Staples® Official Online Store",
             "finalUrl": "https://www.staples.com/",
             "navigationError": null,
@@ -1041,7 +1073,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2094,
+            "chars": 2530,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1101,7 +1133,7 @@
               "hold",
               "drag"
             ],
-            "waitedMs": 19129
+            "waitedMs": 19101
           },
           "observable": {
             "status": 403,
@@ -1183,9 +1215,9 @@
           "confidence": 1,
           "evidence": [
             "header x-iinfo",
+            "cookie nlbi_2439_3105325",
             "cookie visid_incap_2439",
             "cookie incap_ses_1671_2439",
-            "cookie nlbi_2439_3105325",
             "cookie nlbi_2439_2147483392",
             "cookie nlbi_2439",
             "html /incapsula/i",
@@ -1398,9 +1430,193 @@
           "settled": null,
           "observable": {
             "status": 202,
-            "chars": 2293,
+            "chars": 2300,
             "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
             "finalUrl": "https://www.imdb.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 1,
+      "rounds": 1,
+      "passRate": 1
+    },
+    {
+      "id": "su-sucuri",
+      "vendor": "sucuri",
+      "observedVendor": "sucuri",
+      "url": "https://sucuri.net/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "sucuri",
+          "kind": "ok",
+          "expectedVendor": "sucuri",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-sucuri-id",
+            "header x-sucuri-cache"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Sucuri - Complete Website Security, Protection & Monitoring",
+            "finalUrl": "https://sucuri.net/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 1,
+      "rounds": 1,
+      "passRate": 1
+    },
+    {
+      "id": "su-themehigh",
+      "vendor": "sucuri",
+      "observedVendor": "sucuri",
+      "url": "https://www.themehigh.com/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "sucuri",
+          "kind": "ok",
+          "expectedVendor": "sucuri",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-sucuri-id",
+            "header x-sucuri-cache"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Best WooCommerce Plugins | Free & Pro | Themehigh",
+            "finalUrl": "https://www.themehigh.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 1,
+      "rounds": 1,
+      "passRate": 1
+    },
+    {
+      "id": "f5-purdue",
+      "vendor": "bigip",
+      "observedVendor": "bigip",
+      "url": "https://www.purdue.edu/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "bigip",
+          "kind": "ok",
+          "expectedVendor": "bigip",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie BIGipServer~WEB~pool_lpXwebapa02.itap.purdue.edu_web",
+            "cookie BIGipServer~WEB~pool_lpvwebwp03_web",
+            "cookie TS01acd742"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 3809,
+            "title": "Purdue University",
+            "finalUrl": "https://www.purdue.edu/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 1,
+      "rounds": 1,
+      "passRate": 1
+    },
+    {
+      "id": "f5-census",
+      "vendor": "bigip",
+      "observedVendor": "bigip",
+      "url": "https://www.census.gov/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "bigip",
+          "kind": "ok",
+          "expectedVendor": "bigip",
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "cookie TS01a30f36"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Census.gov | U.S. Census Bureau Homepage",
+            "finalUrl": "https://www.census.gov/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -1441,7 +1657,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1405,
+            "chars": 1436,
             "title": "Discord Status",
             "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
@@ -1484,7 +1700,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1969,
+            "chars": 1995,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,

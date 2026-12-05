@@ -472,7 +472,7 @@ describe("benchmark CLI headless defaults", () => {
 describe("benchmark targets", () => {
   it("covers every non-Cloudflare vendor the goal names", () => {
     const vendors = new Set(BENCHMARK_TARGETS.map(target => target.vendor));
-    for (const vendor of ["cloudflare", "datadome", "akamai", "kasada", "perimeterx", "imperva", "aws-waf", "none"]) {
+    for (const vendor of ["cloudflare", "datadome", "akamai", "kasada", "perimeterx", "imperva", "aws-waf", "sucuri", "bigip", "none"]) {
       assert.ok(vendors.has(vendor), `missing ${vendor}`);
     }
   });
@@ -490,7 +490,7 @@ describe("benchmark targets", () => {
   });
 
   it("keeps the id prefix honest about the measured vendor", () => {
-    const prefixOf = { cloudflare: "cf", datadome: "dd", akamai: "ak", kasada: "ks", perimeterx: "px", imperva: "im", "aws-waf": "aws", none: "none" };
+    const prefixOf = { cloudflare: "cf", datadome: "dd", akamai: "ak", kasada: "ks", perimeterx: "px", imperva: "im", "aws-waf": "aws", sucuri: "su", bigip: "f5", none: "none" };
     for (const target of BENCHMARK_TARGETS) {
       const expectedPrefix = prefixOf[target.vendor];
       assert.ok(target.id.startsWith(`${expectedPrefix}-`), `${target.id} should start with ${expectedPrefix}-`);
@@ -501,9 +501,11 @@ describe("benchmark targets", () => {
     const byId = new Map(BENCHMARK_TARGETS.map(target => [target.id, target]));
     for (const id of ["ks-ticketmaster", "ks-chewy", "ks-footlocker", "ks-twitch"]) assert.equal(byId.get(id)?.vendor, "kasada", id);
     for (const id of ["aws-hypebeast", "aws-imdb"]) assert.equal(byId.get(id)?.vendor, "aws-waf", id);
+    for (const id of ["su-sucuri", "su-themehigh"]) assert.equal(byId.get(id)?.vendor, "sucuri", id);
+    for (const id of ["f5-purdue", "f5-census"]) assert.equal(byId.get(id)?.vendor, "bigip", id);
     assert.equal(byId.get("ak-asos")?.vendor, "akamai");
     assert.equal(byId.get("none-discord-status")?.vendor, "none");
-    assert.equal(BENCHMARK_TARGETS.length, 28);
+    assert.equal(BENCHMARK_TARGETS.length, 32);
   });
 
   it("defaults to one round: one visit per target, fast, a failure is recorded not retried", () => {
