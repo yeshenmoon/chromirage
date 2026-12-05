@@ -238,7 +238,7 @@ Read it before deciding how to handle a site:
   "shields": { "vendors": ["cloudflare", "datadome", "akamai", "kasada", "perimeterx", "imperva", "aws-waf", "sucuri", "bigip", "none"] },
   "limits": { "snapshotMaxNodes": 200, "snapshotMaxBytes": 20000, "textMaxChars": 8000, "evalEnabled": false },
   "blockedTargets": [
-    { "id": "cf-nopecha", "vendor": "cloudflare", "url": "https://nopecha.com/demo/cloudflare", "reason": "challenge-never-completes" }
+    { "id": "cf-nopecha", "vendor": "cloudflare", "url": "https://nopecha.com/demo/cloudflare", "reason": "turnstile-verified-no-clearance" }
   ],
   "commands": { "open": { "args": { "url": "string" }, "returns": "{ok,url,status,vendor,challenge}" } }
 }
