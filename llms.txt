@@ -1,0 +1,39 @@
+# Local Chromium
+
+> Launch the stock Playwright Chromium headlessly from Node (and Python), with isolated contexts and persistent profiles. One-command install, no license key.
+
+## Start here
+
+- [AGENTS.md](AGENTS.md): the AI install contract — exact commands, expected output, hard rules, troubleshooting.
+- [docs/QUICKSTART.md](docs/QUICKSTART.md): human quickstart, three commands per platform.
+- [README.md](README.md): project overview, package map, packaging notes.
+- [packages/standard-chromium-local/README.md](packages/standard-chromium-local/README.md): JS SDK guide (`launch`, `launchContext`, `launchPersistentContext`).
+
+## Install and verify
+
+- [install.sh](install.sh): macOS/Linux installer (`sh install.sh`, `--check`, `LC_JSON=1`).
+- [install.ps1](install.ps1): Windows installer (`install.ps1 -Check`).
+- [scripts/lib/bootstrap.mjs](scripts/lib/bootstrap.mjs): layout detection, step orchestration, JSON summary.
+- [scripts/verify-install.mjs](scripts/verify-install.mjs): five-check self-test (`--json` for machines).
+- [scripts/hello.mjs](scripts/hello.mjs): first command; headless `about:blank`, prints Chromium path/version as JSON.
+
+## Code and tests
+
+- [packages/standard-chromium-local/index.js](packages/standard-chromium-local/index.js): public API and launch entry points.
+- [packages/standard-chromium-local/index.d.ts](packages/standard-chromium-local/index.d.ts): TypeScript surface.
+- [packages/standard-chromium-local/test/](packages/standard-chromium-local/test/): package test suite; run `npm --prefix packages/standard-chromium-local test`.
+- [test/](test/): bootstrap and verifier contract tests; run `node --test test/*.test.mjs`.
+- [python/](python/): Python 3.10+ mirror (`local-chromium`, Playwright 1.65.2).
+- [python/tests/](python/tests/): Python parity tests.
+
+## Benchmark and shields
+
+- [packages/standard-chromium-local/benchmark-cli.mjs](packages/standard-chromium-local/benchmark-cli.mjs): headless cross-shield benchmark; `--rounds 1 --vendor <name>`.
+- [packages/standard-chromium-local/bench/blocked-targets.json](packages/standard-chromium-local/bench/blocked-targets.json): the do-not-retry list.
+- [packages/standard-chromium-local/bench/latest.json](packages/standard-chromium-local/bench/latest.json): latest measured snapshot.
+
+## Platform notes
+
+- [linux/LINUX-INSTALL.md](linux/LINUX-INSTALL.md): Linux/Muse install and `doctor.sh`.
+- [macos/README.md](macos/README.md): macOS Swift launcher.
+- [CHANGELOG.md](CHANGELOG.md): release history.
