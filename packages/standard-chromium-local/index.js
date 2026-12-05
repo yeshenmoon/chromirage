@@ -37,6 +37,12 @@ import {
 } from "./fingerprint.js";
 import { buildStealthScript, resolveStealthOption } from "./stealth.js";
 import {
+  buildCdpGuardScript,
+  describeCdpGuard,
+  resolveCdpGuardOption,
+  withCdpGuardArgs,
+} from "./cdp-guard.js";
+import {
   ProfileLockedError,
   createProfileManager as createProfileManagerBase,
   validateProfileName,
@@ -107,6 +113,13 @@ export {
   userAgentFor,
 } from "./fingerprint.js";
 export { buildStealthScript, notificationPermissionFrom, resolveStealthOption } from "./stealth.js";
+export {
+  CDP_GUARD_ARG,
+  buildCdpGuardScript,
+  cdpGuardLaunchArgs,
+  describeCdpGuard,
+  resolveCdpGuardOption,
+} from "./cdp-guard.js";
 export { SHIELD_VENDORS, classifyShield, isRetryableShield, isShielded } from "./shields.js";
 export {
   DEFAULT_SHIELD_POLL_MS,
@@ -200,6 +213,7 @@ const launchKeys = [
   "webrtcLeakPrevention",
   "stealth",
   "fingerprint",
+  "cdpGuard",
 ];
 const contextKeys = [...launchKeys, "contextOptions"];
 const persistentKeys = [...contextKeys, "userDataDir"];
@@ -487,6 +501,7 @@ export async function launch(options = {}) {
   const caTrust = resolveCaTrust(options);
   const stealthOption = resolveStealthOption(options.stealth);
   const fingerprintOption = resolveFingerprintOption(options.fingerprint);
+  const cdpGuardOption = resolveCdpGuardOption(options.cdpGuard);
   const proxyPlan = resolveProxyPlan(options.proxy, options.proxyBypass);
   const { launchPatch: proxyLaunchPatch, bridge } = await activateProxyPlan(proxyPlan, {
     healthCheck: options.proxyHealthCheck,
@@ -501,7 +516,7 @@ export async function launch(options = {}) {
     options.geoip === false
   );
   const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
-  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
+  const launchPatch = withCdpGuardArgs(withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy), cdpGuardOption);
 
   let xvfbSession = null;
   let exitGeo = null;
@@ -518,13 +533,17 @@ export async function launch(options = {}) {
       fingerprintOption,
       userDataDir: null,
       headless: xvfbConfig ? false : launchOpts.headless !== false,
+      cdpGuardOption,
     });
     prepared.webrtcPolicy = webrtcPolicy;
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
     const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
-    browser = await chromium.launch(mergeLaunchParams(launchOpts, launchPatch, envPatch));
+    const identityPatch = prepared.launchArgs?.length
+      ? { ...launchPatch, args: [...(launchPatch.args || []), ...prepared.launchArgs] }
+      : launchPatch;
+    browser = await chromium.launch(mergeLaunchParams(launchOpts, identityPatch, envPatch));
   } catch (error) {
     await xvfbSession?.close().catch(() => {});
     await bridge?.close().catch(() => {});
@@ -645,6 +664,7 @@ export async function launchContext(options = {}) {
   const parsedSettings = contextOptions(options, temporarySettings);
   const stealthOption = resolveStealthOption(options.stealth);
   const fingerprintOption = resolveFingerprintOption(options.fingerprint);
+  const cdpGuardOption = resolveCdpGuardOption(options.cdpGuard);
   const needsDefaultViewport =
     parsedSettings.viewport === undefined &&
     (parsedSettings.deviceScaleFactor !== undefined || parsedSettings.isMobile !== undefined);
@@ -673,7 +693,7 @@ export async function launchContext(options = {}) {
     options.geoip === false
   );
   const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
-  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
+  const launchPatch = withCdpGuardArgs(withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy), cdpGuardOption);
 
   let xvfbSession = null;
   let exitGeo = null;
@@ -695,13 +715,17 @@ export async function launchContext(options = {}) {
       fingerprintOption,
       userDataDir: null,
       headless: xvfbConfig ? false : launchOpts.headless !== false,
+      cdpGuardOption,
     });
     prepared.webrtcPolicy = webrtcPolicy;
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
     const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
-    browser = await chromium.launch(mergeLaunchParams(launchOpts, launchPatch, envPatch));
+    const identityPatch = prepared.launchArgs?.length
+      ? { ...launchPatch, args: [...(launchPatch.args || []), ...prepared.launchArgs] }
+      : launchPatch;
+    browser = await chromium.launch(mergeLaunchParams(launchOpts, identityPatch, envPatch));
   } catch (error) {
     await closeSidecars();
     throw error;
@@ -766,6 +790,7 @@ export async function launchPersistentContext(options) {
   const settings = contextOptions(options, persistentSettings);
   const stealthOption = resolveStealthOption(options.stealth);
   const fingerprintOption = resolveFingerprintOption(options.fingerprint);
+  const cdpGuardOption = resolveCdpGuardOption(options.cdpGuard);
   const explicitGeoipConfig = validateGeoipOption(options.geoip);
   validateProxyCallbacks(options);
   const nestedProxy = settings.proxy;
@@ -790,7 +815,7 @@ export async function launchPersistentContext(options) {
     options.geoip === false
   );
   const webrtcPolicy = autoWebrtcPolicy(explicitWebrtcPolicy, stealthOption, Boolean(bridge), options.webrtcLeakPrevention === false);
-  const launchPatch = withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy);
+  const launchPatch = withCdpGuardArgs(withTrustArgs(proxyLaunchPatch, caTrust, webrtcPolicy), cdpGuardOption);
 
   let xvfbSession = null;
   let exitGeo = null;
@@ -807,13 +832,17 @@ export async function launchPersistentContext(options) {
       fingerprintOption,
       userDataDir: options.userDataDir,
       headless: xvfbConfig ? false : launchOpts.headless !== false,
+      cdpGuardOption,
     });
     prepared.webrtcPolicy = webrtcPolicy;
     if (xvfbConfig) {
       xvfbSession = await startXvfbSession(xvfbConfig);
     }
     const envPatch = xvfbSession ? { env: { ...process.env, DISPLAY: xvfbSession.display } } : {};
-    const mergedLaunch = mergeLaunchParams(launchOpts, launchPatch, envPatch);
+    const identityPatch = prepared.launchArgs?.length
+      ? { ...launchPatch, args: [...(launchPatch.args || []), ...prepared.launchArgs] }
+      : launchPatch;
+    const mergedLaunch = mergeLaunchParams(launchOpts, identityPatch, envPatch);
     const needsDefaultViewport =
       settings.viewport === undefined &&
       (settings.deviceScaleFactor !== undefined || settings.isMobile !== undefined);

@@ -29,6 +29,7 @@ import { killProcessTree } from "./pool.js";
 import { mergeHeaders, resolveRegionSettings } from "./runtime.js";
 import { resolveFingerprintOption } from "./fingerprint.js";
 import { resolveStealthOption } from "./stealth.js";
+import { resolveCdpGuardOption } from "./cdp-guard.js";
 
 export const DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
 export const DEFAULT_STARTUP_TIMEOUT_MS = 15_000;
@@ -39,6 +40,7 @@ const CONNECT_KEYS = [
   "cdpEndpoint",
   "stealth",
   "fingerprint",
+  "cdpGuard",
   "profile",
   "region",
   "geoip",
@@ -66,6 +68,7 @@ const SSH_KEYS = [
   "timeout",
   "stealth",
   "fingerprint",
+  "cdpGuard",
   "profile",
   "region",
   "geoip",
@@ -390,6 +393,10 @@ export async function connectContext(options = {}, deps = {}) {
       userDataDir: options.profile || null,
       // An attached browser is usually a real desktop session; do not pretend it has a headless shell's gaps.
       headless: options.headless === true,
+      // Attach cannot pass launch switches, so only the page-side cdpGuard layer applies. The binary
+      // `--disable-blink-features=AutomationControlled` half would have to be on the browser's command
+      // line already; `prepared.launchArgs` is intentionally ignored here.
+      cdpGuardOption: resolveCdpGuardOption(options.cdpGuard),
     });
 
     await installInitScripts(context, prepared);
@@ -645,6 +652,7 @@ export async function connectViaSsh(options = {}, deps = {}) {
         cdpEndpoint: endpoint,
         ...(options.stealth === undefined ? {} : { stealth: options.stealth }),
         ...(options.fingerprint === undefined ? {} : { fingerprint: options.fingerprint }),
+        ...(options.cdpGuard === undefined ? {} : { cdpGuard: options.cdpGuard }),
         ...(options.profile === undefined ? {} : { profile: options.profile }),
         ...(options.region === undefined ? {} : { region: options.region }),
         ...(options.geoip === undefined ? {} : { geoip: options.geoip }),

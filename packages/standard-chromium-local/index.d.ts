@@ -403,6 +403,36 @@ export interface LaunchOptions {
    * Persistent profiles keep the identity across restarts in `<userDataDir>/.local-chromium/fingerprint.json`.
    */
   fingerprint?: FingerprintOption;
+  /**
+   * Opt-in CDP / automation attack-surface reduction (default `false`). `true` enables both layers.
+   *
+   * - `binaryWebdriver` (default true): adds Chromium's `--disable-blink-features=AutomationControlled`
+   *   so `navigator.webdriver` is false in the binary; when `stealth` is also on, the page-side webdriver
+   *   accessor is not installed (the native getter is left alone).
+   * - `console` (default true): wraps console methods in callable Proxies that keep `Error` arguments out
+   *   of CDP's console serializer (the public `runtimeEnableLeak` signal), without patching
+   *   `Function.prototype.toString`.
+   *
+   * This does not remove CDP's `Runtime.enable` command (that is driver-level); see
+   * `cdpGuardInfo().runtimeEnableRemoved`.
+   */
+  cdpGuard?: boolean | CdpGuardOptions;
+}
+
+export interface CdpGuardOptions {
+  /** Keep page-supplied Error arguments out of CDP's serialization (default true). */
+  console?: boolean;
+  /** Add `--disable-blink-features=AutomationControlled` at launch (default true). */
+  binaryWebdriver?: boolean;
+}
+
+export interface CdpGuardInfo {
+  enabled: true;
+  consoleSanitizer: boolean;
+  binaryWebdriver: boolean;
+  launchArgs: string[];
+  /** Always false: removing Runtime.enable itself requires patching the Playwright driver. */
+  runtimeEnableRemoved: false;
 }
 
 type ContextSettings = Pick<
@@ -448,6 +478,8 @@ export type ManagedBrowser = Browser & {
   stealthInfo?(): { enabled: true; settings: StealthSettings; plugins: string[] };
   /** Present when the fingerprint layer is on: the summarized identity of this launch. */
   fingerprintInfo?(): Record<string, unknown>;
+  /** Present when the cdpGuard layer is on: which halves are active and what is still not fixed. */
+  cdpGuardInfo?(): CdpGuardInfo;
 };
 
 export type ManagedBrowserContext = BrowserContext & {
@@ -459,6 +491,8 @@ export type ManagedBrowserContext = BrowserContext & {
   stealthInfo?(): { enabled: true; settings: StealthSettings; plugins: string[] };
   /** Present when the fingerprint layer is on: the summarized identity of this launch. */
   fingerprintInfo?(): Record<string, unknown>;
+  /** Present when the cdpGuard layer is on: which halves are active and what is still not fixed. */
+  cdpGuardInfo?(): CdpGuardInfo;
   profileName?: string;
   profileDir?: string;
 };

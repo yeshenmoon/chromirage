@@ -12,10 +12,12 @@
     }
   },
   "files": [
+    "LICENSE",
     "index.js",
     "index.d.ts",
     "attach.js",
     "identity.js",
+    "cdp-guard.js",
     "proxy.js",
     "runtime.js",
     "diagnostics.js",
@@ -38,7 +40,9 @@
     "npm-shrinkwrap.json"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "check:notices": "node ../../scripts/check-notices.mjs",
+    "fingerprint:selfcheck": "node ../../scripts/fingerprint-selfcheck.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

@@ -7,6 +7,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 
+import { buildCdpGuardScript, describeCdpGuard } from "./cdp-guard.js";
 import { buildFingerprintScript, resolveFingerprint, summarizeFingerprint, userAgentFor } from "./fingerprint.js";
 import { buildStealthScript } from "./stealth.js";
 import { mergeHeaders } from "./runtime.js";
@@ -115,8 +116,22 @@ export function applyGeoipDefaults(settings, geo, geoipConfig) {
  * Mutates settings once, then compiles the init scripts the context must install before the first
  * page script runs.
  */
-export function preparePageIdentity({ settings, stealthOption, fingerprintOption, userDataDir, headless }) {
+export function preparePageIdentity({
+  settings,
+  stealthOption,
+  fingerprintOption,
+  userDataDir,
+  headless,
+  cdpGuardOption = null,
+}) {
   const host = hostOf(process.platform);
+  // When the binary switch hides navigator.webdriver, do not also install the page-side accessor:
+  // a JS accessor is a fingerprintable lie (CreepJS reports `lieProps["Navigator.webdriver"]`), while
+  // the binary switch leaves the native getter in place. An explicit webdriver layer still wins when
+  // the caller disabled the binary half of the guard.
+  if (cdpGuardOption?.binaryWebdriver && stealthOption) {
+    stealthOption = { ...stealthOption, settings: { ...stealthOption.settings, webdriver: false } };
+  }
   let fingerprint = null;
   if (fingerprintOption) {
     fingerprint = resolveFingerprint({
@@ -167,7 +182,15 @@ export function preparePageIdentity({ settings, stealthOption, fingerprintOption
   if (stealthScript) scripts.push(stealthScript);
   const fingerprintScript = buildFingerprintScript(fingerprint ? fingerprint.fingerprint : null);
   if (fingerprintScript) scripts.push(fingerprintScript);
-  return { scripts, stealth: stealthOption, fingerprint, webrtcPolicy: null };
+  // Last, so the console wrapper also covers errors raised by the fingerprint script above.
+  const cdpGuardScript = buildCdpGuardScript(cdpGuardOption);
+  if (cdpGuardScript) scripts.push(cdpGuardScript);
+  // Playwright sets the page User-Agent through CDP, which does not reach ServiceWorker / SharedWorker
+  // scopes. Chromium's own --user-agent switch does, so carry the same identity at the binary level.
+  // This is a launch switch, not a JS patch: worker `navigator.userAgent` stays self-consistent without
+  // touching `WorkerNavigator.prototype`.
+  const launchArgs = typeof settings.userAgent === "string" ? ["--user-agent=" + settings.userAgent] : [];
+  return { scripts, stealth: stealthOption, fingerprint, cdpGuard: cdpGuardOption, launchArgs, webrtcPolicy: null };
 }
 
 export async function installInitScripts(context, prepared) {
@@ -194,5 +217,8 @@ export function attachPageIdentity(target, prepared) {
   }
   if (prepared.fingerprint) {
     target.fingerprintInfo = () => summarizeFingerprint(prepared.fingerprint.fingerprint);
+  }
+  if (prepared.cdpGuard) {
+    target.cdpGuardInfo = () => describeCdpGuard(prepared.cdpGuard);
   }
 }
