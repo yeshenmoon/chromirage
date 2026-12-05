@@ -336,6 +336,38 @@ IMDb 已从 Imperva 移到 AWS WAF：它给 202 + `aws-waf-token`/`awswaf.com`�
 清单因此不会腐烂。原因分类：`challenge-never-completes`（挑战组件从不挂载，等多久都没用，如 nopecha、upwork）、
 `control-not-rendered`（容器在但可交互控件是 `display:none`，如 Zillow）、`rate-limit`（429 空响应，如 Chewy）。
 
+## CDP 传输层收敛（`cdpGuard`，可选）
+
+`stealth` 解决的是页面表面；`cdpGuard` 解决的是“页面能不能看出 CDP 正在工作”。它默认关闭，打开后做两件事：
+
+1. **二进制级 `navigator.webdriver`**：向 Chromium 追加 `--disable-blink-features=AutomationControlled`，让原生 getter 直接返回 `false`。同时打开 `stealth` 时，guard 会关闭 `stealth` 的 JS `webdriver` 访问器——因为 CreepJS 的 `webDriverIsOn` 判据是 `!!navigator.webdriver || !!lieProps['Navigator.webdriver']`，JS 改写本身就会被记为 lie。实测这一步把 `webDriverIsOn` 从 true 变为 false。
+2. **压低 `Runtime.enable` 的可观测副作用**：用可调用 `Proxy` 包住 `console.*`，在 CDP 序列化之前滤掉页面传入的 `Error` 参数；`Function.prototype.toString` 未被改动，`console.debug.toString()` 仍是 `[native code]`。这挡的是公开的 `runtimeEnableLeak` 检测信号（Chrome 137+ 读 `Error.prepareStackTrace` 和 `error.name`），**不是**移除 `Runtime.enable` 命令本身。
+
+```js
+// 最“原生”的配置：不注入任何页面补丁，只用启动开关 + 一个去 Headless 的 UA
+import { launchContext } from "standard-chromium-local";
+const context = await launchContext({
+  cdpGuard: true,
+  headless: true,
+  userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+});
+
+// 与现有 stealth 组合；webdriver 仍由二进制开关负责
+await launchContext({ stealth: true, cdpGuard: true, headless: true });
+```
+
+- `cdpGuardInfo()` 返回 `{ enabled, consoleSanitizer, binaryWebdriver, launchArgs, runtimeEnableRemoved: false }`。`runtimeEnableRemoved` 永远是 `false`，因为真正的移除必须改 Playwright 驱动。
+- 解析出 User-Agent 时（`stealth` / `fingerprint` / 显式 `userAgent`），同一个 UA 会以 `--user-agent=` 传给 Chromium，从而覆盖 Playwright 的 CDP 覆盖到不了的 ServiceWorker / SharedWorker；这修掉了 CreepJS 的 `hasHeadlessWorkerUA`。
+- **仍然做不到**：`sourceURL` / `UtilityScript` 栈帧、main-world 执行、`--disable-popup-blocking`、`--disable-ipc-flooding-protection`、被关掉的第三方存储分区。这些都在 Playwright 驱动层，见 `docs/OSS-SURVEY.md`。
+
+自检脚本（手动、联网，不进入 `npm test`）：
+
+```sh
+node scripts/fingerprint-selfcheck.mjs --all --json   # stock / stealth / cdpGuard / cdpGuard+UA / stealth+cdpGuard
+```
+
+2026-12-05 实测（CreepJS 官方页，headless，Chromium 159.0.8154.6）：`cdpGuard + 去 Headless UA` 得分 83/100 且无关键红旗；`stealth+cdpGuard` 73 分（只剩 `hasToStringProxy`）；裸 `stealth` 33 分（`webDriverIsOn` + `hasToStringProxy`）。权重与判据写死在脚本里，可复算。
+
 ## 能力边界声明
 
-默认配置下本包仍是标准、未修改的官方 Playwright Chromium；开启上述开关后，改动全部发生在页面初始化脚本层（addInitScript），二进制、下载物与 Chromium 版本均未变。站点升级检测手段后仍可能识别出自动化，本包不宣称与打过二进制补丁的工具等价。
+默认配置下本包仍是标准、未修改的官方 Playwright Chromium；`stealth` / `fingerprint` 的改动在页面初始化脚本层（addInitScript），`cdpGuard` 额外传入的是 Chromium 公开启动开关与 `--user-agent`，二进制、下载物与 Chromium 版本均未变。站点升级检测手段后仍可能识别出自动化，本包不宣称与打过二进制补丁（Patchright / rebrowser-playwright 一类）的工具等价。
