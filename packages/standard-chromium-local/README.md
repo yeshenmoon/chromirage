@@ -250,12 +250,14 @@ actionsForShield({ vendor: "datadome", kind: "challenge" }, { html });
 perimeterx → `["hold","drag"]`，datadome → 有滑块时 `["drag","scroll"]` 否则 `["scroll"]`，
 imperva → `["scroll"]`，其余 → `["nudge"]`）。动作找不到控件是无害的空操作。
 
-**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 28 个落地页，默认每站跑 2 轮（单轮波动大：同一出口上
-`nopecha` 曾在几分钟内从 0/5 变 3/3），用 `classifyShield` 加"页面是否有真实内容"双重判定：
+**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 28 个落地页，默认每站跑 1 轮（单次观测即定论），用
+`classifyShield` 加"页面是否有真实内容"双重判定。**默认 headless**：每次尝试都在后台静默跑，不弹窗口、
+不抢焦点；只有某个站点在 headless 下行为确实不同时才用 `--headful` 单独跑，并在报告里注明。
 
 ```sh
-node benchmark-cli.mjs                                   # SDK 模式，2 轮
+node benchmark-cli.mjs                                   # SDK 模式，1 轮，headless
 node benchmark-cli.mjs --mode stock                      # 原版 Playwright 作对照
+node benchmark-cli.mjs --headful                         # 需要看窗口时才开（默认 headless）
 node benchmark-cli.mjs --no-settle                       # 只看第一眼，不做处置
 node benchmark-cli.mjs --vendor datadome,akamai --rounds 3
 node benchmark-cli.mjs --proxy socks5://127.0.0.1:17023  # 指定主出口

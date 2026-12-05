@@ -68,7 +68,9 @@ SIGNATURES: tuple[dict[str, Any], ...] = (
     {
         "vendor": "akamai",
         "strong": {
-            "headers": ("x-akamai", ("server", r"akamai")),
+            # ``akamai-grn`` and ``akamai-cache-status`` are emitted by every Akamai edge, and an
+            # Akamai-fronted page may serve from cache without ever setting ``_abck`` (adobe.com does).
+            "headers": ("x-akamai", "x-akamai-transformed", "akamai-grn", "akamai-cache-status", ("server", r"akamai")),
             "cookies": (r"^_abck$", r"^bm_sz$", r"^ak_bmsc$", r"^bm_sv$", r"^bm_mi$"),
             "html": (r"sec-cpt", r"Reference #\d+\.[0-9a-f]+", r"_abck"),
             "weight": (2, 2, 1),
@@ -78,12 +80,15 @@ SIGNATURES: tuple[dict[str, Any], ...] = (
     {
         "vendor": "kasada",
         "strong": {
-            "headers": ("x-kpsdk", "x-kasada"),
+            # Strong evidence must be STRUCTURAL: a header, the ``x-kpsdk-ct``/``x-kpsdk-cd`` marker,
+            # or the vendor script path. A lone ``KP_UIDz`` cookie or bare ``kpsdk`` substring can linger,
+            # so the cookie weighs 1 (0.55 confidence alone) and bare ``kpsdk`` is weak.
+            "headers": ("x-kpsdk", "x-kasada", "x-kpsdk-ct", "x-kpsdk-cd"),
             "cookies": (r"^kp_uidz", r"^x-kpsdk"),
-            "html": (r"x-kpsdk-(ct|cd)", r"kpsdk"),
-            "weight": (2, 2, 2),
+            "html": (r"x-kpsdk-(ct|cd)", r"149e9513-01fa-4fb0-aad4-566afd725d1b", r"kasada-config\.js"),
+            "weight": (2, 1, 2),
         },
-        "weak": {"html": (r"kasada",)},
+        "weak": {"html": (r"kpsdk", r"kasada")},
     },
     {
         "vendor": "perimeterx",
@@ -307,7 +312,15 @@ def classify_shield(input: Mapping[str, Any] | None = None) -> dict[str, Any]:
     status = source.get("status")
     status = status if isinstance(status, int) and not isinstance(status, bool) else None
     visible_text = f"{title}\n{text}"
-    haystack = f"{title}\n{html}"
+    # ``resources`` carries subresource request URLs (Kasada's script path often appears only there).
+    raw_resources = source.get("resources")
+    if isinstance(raw_resources, str):
+        resources = raw_resources
+    elif isinstance(raw_resources, (list, tuple)):
+        resources = "\n".join(str(item) for item in raw_resources)
+    else:
+        resources = ""
+    haystack = f"{title}\n{html}\n{resources}"
 
     best: dict[str, Any] | None = None
     for signature in SIGNATURES:

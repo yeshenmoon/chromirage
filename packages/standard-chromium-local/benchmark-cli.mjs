@@ -67,9 +67,12 @@ export function parseArgs(argv) {
   return out;
 }
 
-export async function makeSdkFactory(options) {
-  const { launchContext } = await import("./index.js");
+// `deps` lets a test inject a fake launcher so the headless wiring can be asserted without a browser.
+export async function makeSdkFactory(options, deps = {}) {
+  const launchContext = deps.launchContext || (await import("./index.js")).launchContext;
   const factoryFor = proxy => async () => {
+    // `headless` is passed explicitly (the CLI default is true). launchContext only falls back to a window
+    // when the caller omits it, so an explicit boolean always wins over the internal default.
     const context = await launchContext({
       headless: options.headless,
       stealth: true,
@@ -83,9 +86,10 @@ export async function makeSdkFactory(options) {
   return { primary: factoryFor(options.proxy), retry: options.retryVia ? factoryFor(options.retryVia) : null };
 }
 
-export async function makeStockFactory(options) {
+export async function makeStockFactory(options, deps = {}) {
+  const browserType = deps.chromium || chromium;
   const factoryFor = proxy => async () => {
-    const browser = await chromium.launch({
+    const browser = await browserType.launch({
       headless: options.headless,
       args: ["--disable-blink-features=AutomationControlled"],
       ...(proxy ? { proxy: { server: proxy } } : {}),

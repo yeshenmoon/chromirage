@@ -101,6 +101,84 @@
       }
     },
     {
+      "name": "kasada names itself through its script path",
+      "input": {
+        "status": 200,
+        "html": "<html><head><script src=\"https://www.footlocker.com/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/p.js\"></script></head><body>Real content</body></html>",
+        "text": "Sneakers and apparel"
+      },
+      "expect": {
+        "vendor": "kasada",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "kasada names itself through kasada-config.js",
+      "input": {
+        "status": 200,
+        "html": "<html><head><script src=\"/epsf/c38f4db4/asset/kasada-config.js\"></script></head><body>Show listings</body></html>",
+        "text": "Browse events"
+      },
+      "expect": {
+        "vendor": "kasada",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "kasada names itself only through a subresource request path",
+      "input": {
+        "status": 200,
+        "html": "<html><body>Watch live streams</body></html>",
+        "text": "Watch live streams",
+        "resources": [
+          "https://k.twitchcdn.net/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/p.js",
+          "https://k.twitchcdn.net/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/mfc"
+        ]
+      },
+      "expect": {
+        "vendor": "kasada",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "a lone lingering Kasada cookie does not outrank a real Akamai visitor",
+      "input": {
+        "status": 200,
+        "cookies": [
+          "KP_UIDz-ssn",
+          "KP_UIDz",
+          "_abck",
+          "bm_sz"
+        ],
+        "headers": {
+          "server": "AkamaiGHost"
+        },
+        "html": "<html><body>Shop the latest gear</body></html>",
+        "text": "Shop the latest gear"
+      },
+      "expect": {
+        "vendor": "akamai",
+        "kind": "ok",
+        "embedded": false
+      }
+    },
+    {
+      "name": "a bare kpsdk substring alone is only an embedding",
+      "input": {
+        "status": 200,
+        "html": "<html><script>var kpsdk_hint = 1;</script><body>Home page</body></html>",
+        "text": "Home page"
+      },
+      "expect": {
+        "vendor": "kasada",
+        "kind": "ok",
+        "embedded": true
+      }
+    },
+    {
       "name": "perimeterx challenge",
       "input": {
         "status": 403,

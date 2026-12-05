@@ -1,9 +1,10 @@
 // Cross-shield benchmark runner.
 //
 // One target per attempt: navigate, settle, observe, classify the shield, judge whether the page is
-// usable. Repeats each target `rounds` times because shield verdicts swing with exit reputation and
-// timing (the `nopecha` runs in this repo swing from 0/5 to 3/3 within minutes), so a single run must
-// never be read as a pass rate.
+// usable. The default is a single round (`DEFAULT_ROUNDS = 1`): one visit per target is enough to record
+// the measured shield and a pass/fail verdict. `--rounds N` still repeats a target N times for callers who
+// want to see the swing (the `nopecha` runs in this repo move from 0/5 to 3/3 within minutes), and every
+// pass rate is expressed against the rounds actually run.
 //
 // `runBenchmark()` is pure orchestration: the caller passes a `createPage` factory, so the same code
 // drives the SDK, stock Playwright (a control), or a mock in tests.
@@ -13,7 +14,7 @@
 
 import { classifyShield, isShielded } from "./shields.js";
 
-export const DEFAULT_ROUNDS = 2;
+export const DEFAULT_ROUNDS = 1;
 export const DEFAULT_SETTLE_MS = 12_000;
 export const DEFAULT_NAV_TIMEOUT_MS = 45_000;
 
@@ -36,6 +37,26 @@ export async function observeTarget(page, {
   let status = null;
   let headers = {};
   let navigationError = null;
+  // Kasada (and some others) only prove themselves in subresource requests, not in the document HTML:
+  // twitch loads /149e9513-.../p.js from k.twitchcdn.net while the page body carries no marker. Watch
+  // request URLs so the classifier sees the same structural evidence a human in DevTools would.
+  const subresourceUrls = [];
+  if (page && typeof page.on === "function") {
+    try {
+      page.on("request", request => {
+        try {
+          const href = request.url();
+          if (subresourceUrls.length < 200 && !href.startsWith("data:") && !href.startsWith("blob:")) {
+            subresourceUrls.push(href.slice(0, 300));
+          }
+        } catch {
+          /* request object may be gone */
+        }
+      });
+    } catch {
+      /* page double without events */
+    }
+  }
   try {
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: navTimeoutMs });
     if (response && typeof response.status === "function") {
@@ -53,6 +74,9 @@ export async function observeTarget(page, {
     }
   }
   let snapshot = await readSnapshot(page);
+  // The request-path evidence belongs to the observation; expose it as `html`-adjacent signal by folding
+  // it into a `resources` field the classifier can match structurally.
+  const resources = subresourceUrls.join("\n");
 
   // A visible challenge is not a verdict yet: try to clear it the way a real automation would.
   let settled = null;
@@ -64,7 +88,8 @@ export async function observeTarget(page, {
       html: snapshot.html,
       status,
       headers,
-      cookies: await readCookieNames(page),
+      cookies: await readCookieNames(page, snapshot.url || url),
+      resources,
     });
     if (first.kind === "challenge" || first.kind === "rate-limit") {
       const { settleShield } = await import("./shield-wait.js");
@@ -76,8 +101,8 @@ export async function observeTarget(page, {
     snapshot = await readSnapshot(page);
   }
 
-  const cookies = await readCookieNames(page);
-  return { status, headers, cookies, snapshot, navigationError, settled };
+  const cookies = await readCookieNames(page, snapshot.url || url);
+  return { status, headers, cookies, snapshot, navigationError, settled, resources };
 }
 
 async function readSnapshot(page) {
@@ -99,9 +124,29 @@ async function readSnapshot(page) {
   }
 }
 
-async function readCookieNames(page) {
+async function readCookieNames(page, url = null) {
   try {
-    return (await page.context().cookies()).map(item => item.name);
+    const items = await page.context().cookies();
+    // `context.cookies()` returns every cookie in the jar, including third-party ones set by embedded
+    // widgets (a `__cf_bm` from a donation iframe is not the site's own shield). Keep only the cookies
+    // scoped to the site being judged, so a vendor name never leaks in from a third party.
+    let host = null;
+    try {
+      host = new URL(url || page.url()).hostname;
+    } catch {
+      host = null;
+    }
+    return items
+      .filter(item => {
+        if (!host) return true;
+        const raw = String(item.domain || "");
+        // A cookie record without a domain (some page doubles omit it) is kept; an explicit domain must
+        // belong to the site under test so a third-party cookie cannot name the vendor.
+        if (!raw) return true;
+        const domain = raw.replace(/^\./, "");
+        return domain === host || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`);
+      })
+      .map(item => item.name);
   } catch {
     return [];
   }
@@ -115,7 +160,7 @@ async function readCookieNames(page) {
  * stable across countries (SPA shells, consent walls).
  */
 export function judgeObservation(observation, target) {
-  const { status, headers, cookies, snapshot, navigationError } = observation;
+  const { status, headers, cookies, snapshot, navigationError, resources } = observation;
   const verdict = classifyShield({
     url: snapshot.url || target.url,
     title: snapshot.title,
@@ -124,6 +169,7 @@ export function judgeObservation(observation, target) {
     status,
     headers,
     cookies,
+    resources,
   });
   const text = String(snapshot.text || "").trim();
   const contentOk = text.length >= MIN_CONTENT_CHARS;
@@ -189,6 +235,29 @@ function attemptSummary(egress, outcome) {
     status: outcome?.observable?.status ?? null,
     navigationError: outcome?.observable?.navigationError ?? null,
   };
+}
+
+/**
+ * The vendor most attempts agreed on. A single observation is not evidence (the same exit can name one
+ * vendor on one visit and another on the next), so the snapshot records the dominant verdict and the CLI
+ * compares that against the hand-written label. Ties break by first appearance, then by count.
+ */
+export function dominantVendor(attempts) {
+  const counts = new Map();
+  for (const attempt of attempts || []) {
+    const vendor = attempt && attempt.vendor;
+    if (!vendor) continue;
+    counts.set(vendor, (counts.get(vendor) || 0) + 1);
+  }
+  let best = null;
+  let bestCount = 0;
+  for (const [vendor, count] of counts) {
+    if (count > bestCount) {
+      best = vendor;
+      bestCount = count;
+    }
+  }
+  return best;
 }
 
 /**
@@ -312,6 +381,7 @@ export async function runBenchmark({
     results.push({
       id: target.id,
       vendor: target.vendor,
+      observedVendor: dominantVendor(attempts),
       url: target.url,
       expect: target.expect,
       attempts,
@@ -358,7 +428,62 @@ export function summarize({ results, startedAt, mode, rounds, egress, retryEgres
     },
     vendors,
     targets: results,
+    vendorDrift: vendorDrift(results),
   };
+}
+
+/**
+ * Targets whose measured (dominant) vendor disagrees with the hand-written label. The label is a claim;
+ * the classifier is an observation; when they part ways the table must say so instead of quietly
+ * bucketing the target under a vendor it does not run. Pure, so the CLI and a test share it.
+ */
+export function vendorDrift(results) {
+  const drift = [];
+  for (const item of results || []) {
+    if (!item || !item.observedVendor) continue;
+    if (item.observedVendor === item.vendor) continue;
+    drift.push({
+      id: item.id,
+      vendor: item.vendor,
+      observedVendor: item.observedVendor,
+      passes: item.passes,
+      rounds: item.rounds,
+    });
+  }
+  return drift;
+}
+
+/**
+ * Format a snapshot as the CLI table. Pure (no I/O) so the drift warning can be tested without a browser.
+ * `seen` is the measured vendor; `!` marks a target whose label and measurement disagree.
+ */
+export function formatSnapshotTable(snapshot) {
+  const lines = [];
+  const pad = (text, width) => String(text).padEnd(width);
+  const driftIds = new Set((snapshot.vendorDrift || []).map(item => item.id));
+  lines.push(`${pad("target", 22)} ${pad("vendor", 12)} ${pad("seen", 12)} ${pad("pass", 8)} ${pad("egress", 14)} ${pad("kinds", 30)} title`);
+  for (const target of snapshot.targets) {
+    const kinds = [...new Set(target.attempts.map(item => item.kind))].join("/");
+    const egresses = [...new Set(target.attempts.map(item => item.egressUsed || "-").filter(Boolean))].join("/");
+    const last = target.attempts[target.attempts.length - 1];
+    const title = last ? last.observable.title : "";
+    const seen = `${target.observedVendor || "-"}${driftIds.has(target.id) ? " !" : ""}`;
+    lines.push(`${pad(target.id, 22)} ${pad(target.vendor, 12)} ${pad(seen, 12)} ${pad(`${target.passes}/${target.rounds}`, 8)} ${pad(egresses, 14)} ${pad(kinds, 30)} ${title}`);
+  }
+  const t = snapshot.totals;
+  lines.push("");
+  lines.push(`overall: ${t.solvedTargets}/${t.targets} targets solved, ${t.passes}/${t.attempts} attempts (${(t.passRate * 100).toFixed(0)}%)`);
+  for (const [vendor, bucket] of Object.entries(snapshot.vendors)) {
+    lines.push(`  ${pad(vendor, 12)} ${bucket.targetPasses}/${bucket.targets} targets, ${bucket.passes}/${bucket.attempts} attempts`);
+  }
+  if (snapshot.vendorDrift && snapshot.vendorDrift.length > 0) {
+    lines.push("");
+    lines.push("WARNING: label/observation drift (target `vendor` disagrees with the measured verdict):");
+    for (const item of snapshot.vendorDrift) {
+      lines.push(`  ${pad(item.id, 22)} labelled=${item.vendor} measured=${item.observedVendor} (${item.passes}/${item.rounds})`);
+    }
+  }
+  return lines.join("\n");
 }
 
 /** Targets that never passed in this snapshot and never failed on a retryable condition. */

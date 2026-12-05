@@ -10,9 +10,12 @@ import {
   diffSnapshots,
   auditAgainstBlockedList,
   isEgressSuspect,
+  dominantVendor,
+  formatSnapshotTable,
   DEFAULT_ROUNDS,
 } from "../benchmark.js";
 import { BENCHMARK_TARGETS, targetsByVendor } from "../benchmark-targets.js";
+import { makeSdkFactory, makeStockFactory, parseArgs } from "../benchmark-cli.mjs";
 
 /** Minimal page double: `goto` returns a status/headers, `evaluate` returns the snapshot. */
 function mockPage({ status = 200, headers = {}, title = "Site", text = "x".repeat(400), html = "<html></html>" } = {}) {
@@ -408,10 +411,68 @@ describe("runBenchmark egress retry", () => {
   });
 });
 
+describe("benchmark CLI headless defaults", () => {
+  it("runs headless by default so no window opens or steals focus", () => {
+    assert.equal(parseArgs([]).headless, true);
+    assert.equal(parseArgs(["--rounds", "2"]).headless, true);
+  });
+
+  it("opts into a window only through --headful (and --headless still works)", () => {
+    assert.equal(parseArgs(["--headful"]).headless, false);
+    assert.equal(parseArgs(["--headful", "--headless"]).headless, true);
+  });
+
+  it("passes headless into the SDK launchContext call", async () => {
+    const seen = [];
+    const launchContext = async options => {
+      seen.push(options);
+      return { newPage: async () => ({}) };
+    };
+    const { primary } = await makeSdkFactory({ headless: true, proxy: null, retryVia: null }, { launchContext });
+    await primary();
+    assert.equal(seen[0].headless, true);
+  });
+
+  it("passes headless into the stock chromium.launch call", async () => {
+    const seen = [];
+    const chromium = {
+      launch: async options => {
+        seen.push(options);
+        return { newContext: async () => ({ newPage: async () => ({}) }) };
+      },
+    };
+    const { primary } = await makeStockFactory({ headless: true, proxy: null, retryVia: null }, { chromium });
+    await primary();
+    assert.equal(seen[0].headless, true);
+  });
+
+  it("honours a headful opt-in in both factories", async () => {
+    const sdkSeen = [];
+    const stockSeen = [];
+    const launchContext = async options => {
+      sdkSeen.push(options);
+      return { newPage: async () => ({}) };
+    };
+    const chromium = {
+      launch: async options => {
+        stockSeen.push(options);
+        return { newContext: async () => ({ newPage: async () => ({}) }) };
+      },
+    };
+    const opts = { headless: false, proxy: null, retryVia: null };
+    const sdk = await makeSdkFactory(opts, { launchContext });
+    const stock = await makeStockFactory(opts, { chromium });
+    await sdk.primary();
+    await stock.primary();
+    assert.equal(sdkSeen[0].headless, false);
+    assert.equal(stockSeen[0].headless, false);
+  });
+});
+
 describe("benchmark targets", () => {
   it("covers every non-Cloudflare vendor the goal names", () => {
     const vendors = new Set(BENCHMARK_TARGETS.map(target => target.vendor));
-    for (const vendor of ["cloudflare", "datadome", "akamai", "kasada", "perimeterx", "imperva", "aws-waf"]) {
+    for (const vendor of ["cloudflare", "datadome", "akamai", "kasada", "perimeterx", "imperva", "aws-waf", "none"]) {
       assert.ok(vendors.has(vendor), `missing ${vendor}`);
     }
   });
@@ -428,7 +489,110 @@ describe("benchmark targets", () => {
     assert.ok(Object.keys(groups).length >= 7);
   });
 
-  it("defaults to more than one round so a single swing is not a verdict", () => {
-    assert.ok(DEFAULT_ROUNDS >= 2);
+  it("keeps the id prefix honest about the measured vendor", () => {
+    const prefixOf = { cloudflare: "cf", datadome: "dd", akamai: "ak", kasada: "ks", perimeterx: "px", imperva: "im", "aws-waf": "aws", none: "none" };
+    for (const target of BENCHMARK_TARGETS) {
+      const expectedPrefix = prefixOf[target.vendor];
+      assert.ok(target.id.startsWith(`${expectedPrefix}-`), `${target.id} should start with ${expectedPrefix}-`);
+    }
+  });
+
+  it("keeps the retagged Kasada and AWS WAF samples (labels follow measurement)", () => {
+    const byId = new Map(BENCHMARK_TARGETS.map(target => [target.id, target]));
+    for (const id of ["ks-ticketmaster", "ks-chewy", "ks-footlocker", "ks-twitch"]) assert.equal(byId.get(id)?.vendor, "kasada", id);
+    for (const id of ["aws-hypebeast", "aws-imdb"]) assert.equal(byId.get(id)?.vendor, "aws-waf", id);
+    assert.equal(byId.get("ak-asos")?.vendor, "akamai");
+    assert.equal(byId.get("none-discord-status")?.vendor, "none");
+    assert.equal(BENCHMARK_TARGETS.length, 28);
+  });
+
+  it("defaults to a single round so one observation settles the verdict", () => {
+    assert.equal(DEFAULT_ROUNDS, 1);
+  });
+});
+
+describe("vendor drift reporting", () => {
+  it("names the dominant observed vendor across attempts", () => {
+    assert.equal(dominantVendor([{ vendor: "kasada" }, { vendor: "kasada" }, { vendor: "akamai" }]), "kasada");
+    assert.equal(dominantVendor([{ vendor: "akamai" }, { vendor: "kasada" }, { vendor: "kasada" }]), "kasada");
+    assert.equal(dominantVendor([]), null);
+  });
+
+  it("flags a target whose measurement disagrees with its label", () => {
+    const snapshot = summarize({
+      results: [
+        { id: "aligned", vendor: "akamai", observedVendor: "akamai", url: "u", expect: "content", rounds: 2, passes: 2, attempts: [] },
+        { id: "drifted", vendor: "datadome", observedVendor: "kasada", url: "u", expect: "content", rounds: 2, passes: 2, attempts: [] },
+        { id: "unmeasured", vendor: "cloudflare", observedVendor: null, url: "u", expect: "content", rounds: 2, passes: 0, attempts: [] },
+      ],
+      startedAt: "t",
+      mode: "sdk",
+      rounds: 2,
+      egress: "x",
+    });
+    assert.deepEqual(snapshot.vendorDrift.map(item => item.id), ["drifted"]);
+    assert.equal(snapshot.vendorDrift[0].vendor, "datadome");
+    assert.equal(snapshot.vendorDrift[0].observedVendor, "kasada");
+  });
+
+  it("surfaces the drift as a warning line in the CLI table", () => {
+    const snapshot = summarize({
+      results: [
+        {
+          id: "drifted",
+          vendor: "datadome",
+          observedVendor: "kasada",
+          url: "u",
+          expect: "content",
+          rounds: 1,
+          passes: 1,
+          attempts: [{ round: 1, passed: true, kind: "ok", egressUsed: "direct", observable: { title: "Shop" } }],
+        },
+      ],
+      startedAt: "t",
+      mode: "sdk",
+      rounds: 1,
+      egress: "x",
+    });
+    const table = formatSnapshotTable(snapshot);
+    assert.match(table, /WARNING: label\/observation drift/);
+    assert.match(table, /drifted\s+labelled=datadome measured=kasada/);
+    assert.match(table, /kasada !/);
+  });
+
+  it("prints no drift warning when every label matches its measurement", () => {
+    const snapshot = summarize({
+      results: [
+        {
+          id: "aligned",
+          vendor: "akamai",
+          observedVendor: "akamai",
+          url: "u",
+          expect: "content",
+          rounds: 1,
+          passes: 1,
+          attempts: [{ round: 1, passed: true, kind: "ok", egressUsed: "direct", observable: { title: "Shop" } }],
+        },
+      ],
+      startedAt: "t",
+      mode: "sdk",
+      rounds: 1,
+      egress: "x",
+    });
+    assert.equal(snapshot.vendorDrift.length, 0);
+    assert.doesNotMatch(formatSnapshotTable(snapshot), /drift/);
+  });
+
+  it("records observedVendor on each benchmark target", async () => {
+    const snapshot = await runBenchmark({
+      targets: [target],
+      rounds: 2,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      createPage: async () => mockPage(),
+    });
+    assert.equal(snapshot.targets[0].observedVendor, "none");
+    assert.equal(snapshot.vendorDrift.length, 1);
   });
 });

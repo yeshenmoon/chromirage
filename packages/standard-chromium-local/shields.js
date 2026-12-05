@@ -70,7 +70,9 @@ const SIGNATURES = [
   {
     vendor: "akamai",
     strong: {
-      headers: ["x-akamai", { name: "server", value: /akamai/i }],
+      // `akamai-grn` and `akamai-cache-status` are emitted by every Akamai edge, and an
+      // Akamai-fronted page may serve from cache without ever setting `_abck` (adobe.com does).
+      headers: ["x-akamai", "x-akamai-transformed", "akamai-grn", "akamai-cache-status", { name: "server", value: /akamai/i }],
       cookies: [/^_abck$/i, /^bm_sz$/i, /^ak_bmsc$/i, /^bm_sv$/i, /^bm_mi$/i],
       // Akamai's challenge shell embeds a reference id and the sec-cpt iframe.
       html: [/sec-cpt/i, /Reference #\d+\.[0-9a-f]+/i, /_abck/i],
@@ -81,12 +83,16 @@ const SIGNATURES = [
   {
     vendor: "kasada",
     strong: {
-      headers: ["x-kpsdk", "x-kasada"],
+      // Kasada strong evidence must be STRUCTURAL: a response header, the `x-kpsdk-ct`/`x-kpsdk-cd`
+      // marker, the vendor's script path, or the `kpsdk` global. A `KP_UIDz` cookie or a stray `kpsdk`
+      // substring can linger (or belong to a CDN host), so the cookie weighs 1 (0.55 confidence alone,
+      // below the old 0.7) and bare `kpsdk` text moved to the weak set.
+      headers: ["x-kpsdk", "x-kasada", "x-kpsdk-ct", "x-kpsdk-cd"],
       cookies: [/^kp_uidz/i, /^x-kpsdk/i],
-      html: [/x-kpsdk-(ct|cd)/i, /kpsdk/i],
-      weight: { header: 2, cookie: 2, html: 2 },
+      html: [/x-kpsdk-(ct|cd)/i, /149e9513-01fa-4fb0-aad4-566afd725d1b/i, /kasada-config\.js/i],
+      weight: { header: 2, cookie: 1, html: 2 },
     },
-    weak: { html: [/kasada/i] },
+    weak: { html: [/kpsdk/i, /kasada/i] },
   },
   {
     vendor: "perimeterx",
@@ -289,7 +295,10 @@ export function classifyShield(input) {
     typeof source.text === "string" && source.text.trim() ? source.text : visibleTextFromHtml(html);
   const status = Number.isFinite(source.status) ? source.status : null;
   const visibleText = `${title}\n${text}`;
-  const haystack = `${title}\n${html}`;
+  // `resources` carries subresource request URLs (Kasada's script path often appears only there, e.g.
+  // twitch's k.twitchcdn.net/149e9513-.../p.js). They are structural evidence and safe to match against.
+  const resources = typeof source.resources === "string" ? source.resources : Array.isArray(source.resources) ? source.resources.join("\n") : "";
+  const haystack = `${title}\n${html}\n${resources}`;
   const ctx = { headerNames, headerBlob, cookieNames, haystack };
 
   let best = null;

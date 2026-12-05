@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T16:46:04.151Z",
-  "startedAt": "2026-12-04T16:18:04.899Z",
+  "generatedAt": "2026-12-05T09:43:58.191Z",
+  "startedAt": "2026-12-05T09:18:04.761Z",
   "mode": "sdk",
   "rounds": 2,
   "egress": "direct",
@@ -8,49 +8,41 @@
   "totals": {
     "targets": 28,
     "attempts": 56,
-    "passes": 50,
-    "passRate": 0.8928571428571429,
-    "solvedTargets": 25,
-    "solvedTargetRate": 0.8928571428571429
+    "passes": 46,
+    "passRate": 0.8214285714285714,
+    "solvedTargets": 23,
+    "solvedTargetRate": 0.8214285714285714
   },
   "vendors": {
     "cloudflare": {
-      "targets": 6,
-      "attempts": 12,
-      "passes": 10,
-      "targetPasses": 5,
-      "passRate": 0.8333333333333334,
-      "targetPassRate": 0.8333333333333334
+      "targets": 5,
+      "attempts": 10,
+      "passes": 6,
+      "targetPasses": 3,
+      "passRate": 0.6,
+      "targetPassRate": 0.6
     },
     "kasada": {
-      "targets": 3,
-      "attempts": 6,
-      "passes": 4,
-      "targetPasses": 2,
-      "passRate": 0.6666666666666666,
-      "targetPassRate": 0.6666666666666666
-    },
-    "datadome": {
       "targets": 4,
       "attempts": 8,
-      "passes": 8,
-      "targetPasses": 4,
+      "passes": 6,
+      "targetPasses": 3,
+      "passRate": 0.75,
+      "targetPassRate": 0.75
+    },
+    "datadome": {
+      "targets": 3,
+      "attempts": 6,
+      "passes": 6,
+      "targetPasses": 3,
       "passRate": 1,
       "targetPassRate": 1
     },
     "akamai": {
-      "targets": 5,
-      "attempts": 10,
-      "passes": 10,
-      "targetPasses": 5,
-      "passRate": 1,
-      "targetPassRate": 1
-    },
-    "aws-waf": {
-      "targets": 2,
-      "attempts": 4,
-      "passes": 4,
-      "targetPasses": 2,
+      "targets": 6,
+      "attempts": 12,
+      "passes": 12,
+      "targetPasses": 6,
       "passRate": 1,
       "targetPassRate": 1
     },
@@ -63,26 +55,35 @@
       "targetPassRate": 0.6666666666666666
     },
     "imperva": {
-      "targets": 4,
-      "attempts": 8,
-      "passes": 8,
-      "targetPasses": 4,
+      "targets": 3,
+      "attempts": 6,
+      "passes": 6,
+      "targetPasses": 3,
+      "passRate": 1,
+      "targetPassRate": 1
+    },
+    "aws-waf": {
+      "targets": 2,
+      "attempts": 4,
+      "passes": 4,
+      "targetPasses": 2,
       "passRate": 1,
       "targetPassRate": 1
     },
     "none": {
-      "targets": 1,
-      "attempts": 2,
+      "targets": 2,
+      "attempts": 4,
       "passes": 2,
       "targetPasses": 1,
-      "passRate": 1,
-      "targetPassRate": 1
+      "passRate": 0.5,
+      "targetPassRate": 0.5
     }
   },
   "targets": [
     {
       "id": "cf-nowsecure",
       "vendor": "cloudflare",
+      "observedVendor": "cloudflare",
       "url": "https://nowsecure.nl/",
       "expect": "status",
       "attempts": [
@@ -164,6 +165,7 @@
     {
       "id": "cf-nopecha",
       "vendor": "cloudflare",
+      "observedVendor": "cloudflare",
       "url": "https://nopecha.com/demo/cloudflare",
       "expect": "status",
       "attempts": [
@@ -205,7 +207,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 20769
+            "waitedMs": 21024
           },
           "observable": {
             "status": 403,
@@ -256,7 +258,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 20984
+            "waitedMs": 19956
           },
           "observable": {
             "status": 403,
@@ -275,289 +277,9 @@
       "passRate": 0
     },
     {
-      "id": "ks-ticketmaster",
-      "vendor": "kasada",
-      "url": "https://www.ticketmaster.com/",
-      "expect": "status",
-      "attempts": [
-        {
-          "round": 1,
-          "passed": true,
-          "vendor": "kasada",
-          "kind": "ok",
-          "expectedVendor": "kasada",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "cookie KP_UIDz-ssn",
-            "cookie KP_UIDz"
-          ],
-          "egressUsed": "socks 127.0.0.1:17001",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": false,
-              "kind": "challenge",
-              "status": 403,
-              "navigationError": null
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 4000,
-            "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
-            "finalUrl": "https://www.ticketmaster.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "kasada",
-          "kind": "ok",
-          "expectedVendor": "kasada",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "cookie KP_UIDz-ssn",
-            "cookie KP_UIDz"
-          ],
-          "egressUsed": "socks 127.0.0.1:17001",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": false,
-              "kind": "challenge",
-              "status": 403,
-              "navigationError": null
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 4000,
-            "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
-            "finalUrl": "https://www.ticketmaster.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        }
-      ],
-      "passes": 2,
-      "rounds": 2,
-      "passRate": 1
-    },
-    {
-      "id": "ks-etsy-adjacent",
-      "vendor": "kasada",
-      "url": "https://www.asos.com/",
-      "expect": "status",
-      "attempts": [
-        {
-          "round": 1,
-          "passed": true,
-          "vendor": "akamai",
-          "kind": "ok",
-          "expectedVendor": "kasada",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [
-            "header server ~ /akamai/i",
-            "cookie ak_bmsc",
-            "cookie _abck",
-            "cookie bm_sz"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 1195,
-            "title": "ASOS | Online Shopping for the Latest Clothes & Fashion",
-            "finalUrl": "https://www.asos.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "akamai",
-          "kind": "ok",
-          "expectedVendor": "kasada",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [
-            "header server ~ /akamai/i",
-            "cookie ak_bmsc",
-            "cookie _abck",
-            "cookie bm_sz"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 1195,
-            "title": "ASOS | Online Shopping for the Latest Clothes & Fashion",
-            "finalUrl": "https://www.asos.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        }
-      ],
-      "passes": 2,
-      "rounds": 2,
-      "passRate": 1
-    },
-    {
-      "id": "ks-chewy",
-      "vendor": "kasada",
-      "url": "https://www.chewy.com/",
-      "expect": "status",
-      "attempts": [
-        {
-          "round": 1,
-          "passed": false,
-          "vendor": "kasada",
-          "kind": "rate-limit",
-          "expectedVendor": "kasada",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "cookie KP_UIDz-ssn",
-            "cookie KP_UIDz",
-            "html /kpsdk/i"
-          ],
-          "egressUsed": "socks 127.0.0.1:17001",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": false,
-              "kind": "rate-limit",
-              "status": 429,
-              "navigationError": null
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
-              "passed": false,
-              "kind": "rate-limit",
-              "status": 429,
-              "navigationError": null
-            }
-          ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [],
-            "waitedMs": 16086
-          },
-          "observable": {
-            "status": 429,
-            "chars": 0,
-            "title": "",
-            "finalUrl": "https://www.chewy.com/",
-            "navigationError": null,
-            "contentOk": false,
-            "httpOk": false,
-            "shielded": true
-          }
-        },
-        {
-          "round": 2,
-          "passed": false,
-          "vendor": "kasada",
-          "kind": "rate-limit",
-          "expectedVendor": "kasada",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "cookie KP_UIDz-ssn",
-            "cookie KP_UIDz",
-            "html /kpsdk/i"
-          ],
-          "egressUsed": "socks 127.0.0.1:17001",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": false,
-              "kind": "rate-limit",
-              "status": 429,
-              "navigationError": null
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
-              "passed": false,
-              "kind": "rate-limit",
-              "status": 429,
-              "navigationError": null
-            }
-          ],
-          "settled": {
-            "cleared": false,
-            "reason": "stalled",
-            "actions": [],
-            "waitedMs": 16114
-          },
-          "observable": {
-            "status": 429,
-            "chars": 0,
-            "title": "",
-            "finalUrl": "https://www.chewy.com/",
-            "navigationError": null,
-            "contentOk": false,
-            "httpOk": false,
-            "shielded": true
-          }
-        }
-      ],
-      "passes": 0,
-      "rounds": 2,
-      "passRate": 0
-    },
-    {
       "id": "cf-sneakernews",
       "vendor": "cloudflare",
+      "observedVendor": "cloudflare",
       "url": "https://sneakernews.com/",
       "expect": "content",
       "attempts": [
@@ -594,7 +316,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3602,
+            "chars": 3670,
             "title": "Sneaker News - Air Jordans, Sneaker Release Dates, News and More",
             "finalUrl": "https://sneakernews.com/",
             "navigationError": null,
@@ -636,7 +358,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3602,
+            "chars": 3386,
             "title": "Sneaker News - Air Jordans, Sneaker Release Dates, News and More",
             "finalUrl": "https://sneakernews.com/",
             "navigationError": null,
@@ -651,20 +373,23 @@
       "passRate": 1
     },
     {
-      "id": "cf-discord-status",
+      "id": "cf-fanatical",
       "vendor": "cloudflare",
-      "url": "https://discordstatus.com/",
+      "observedVendor": "cloudflare",
+      "url": "https://www.fanatical.com/",
       "expect": "content",
       "attempts": [
         {
           "round": 1,
           "passed": true,
-          "vendor": "none",
+          "vendor": "cloudflare",
           "kind": "ok",
           "expectedVendor": "cloudflare",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [],
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "header cf-ray"
+          ],
           "egressUsed": "direct",
           "egressAttempts": [
             {
@@ -678,9 +403,9 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1437,
-            "title": "Discord Status",
-            "finalUrl": "https://discordstatus.com/",
+            "chars": 3678,
+            "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
+            "finalUrl": "https://www.fanatical.com/en/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -690,12 +415,14 @@
         {
           "round": 2,
           "passed": true,
-          "vendor": "none",
+          "vendor": "cloudflare",
           "kind": "ok",
           "expectedVendor": "cloudflare",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [],
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "header cf-ray"
+          ],
           "egressUsed": "direct",
           "egressAttempts": [
             {
@@ -709,9 +436,485 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1344,
-            "title": "Discord Status",
-            "finalUrl": "https://discordstatus.com/",
+            "chars": 3678,
+            "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
+            "finalUrl": "https://www.fanatical.com/en/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "cf-upwork",
+      "vendor": "cloudflare",
+      "observedVendor": "cloudflare",
+      "url": "https://www.upwork.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": false,
+          "vendor": "cloudflare",
+          "kind": "challenge",
+          "expectedVendor": "cloudflare",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header cf-ray",
+            "header cf-mitigated",
+            "cookie __cf_bm",
+            "html /cdn-cgi\\/challenge\\-platform/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            }
+          ],
+          "settled": {
+            "cleared": false,
+            "reason": "stalled",
+            "actions": [
+              "click",
+              "nudge"
+            ],
+            "waitedMs": 21307
+          },
+          "observable": {
+            "status": 403,
+            "chars": 92,
+            "title": "Just a moment...",
+            "finalUrl": "https://www.upwork.com/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": false,
+            "shielded": true
+          }
+        },
+        {
+          "round": 2,
+          "passed": false,
+          "vendor": "cloudflare",
+          "kind": "challenge",
+          "expectedVendor": "cloudflare",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header cf-ray",
+            "header cf-mitigated",
+            "cookie __cf_bm",
+            "html /cdn-cgi\\/challenge\\-platform/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            }
+          ],
+          "settled": {
+            "cleared": false,
+            "reason": "stalled",
+            "actions": [
+              "click",
+              "nudge"
+            ],
+            "waitedMs": 22360
+          },
+          "observable": {
+            "status": 403,
+            "chars": 92,
+            "title": "Just a moment...",
+            "finalUrl": "https://www.upwork.com/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": false,
+            "shielded": true
+          }
+        }
+      ],
+      "passes": 0,
+      "rounds": 2,
+      "passRate": 0
+    },
+    {
+      "id": "ks-ticketmaster",
+      "vendor": "kasada",
+      "observedVendor": "kasada",
+      "url": "https://www.ticketmaster.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "kasada",
+          "kind": "ok",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie KP_UIDz-ssn",
+            "cookie KP_UIDz",
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i",
+            "html /kasada-config\\.js/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
+            "finalUrl": "https://www.ticketmaster.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "kasada",
+          "kind": "ok",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie KP_UIDz-ssn",
+            "cookie KP_UIDz",
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i",
+            "html /kasada-config\\.js/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 3999,
+            "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
+            "finalUrl": "https://www.ticketmaster.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "ks-chewy",
+      "vendor": "kasada",
+      "observedVendor": "kasada",
+      "url": "https://www.chewy.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": false,
+          "vendor": "kasada",
+          "kind": "rate-limit",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-kpsdk-ct",
+            "cookie KP_UIDz-ssn",
+            "cookie KP_UIDz",
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            }
+          ],
+          "settled": {
+            "cleared": false,
+            "reason": "stalled",
+            "actions": [],
+            "waitedMs": 16092
+          },
+          "observable": {
+            "status": 429,
+            "chars": 0,
+            "title": "",
+            "finalUrl": "https://www.chewy.com/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": false,
+            "shielded": true
+          }
+        },
+        {
+          "round": 2,
+          "passed": false,
+          "vendor": "kasada",
+          "kind": "rate-limit",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-kpsdk-ct",
+            "cookie KP_UIDz-ssn",
+            "cookie KP_UIDz",
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "rate-limit",
+              "status": 429,
+              "navigationError": null
+            }
+          ],
+          "settled": {
+            "cleared": false,
+            "reason": "stalled",
+            "actions": [],
+            "waitedMs": 16054
+          },
+          "observable": {
+            "status": 429,
+            "chars": 0,
+            "title": "",
+            "finalUrl": "https://www.chewy.com/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": false,
+            "shielded": true
+          }
+        }
+      ],
+      "passes": 0,
+      "rounds": 2,
+      "passRate": 0
+    },
+    {
+      "id": "ks-footlocker",
+      "vendor": "kasada",
+      "observedVendor": "kasada",
+      "url": "https://www.footlocker.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "kasada",
+          "kind": "ok",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Sneakers, Apparel & More | Foot Locker",
+            "finalUrl": "https://www.footlocker.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "kasada",
+          "kind": "ok",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i"
+          ],
+          "egressUsed": "socks 127.0.0.1:17001",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Sneakers, Apparel & More | Foot Locker",
+            "finalUrl": "https://www.footlocker.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "ks-twitch",
+      "vendor": "kasada",
+      "observedVendor": "kasada",
+      "url": "https://www.twitch.tv/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "kasada",
+          "kind": "ok",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 2320,
+            "title": "Twitch",
+            "finalUrl": "https://www.twitch.tv/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "kasada",
+          "kind": "ok",
+          "expectedVendor": "kasada",
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "html /149e9513-01fa-4fb0-aad4-566afd725d1b/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 1904,
+            "title": "Twitch",
+            "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -726,6 +929,7 @@
     {
       "id": "dd-hermes",
       "vendor": "datadome",
+      "observedVendor": "datadome",
       "url": "https://www.hermes.com/us/en/",
       "expect": "content",
       "attempts": [
@@ -805,6 +1009,7 @@
     {
       "id": "dd-vinted",
       "vendor": "datadome",
+      "observedVendor": "datadome",
       "url": "https://www.vinted.com/",
       "expect": "content",
       "attempts": [
@@ -832,7 +1037,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3080,
+            "chars": 3136,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -865,7 +1070,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3095,
+            "chars": 3136,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -880,30 +1085,32 @@
       "passRate": 1
     },
     {
-      "id": "dd-footlocker",
+      "id": "dd-etsy",
       "vendor": "datadome",
-      "url": "https://www.footlocker.com/",
+      "observedVendor": "datadome",
+      "url": "https://www.etsy.com/",
       "expect": "status",
       "attempts": [
         {
           "round": 1,
           "passed": true,
-          "vendor": "kasada",
+          "vendor": "datadome",
           "kind": "ok",
           "expectedVendor": "datadome",
-          "vendorMatched": false,
-          "confidence": 0.7,
+          "vendorMatched": true,
+          "confidence": 1,
           "evidence": [
-            "html /kpsdk/i"
+            "header x-datadome",
+            "cookie datadome"
           ],
           "egressUsed": "socks 127.0.0.1:17001",
           "egressAttempts": [
             {
               "egress": "direct",
               "passed": false,
-              "kind": "ok",
-              "status": null,
-              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n"
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
             },
             {
               "egress": "socks 127.0.0.1:17001",
@@ -916,9 +1123,9 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3177,
-            "title": "Sneakers, Apparel & More | Foot Locker",
-            "finalUrl": "https://www.footlocker.com/",
+            "chars": 2230,
+            "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
+            "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -928,25 +1135,18 @@
         {
           "round": 2,
           "passed": true,
-          "vendor": "kasada",
+          "vendor": "datadome",
           "kind": "ok",
           "expectedVendor": "datadome",
-          "vendorMatched": false,
+          "vendorMatched": true,
           "confidence": 0.7,
           "evidence": [
-            "html /kpsdk/i"
+            "cookie datadome"
           ],
-          "egressUsed": "socks 127.0.0.1:17001",
+          "egressUsed": "direct",
           "egressAttempts": [
             {
               "egress": "direct",
-              "passed": false,
-              "kind": "ok",
-              "status": null,
-              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.footlocker.com/\nCall log:\n  - navigating to \"https://www.footlocker.com/\", waiting until \"domcontentloaded\"\n"
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
               "passed": true,
               "kind": "ok",
               "status": 200,
@@ -956,9 +1156,9 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3999,
-            "title": "Sneakers, Apparel & More | Foot Locker",
-            "finalUrl": "https://www.footlocker.com/",
+            "chars": 1329,
+            "title": "Etsy Singapore - Shop for handmade, vintage, custom, and unique gifts for everyone",
+            "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -973,6 +1173,7 @@
     {
       "id": "ak-aircanada",
       "vendor": "akamai",
+      "observedVendor": "akamai",
       "url": "https://www.aircanada.com/",
       "expect": "status",
       "attempts": [
@@ -985,6 +1186,8 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
+            "header x-akamai-transformed",
+            "header akamai-grn",
             "cookie _abck",
             "cookie bm_sz"
           ],
@@ -1019,6 +1222,9 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
+            "header x-akamai-transformed",
+            "header akamai-grn",
+            "header server ~ /akamai/i",
             "cookie _abck",
             "cookie bm_sz"
           ],
@@ -1035,7 +1241,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 610,
+            "chars": 1680,
             "title": "Edition",
             "finalUrl": "https://www.aircanada.com/#/",
             "navigationError": null,
@@ -1052,6 +1258,7 @@
     {
       "id": "ak-bestbuy",
       "vendor": "akamai",
+      "observedVendor": "akamai",
       "url": "https://www.bestbuy.com/",
       "expect": "status",
       "attempts": [
@@ -1064,6 +1271,8 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
+            "header x-akamai-transformed",
+            "header akamai-grn",
             "cookie bm_sz",
             "cookie ak_bmsc",
             "cookie _abck"
@@ -1099,6 +1308,8 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
+            "header x-akamai-transformed",
+            "header akamai-grn",
             "cookie bm_sz",
             "cookie ak_bmsc",
             "cookie _abck"
@@ -1133,18 +1344,21 @@
     {
       "id": "ak-adobe",
       "vendor": "akamai",
+      "observedVendor": "akamai",
       "url": "https://www.adobe.com/",
       "expect": "status",
       "attempts": [
         {
           "round": 1,
           "passed": true,
-          "vendor": "none",
+          "vendor": "akamai",
           "kind": "ok",
           "expectedVendor": "akamai",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [],
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "header akamai-cache-status"
+          ],
           "egressUsed": "direct",
           "egressAttempts": [
             {
@@ -1158,7 +1372,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1677,
+            "chars": 4000,
             "title": "Adobe: Creative, marketing and document management solutions",
             "finalUrl": "https://www.adobe.com/",
             "navigationError": null,
@@ -1170,12 +1384,14 @@
         {
           "round": 2,
           "passed": true,
-          "vendor": "none",
+          "vendor": "akamai",
           "kind": "ok",
           "expectedVendor": "akamai",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [],
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "header akamai-cache-status"
+          ],
           "egressUsed": "direct",
           "egressAttempts": [
             {
@@ -1189,7 +1405,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3998,
+            "chars": 4000,
             "title": "Adobe: Creative, marketing and document management solutions",
             "finalUrl": "https://www.adobe.com/",
             "navigationError": null,
@@ -1204,8 +1420,95 @@
       "passRate": 1
     },
     {
+      "id": "ak-asos",
+      "vendor": "akamai",
+      "observedVendor": "akamai",
+      "url": "https://www.asos.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "akamai",
+          "kind": "ok",
+          "expectedVendor": "akamai",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-akamai-transformed",
+            "header server ~ /akamai/i",
+            "cookie ak_bmsc",
+            "cookie _abck",
+            "cookie bm_sz"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 1195,
+            "title": "ASOS | Online Shopping for the Latest Clothes & Fashion",
+            "finalUrl": "https://www.asos.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "akamai",
+          "kind": "ok",
+          "expectedVendor": "akamai",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header x-akamai-transformed",
+            "header server ~ /akamai/i",
+            "cookie ak_bmsc",
+            "cookie _abck",
+            "cookie bm_sz"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 1195,
+            "title": "ASOS | Online Shopping for the Latest Clothes & Fashion",
+            "finalUrl": "https://www.asos.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
       "id": "ak-nike",
       "vendor": "akamai",
+      "observedVendor": "akamai",
       "url": "https://www.nike.com/",
       "expect": "status",
       "attempts": [
@@ -1218,9 +1521,9 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
+            "header x-akamai-transformed",
+            "header akamai-grn",
             "header server ~ /akamai/i",
-            "cookie ak_bmsc",
-            "cookie bm_sv",
             "cookie ak_bmsc",
             "cookie bm_sv"
           ],
@@ -1255,9 +1558,9 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
+            "header x-akamai-transformed",
+            "header akamai-grn",
             "header server ~ /akamai/i",
-            "cookie ak_bmsc",
-            "cookie bm_sv",
             "cookie ak_bmsc",
             "cookie bm_sv"
           ],
@@ -1291,6 +1594,7 @@
     {
       "id": "ak-staples",
       "vendor": "akamai",
+      "observedVendor": "akamai",
       "url": "https://www.staples.com/",
       "expect": "status",
       "attempts": [
@@ -1303,50 +1607,8 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
-            "header server ~ /akamai/i",
-            "cookie ak_bmsc",
-            "cookie _abck",
-            "cookie bm_sv",
-            "cookie bm_sz"
-          ],
-          "egressUsed": "socks 127.0.0.1:17001",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": false,
-              "kind": "block",
-              "status": 403,
-              "navigationError": null
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 2160,
-            "title": "Staples® Official Online Store",
-            "finalUrl": "https://www.staples.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "akamai",
-          "kind": "ok",
-          "expectedVendor": "akamai",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
+            "header x-akamai-transformed",
+            "header akamai-cache-status",
             "header server ~ /akamai/i",
             "cookie ak_bmsc",
             "cookie _abck",
@@ -1381,33 +1643,35 @@
             "httpOk": true,
             "shielded": false
           }
-        }
-      ],
-      "passes": 2,
-      "rounds": 2,
-      "passRate": 1
-    },
-    {
-      "id": "cf-fanatical",
-      "vendor": "cloudflare",
-      "url": "https://www.fanatical.com/",
-      "expect": "content",
-      "attempts": [
+        },
         {
-          "round": 1,
+          "round": 2,
           "passed": true,
-          "vendor": "cloudflare",
+          "vendor": "akamai",
           "kind": "ok",
-          "expectedVendor": "cloudflare",
+          "expectedVendor": "akamai",
           "vendorMatched": true,
-          "confidence": 0.7,
+          "confidence": 1,
           "evidence": [
-            "header cf-ray"
+            "header x-akamai-transformed",
+            "header akamai-cache-status",
+            "header server ~ /akamai/i",
+            "cookie ak_bmsc",
+            "cookie _abck",
+            "cookie bm_sv",
+            "cookie bm_sz"
           ],
-          "egressUsed": "direct",
+          "egressUsed": "socks 127.0.0.1:17001",
           "egressAttempts": [
             {
               "egress": "direct",
+              "passed": false,
+              "kind": "block",
+              "status": 403,
+              "navigationError": null
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
               "passed": true,
               "kind": "ok",
               "status": 200,
@@ -1417,119 +1681,9 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3668,
-            "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
-            "finalUrl": "https://www.fanatical.com/en/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "cloudflare",
-          "kind": "ok",
-          "expectedVendor": "cloudflare",
-          "vendorMatched": true,
-          "confidence": 0.7,
-          "evidence": [
-            "header cf-ray"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 3668,
-            "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
-            "finalUrl": "https://www.fanatical.com/en/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        }
-      ],
-      "passes": 2,
-      "rounds": 2,
-      "passRate": 1
-    },
-    {
-      "id": "aws-hypebeast",
-      "vendor": "aws-waf",
-      "url": "https://hypebeast.com/",
-      "expect": "status",
-      "attempts": [
-        {
-          "round": 1,
-          "passed": true,
-          "vendor": "aws-waf",
-          "kind": "ok",
-          "expectedVendor": "aws-waf",
-          "vendorMatched": true,
-          "confidence": 0.7,
-          "evidence": [
-            "cookie aws-waf-token"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 202,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 202,
-            "chars": 4000,
-            "title": "Hypebeast | Fashion, Sneakers, Art, Design & Culture News",
-            "finalUrl": "https://hypebeast.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "aws-waf",
-          "kind": "ok",
-          "expectedVendor": "aws-waf",
-          "vendorMatched": true,
-          "confidence": 0.7,
-          "evidence": [
-            "cookie aws-waf-token"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 202,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 202,
-            "chars": 4000,
-            "title": "Hypebeast | Fashion, Sneakers, Art, Design & Culture News",
-            "finalUrl": "https://hypebeast.com/",
+            "chars": 2160,
+            "title": "Staples® Official Online Store",
+            "finalUrl": "https://www.staples.com/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -1544,6 +1698,7 @@
     {
       "id": "px-walmart",
       "vendor": "perimeterx",
+      "observedVendor": "perimeterx",
       "url": "https://www.walmart.com/",
       "expect": "status",
       "attempts": [
@@ -1575,7 +1730,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3978,
+            "chars": 2197,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1612,7 +1767,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 4000,
+            "chars": 2424,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1629,6 +1784,7 @@
     {
       "id": "px-zillow",
       "vendor": "perimeterx",
+      "observedVendor": "perimeterx",
       "url": "https://www.zillow.com/",
       "expect": "status",
       "attempts": [
@@ -1671,7 +1827,7 @@
               "hold",
               "drag"
             ],
-            "waitedMs": 19149
+            "waitedMs": 19109
           },
           "observable": {
             "status": 403,
@@ -1723,7 +1879,7 @@
               "hold",
               "drag"
             ],
-            "waitedMs": 19124
+            "waitedMs": 19201
           },
           "observable": {
             "status": 403,
@@ -1742,191 +1898,49 @@
       "passRate": 0
     },
     {
-      "id": "dd-etsy",
-      "vendor": "datadome",
-      "url": "https://www.etsy.com/",
-      "expect": "status",
-      "attempts": [
-        {
-          "round": 1,
-          "passed": true,
-          "vendor": "datadome",
-          "kind": "ok",
-          "expectedVendor": "datadome",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "header x-datadome",
-            "cookie datadome"
-          ],
-          "egressUsed": "socks 127.0.0.1:17001",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": false,
-              "kind": "challenge",
-              "status": 403,
-              "navigationError": null
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 1941,
-            "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
-            "finalUrl": "https://www.etsy.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "datadome",
-          "kind": "ok",
-          "expectedVendor": "datadome",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "header x-datadome",
-            "cookie datadome"
-          ],
-          "egressUsed": "socks 127.0.0.1:17001",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": false,
-              "kind": "challenge",
-              "status": 403,
-              "navigationError": null
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 2229,
-            "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
-            "finalUrl": "https://www.etsy.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        }
-      ],
-      "passes": 2,
-      "rounds": 2,
-      "passRate": 1
-    },
-    {
-      "id": "cf-upwork",
-      "vendor": "cloudflare",
-      "url": "https://www.upwork.com/",
-      "expect": "status",
-      "attempts": [
-        {
-          "round": 1,
-          "passed": true,
-          "vendor": "cloudflare",
-          "kind": "ok",
-          "expectedVendor": "cloudflare",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "header cf-ray",
-            "cookie __cf_bm",
-            "cookie cf_clearance",
-            "cookie __cf_bm",
-            "cookie __cf_bm"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 4000,
-            "title": "Upwork | Hire Top Freelance Talent with Confidence",
-            "finalUrl": "https://www.upwork.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "cloudflare",
-          "kind": "ok",
-          "expectedVendor": "cloudflare",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "header cf-ray",
-            "cookie __cf_bm",
-            "cookie cf_clearance",
-            "cookie __cf_bm",
-            "cookie __cf_bm"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 4000,
-            "title": "Upwork | Hire Top Freelance Talent with Confidence",
-            "finalUrl": "https://www.upwork.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        }
-      ],
-      "passes": 2,
-      "rounds": 2,
-      "passRate": 1
-    },
-    {
       "id": "px-fiverr",
       "vendor": "perimeterx",
+      "observedVendor": "perimeterx",
       "url": "https://www.fiverr.com/",
       "expect": "status",
       "attempts": [
         {
           "round": 1,
+          "passed": true,
+          "vendor": "perimeterx",
+          "kind": "ok",
+          "expectedVendor": "perimeterx",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie _pxhd",
+            "cookie _px3",
+            "cookie pxcts"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 4000,
+            "title": "Fiverr | Freelance services marketplace | Find top global talent",
+            "finalUrl": "https://www.fiverr.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
           "passed": true,
           "vendor": "perimeterx",
           "kind": "ok",
@@ -1959,120 +1973,6 @@
             "httpOk": true,
             "shielded": false
           }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "perimeterx",
-          "kind": "ok",
-          "expectedVendor": "perimeterx",
-          "vendorMatched": true,
-          "confidence": 1,
-          "evidence": [
-            "cookie _pxhd",
-            "cookie _px3",
-            "cookie pxcts"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 200,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 200,
-            "chars": 4000,
-            "title": "Fiverr | Freelance services marketplace | Find top global talent",
-            "finalUrl": "https://www.fiverr.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        }
-      ],
-      "passes": 2,
-      "rounds": 2,
-      "passRate": 1
-    },
-    {
-      "id": "im-imdb",
-      "vendor": "imperva",
-      "url": "https://www.imdb.com/",
-      "expect": "status",
-      "attempts": [
-        {
-          "round": 1,
-          "passed": true,
-          "vendor": "aws-waf",
-          "kind": "ok",
-          "expectedVendor": "imperva",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [
-            "cookie aws-waf-token",
-            "html /awswaf\\.com/i"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 202,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 202,
-            "chars": 2081,
-            "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
-            "finalUrl": "https://www.imdb.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
-        },
-        {
-          "round": 2,
-          "passed": true,
-          "vendor": "aws-waf",
-          "kind": "ok",
-          "expectedVendor": "imperva",
-          "vendorMatched": false,
-          "confidence": 1,
-          "evidence": [
-            "cookie aws-waf-token",
-            "html /awswaf\\.com/i"
-          ],
-          "egressUsed": "direct",
-          "egressAttempts": [
-            {
-              "egress": "direct",
-              "passed": true,
-              "kind": "ok",
-              "status": 202,
-              "navigationError": null
-            }
-          ],
-          "settled": null,
-          "observable": {
-            "status": 202,
-            "chars": 2070,
-            "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
-            "finalUrl": "https://www.imdb.com/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
-            "shielded": false
-          }
         }
       ],
       "passes": 2,
@@ -2082,6 +1982,7 @@
     {
       "id": "im-imperva",
       "vendor": "imperva",
+      "observedVendor": "imperva",
       "url": "https://www.imperva.com/",
       "expect": "content",
       "attempts": [
@@ -2095,11 +1996,13 @@
           "confidence": 1,
           "evidence": [
             "header x-iinfo",
+            "cookie nlbi_2439_3105325",
             "cookie visid_incap_2439",
             "cookie incap_ses_1671_2439",
             "cookie nlbi_2439_2147483392",
-            "cookie nlbi_2439_3105325",
-            "cookie nlbi_2439"
+            "cookie nlbi_2439",
+            "html /incapsula/i",
+            "html /_Incapsula_Resource/i"
           ],
           "egressUsed": "direct",
           "egressAttempts": [
@@ -2136,7 +2039,10 @@
             "cookie visid_incap_2439",
             "cookie incap_ses_1671_2439",
             "cookie nlbi_2439_2147483392",
-            "cookie nlbi_2439_3105325"
+            "cookie nlbi_2439_3105325",
+            "cookie nlbi_2439",
+            "html /incapsula/i",
+            "html /_Incapsula_Resource/i"
           ],
           "egressUsed": "direct",
           "egressAttempts": [
@@ -2168,6 +2074,7 @@
     {
       "id": "im-experian",
       "vendor": "imperva",
+      "observedVendor": "imperva",
       "url": "https://www.experian.com/",
       "expect": "content",
       "attempts": [
@@ -2257,6 +2164,7 @@
     {
       "id": "im-epson",
       "vendor": "imperva",
+      "observedVendor": "imperva",
       "url": "https://www.epson.com/",
       "expect": "content",
       "attempts": [
@@ -2272,15 +2180,22 @@
             "header x-iinfo",
             "cookie visid_incap_1843513",
             "cookie nlbi_1843513",
-            "cookie incap_ses_228_1843513",
+            "cookie incap_ses_1291_1843513",
             "cookie nlbi_1843513_2147483392",
             "html /incapsula/i",
             "html /_Incapsula_Resource/i"
           ],
-          "egressUsed": "direct",
+          "egressUsed": "socks 127.0.0.1:17001",
           "egressAttempts": [
             {
               "egress": "direct",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_ABORTED; maybe frame was detached?\nCall log:\n  - navigating to \"https://www.epson.com/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
               "passed": true,
               "kind": "ok",
               "status": 200,
@@ -2290,9 +2205,9 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1290,
-            "title": "Epson Global Portal",
-            "finalUrl": "https://epson.com/",
+            "chars": 3983,
+            "title": "Homepage | Epson US",
+            "finalUrl": "https://epson.com/usa",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -2344,9 +2259,170 @@
       "passRate": 1
     },
     {
-      "id": "plain-scratch",
+      "id": "aws-hypebeast",
+      "vendor": "aws-waf",
+      "observedVendor": "aws-waf",
+      "url": "https://hypebeast.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "aws-waf",
+          "kind": "ok",
+          "expectedVendor": "aws-waf",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie aws-waf-token",
+            "html /awswaf\\.com/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 202,
+            "chars": 4000,
+            "title": "Hypebeast | Fashion, Sneakers, Art, Design & Culture News",
+            "finalUrl": "https://hypebeast.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "aws-waf",
+          "kind": "ok",
+          "expectedVendor": "aws-waf",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie aws-waf-token",
+            "html /awswaf\\.com/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 202,
+            "chars": 4000,
+            "title": "Hypebeast | Fashion, Sneakers, Art, Design & Culture News",
+            "finalUrl": "https://hypebeast.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "aws-imdb",
+      "vendor": "aws-waf",
+      "observedVendor": "aws-waf",
+      "url": "https://www.imdb.com/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "aws-waf",
+          "kind": "ok",
+          "expectedVendor": "aws-waf",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie aws-waf-token",
+            "html /awswaf\\.com/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 202,
+            "chars": 0,
+            "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
+            "finalUrl": "https://www.imdb.com/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": true,
+            "shielded": false
+          }
+        },
+        {
+          "round": 2,
+          "passed": true,
+          "vendor": "aws-waf",
+          "kind": "ok",
+          "expectedVendor": "aws-waf",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "cookie aws-waf-token",
+            "html /awswaf\\.com/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 202,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 202,
+            "chars": 2279,
+            "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
+            "finalUrl": "https://www.imdb.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 2,
+      "rounds": 2,
+      "passRate": 1
+    },
+    {
+      "id": "none-discord-status",
       "vendor": "none",
-      "url": "https://scratch.mit.edu/",
+      "observedVendor": "none",
+      "url": "https://discordstatus.com/",
       "expect": "content",
       "attempts": [
         {
@@ -2371,9 +2447,9 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1986,
-            "title": "Scratch - Imagine, Program, Share",
-            "finalUrl": "https://scratch.mit.edu/",
+            "chars": 1436,
+            "title": "Discord Status",
+            "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -2383,14 +2459,12 @@
         {
           "round": 2,
           "passed": true,
-          "vendor": "cloudflare",
+          "vendor": "none",
           "kind": "ok",
           "expectedVendor": "none",
-          "vendorMatched": false,
-          "confidence": 0.7,
-          "evidence": [
-            "cookie __cf_bm"
-          ],
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [],
           "egressUsed": "direct",
           "egressAttempts": [
             {
@@ -2404,9 +2478,9 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1979,
-            "title": "Scratch - Imagine, Program, Share",
-            "finalUrl": "https://scratch.mit.edu/",
+            "chars": 1405,
+            "title": "Discord Status",
+            "finalUrl": "https://discordstatus.com/",
             "navigationError": null,
             "contentOk": true,
             "httpOk": true,
@@ -2419,27 +2493,26 @@
       "passRate": 1
     },
     {
-      "id": "aws-twitch",
-      "vendor": "aws-waf",
-      "url": "https://www.twitch.tv/",
-      "expect": "status",
+      "id": "none-scratch",
+      "vendor": "none",
+      "observedVendor": "none",
+      "url": "https://scratch.mit.edu/",
+      "expect": "content",
       "attempts": [
         {
           "round": 1,
-          "passed": true,
-          "vendor": "kasada",
+          "passed": false,
+          "vendor": "none",
           "kind": "ok",
-          "expectedVendor": "aws-waf",
-          "vendorMatched": false,
-          "confidence": 0.7,
-          "evidence": [
-            "cookie KP_UIDz-ssn"
-          ],
+          "expectedVendor": "none",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [],
           "egressUsed": "direct",
           "egressAttempts": [
             {
               "egress": "direct",
-              "passed": true,
+              "passed": false,
               "kind": "ok",
               "status": 200,
               "navigationError": null
@@ -2448,52 +2521,65 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2046,
-            "title": "Twitch",
-            "finalUrl": "https://www.twitch.tv/",
+            "chars": 0,
+            "title": "",
+            "finalUrl": "",
             "navigationError": null,
-            "contentOk": true,
+            "contentOk": false,
             "httpOk": true,
             "shielded": false
           }
         },
         {
           "round": 2,
-          "passed": true,
-          "vendor": "kasada",
+          "passed": false,
+          "vendor": "none",
           "kind": "ok",
-          "expectedVendor": "aws-waf",
-          "vendorMatched": false,
-          "confidence": 0.7,
-          "evidence": [
-            "cookie KP_UIDz-ssn"
-          ],
-          "egressUsed": "direct",
+          "expectedVendor": "none",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [],
+          "egressUsed": "socks 127.0.0.1:17001",
           "egressAttempts": [
             {
               "egress": "direct",
-              "passed": true,
+              "passed": false,
               "kind": "ok",
-              "status": 200,
-              "navigationError": null
+              "status": null,
+              "navigationError": "page.goto: Target page, context or browser has been closed\nCall log:\n  - navigating to \"https://scratch.mit.edu/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_ABORTED; maybe frame was detached?\nCall log:\n  - navigating to \"https://scratch.mit.edu/\", waiting until \"domcontentloaded\"\n"
+            },
+            {
+              "egress": "socks 127.0.0.1:17001",
+              "passed": false,
+              "kind": "ok",
+              "status": null,
+              "navigationError": "page.goto: net::ERR_ABORTED; maybe frame was detached?\nCall log:\n  - navigating to \"https://scratch.mit.edu/\", waiting until \"domcontentloaded\"\n"
             }
           ],
           "settled": null,
           "observable": {
-            "status": 200,
-            "chars": 1733,
-            "title": "Twitch",
-            "finalUrl": "https://www.twitch.tv/",
-            "navigationError": null,
-            "contentOk": true,
-            "httpOk": true,
+            "status": null,
+            "chars": 0,
+            "title": "",
+            "finalUrl": "",
+            "navigationError": "page.goto: net::ERR_ABORTED; maybe frame was detached?\nCall log:\n  - navigating to \"https://scratch.mit.edu/\", waiting until \"domcontentloaded\"\n",
+            "contentOk": false,
+            "httpOk": false,
             "shielded": false
           }
         }
       ],
-      "passes": 2,
+      "passes": 0,
       "rounds": 2,
-      "passRate": 1
+      "passRate": 0
     }
-  ]
+  ],
+  "vendorDrift": []
 }
