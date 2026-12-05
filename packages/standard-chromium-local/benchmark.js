@@ -281,6 +281,7 @@ export async function runBenchmark({
   settleMs = DEFAULT_SETTLE_MS,
   navTimeoutMs = DEFAULT_NAV_TIMEOUT_MS,
   mode = "sdk",
+  transport = "launch",
   egress = null,
   retryEgress = "fallback",
   blockedIds = null,
@@ -385,11 +386,11 @@ export async function runBenchmark({
     });
   }
 
-  return summarize({ results, startedAt, mode, rounds, egress, retryEgress });
+  return summarize({ results, startedAt, mode, transport, rounds, egress, retryEgress });
 }
 
 /** Aggregate per-target results into vendor and overall totals. */
-export function summarize({ results, startedAt, mode, rounds, egress, retryEgress = null }) {
+export function summarize({ results, startedAt, mode, transport = "launch", rounds, egress, retryEgress = null }) {
   const vendors = {};
   for (const item of results) {
     const bucket = (vendors[item.vendor] ||= { targets: 0, attempts: 0, passes: 0, targetPasses: 0 });
@@ -409,6 +410,7 @@ export function summarize({ results, startedAt, mode, rounds, egress, retryEgres
     generatedAt: new Date().toISOString(),
     startedAt,
     mode,
+    transport,
     rounds,
     egress,
     retryEgress,

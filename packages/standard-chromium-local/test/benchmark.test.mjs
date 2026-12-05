@@ -15,7 +15,7 @@ import {
   DEFAULT_ROUNDS,
 } from "../benchmark.js";
 import { BENCHMARK_TARGETS, targetsByVendor } from "../benchmark-targets.js";
-import { makeSdkFactory, makeStockFactory, parseArgs } from "../benchmark-cli.mjs";
+import { makeAttachFactory, makeSdkFactory, makeStockFactory, parseArgs, parseVmTarget } from "../benchmark-cli.mjs";
 
 /** Minimal page double: `goto` returns a status/headers, `evaluate` returns the snapshot. */
 function mockPage({ status = 200, headers = {}, title = "Site", text = "x".repeat(400), html = "<html></html>" } = {}) {
@@ -466,6 +466,112 @@ describe("benchmark CLI headless defaults", () => {
     await stock.primary();
     assert.equal(sdkSeen[0].headless, false);
     assert.equal(stockSeen[0].headless, false);
+  });
+
+  it("rewrites socks5h to socks5 for the stock control run", async () => {
+    // Chromium's --proxy-server has no `socks5h` scheme; passing it through fails every navigation with
+    // ERR_NO_SUPPORTED_PROXIES, which would make the stock control look worse on shields than it is.
+    const seen = [];
+    const chromium = {
+      launch: async options => {
+        seen.push(options);
+        return { newContext: async () => ({ newPage: async () => ({}) }) };
+      },
+    };
+    const { primary, retry } = await makeStockFactory(
+      { headless: true, proxy: null, retryVia: "socks5h://127.0.0.1:17001" },
+      { chromium }
+    );
+    await primary();
+    await retry();
+    assert.equal(seen[0].proxy, undefined);
+    assert.equal(seen[1].proxy.server, "socks5://127.0.0.1:17001");
+  });
+});
+
+describe("benchmark attach transports", () => {
+  it("parses --cdp and --vm, and keeps them mutually exclusive", () => {
+    assert.equal(parseArgs(["--cdp", "http://127.0.0.1:9222"]).cdp, "http://127.0.0.1:9222");
+    assert.equal(parseArgs(["--vm", "me@vm.example:2222"]).vm, "me@vm.example:2222");
+    assert.throws(() => parseArgs(["--cdp", "http://x", "--vm", "me@vm"]), /mutually exclusive/);
+    assert.throws(() => parseArgs(["--mode", "stock", "--cdp", "http://x"]), /need --mode sdk/);
+  });
+
+  it("parses user@host[:port]", () => {
+    assert.deepEqual(parseVmTarget("me@vm.example"), { user: "me", host: "vm.example", port: 22 });
+    assert.deepEqual(parseVmTarget("me@vm.example:2222"), { user: "me", host: "vm.example", port: 2222 });
+    assert.throws(() => parseVmTarget("vm.example"), /user@host/);
+    assert.throws(() => parseVmTarget("me@"), /user@host/);
+  });
+
+  it("--cdp uses the attach factory and records transport: cdp", async () => {
+    const seen = [];
+    const connectContext = async options => {
+      seen.push(options);
+      return { newPage: async () => ({}) };
+    };
+    const factory = await makeSdkFactory(
+      { cdp: "http://127.0.0.1:9222", headless: true, proxy: null, retryVia: null },
+      { connectContext }
+    );
+    assert.equal(factory.transport, "cdp");
+    assert.equal(factory.retry, null);
+    await factory.primary();
+    assert.equal(seen[0].cdpEndpoint, "http://127.0.0.1:9222");
+    assert.equal(seen[0].stealth, true);
+    assert.equal(seen[0].fingerprint, true);
+  });
+
+  it("--vm uses the SSH attach factory and records transport: ssh-cdp", async () => {
+    const seen = [];
+    const connectViaSsh = async options => {
+      seen.push(options);
+      return { newPage: async () => ({}) };
+    };
+    const factory = await makeSdkFactory(
+      { vm: "me@vm.example:2222", headless: true, proxy: null, retryVia: null },
+      { connectViaSsh }
+    );
+    assert.equal(factory.transport, "ssh-cdp");
+    await factory.primary();
+    assert.equal(seen[0].user, "me");
+    assert.equal(seen[0].host, "vm.example");
+    assert.equal(seen[0].port, 2222);
+    assert.equal(seen[0].stealth, true);
+  });
+
+  it("refuses --proxy/--retry-via for an attached browser", async () => {
+    await assert.rejects(
+      () => makeAttachFactory({ cdp: "http://x", proxy: "http://p", retryVia: null }, { connectContext: async () => ({}) }),
+      /cannot be applied to an attached browser/
+    );
+    await assert.rejects(
+      () => makeAttachFactory({ vm: "me@vm", proxy: null, retryVia: "http://p" }, { connectViaSsh: async () => ({}) }),
+      /cannot be applied to an attached browser/
+    );
+  });
+
+  it("records the transport in the snapshot, defaulting to launch", async () => {
+    const viaCdp = await runBenchmark({
+      targets: [target],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      transport: "cdp",
+      createPage: async () => mockPage(),
+    });
+    assert.equal(viaCdp.transport, "cdp");
+
+    const launched = await runBenchmark({
+      targets: [target],
+      rounds: 1,
+      settleMs: 0,
+      betweenAttemptsMs: 0,
+      autoSettle: false,
+      createPage: async () => mockPage(),
+    });
+    assert.equal(launched.transport, "launch");
   });
 });
 

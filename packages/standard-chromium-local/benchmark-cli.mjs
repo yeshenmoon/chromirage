@@ -34,7 +34,7 @@ async function readBlockedList() {
 export function parseArgs(argv) {
   // Headless by default: a benchmark run opens one browser per attempt, and a visible window steals focus
   // from whatever else is on screen. Pass --headful when a site must be watched (or behaves differently).
-  const out = { mode: "sdk", rounds: 1, headless: true, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true };
+  const out = { mode: "sdk", rounds: 1, headless: true, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true, cdp: null, vm: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -52,23 +52,50 @@ export function parseArgs(argv) {
       case "--baseline": out.baseline = next(); break;
       case "--proxy": out.proxy = next(); break;
       case "--retry-via": out.retryVia = next(); break;
+      case "--cdp": out.cdp = next(); break;
+      case "--vm": out.vm = next(); break;
       case "--vendor": out.vendor = next().split(",").map(item => item.trim()).filter(Boolean); break;
       case "--egress": out.egress = next(); break;
       case "--no-settle": out.autoSettle = false; break;
       case "--help":
       case "-h":
-        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--retry-via URL] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headful]");
+        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--retry-via URL] [--cdp URL] [--vm user@host[:port]] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headful]");
         process.exit(0);
       default:
         throw new Error(`unknown argument ${arg}`);
     }
   }
   if (!["sdk", "stock"].includes(out.mode)) throw new Error(`--mode must be sdk or stock, got ${out.mode}`);
+  if (out.cdp && out.vm) throw new Error("--cdp and --vm are mutually exclusive");
+  if ((out.cdp || out.vm) && out.mode === "stock") {
+    throw new Error("--cdp/--vm attach to an existing browser and need --mode sdk");
+  }
   return out;
+}
+
+/** Parse `--vm user@host[:port]` into connectViaSsh options. */
+export function parseVmTarget(spec) {
+  if (typeof spec !== "string" || !spec.trim()) throw new Error("--vm needs user@host[:port]");
+  const value = spec.trim();
+  const at = value.lastIndexOf("@");
+  if (at <= 0 || at === value.length - 1) throw new Error(`--vm must look like user@host[:port], got ${value}`);
+  const user = value.slice(0, at);
+  let host = value.slice(at + 1);
+  let port = 22;
+  // A trailing :port (IPv6 hosts are not supported here; use the JS API with explicit port instead).
+  const match = /^(.*):(\d+)$/.exec(host);
+  if (match && !match[1].includes(":")) {
+    host = match[1];
+    port = Number(match[2]);
+  }
+  if (!host) throw new Error(`--vm has no host in ${value}`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--vm has an invalid port in ${value}`);
+  return { user, host, port };
 }
 
 // `deps` lets a test inject a fake launcher so the headless wiring can be asserted without a browser.
 export async function makeSdkFactory(options, deps = {}) {
+  if (options && (options.cdp || options.vm)) return makeAttachFactory(options, deps);
   const launchContext = deps.launchContext || (await import("./index.js")).launchContext;
   const factoryFor = proxy => async () => {
     // `headless` is passed explicitly (the CLI default is true). launchContext only falls back to a window
@@ -86,13 +113,38 @@ export async function makeSdkFactory(options, deps = {}) {
   return { primary: factoryFor(options.proxy), retry: options.retryVia ? factoryFor(options.retryVia) : null };
 }
 
+/**
+ * Attach mode for `--cdp` / `--vm`: the page factory connects to the browser instead of launching one.
+ * The remote browser owns its network, so `--proxy` / `--retry-via` have no meaning here.
+ */
+export async function makeAttachFactory(options, deps = {}) {
+  const connectContext = deps.connectContext || (await import("./index.js")).connectContext;
+  const connectViaSsh = deps.connectViaSsh || (await import("./index.js")).connectViaSsh;
+  if (options.proxy || options.retryVia) {
+    throw new Error("--proxy/--retry-via cannot be applied to an attached browser; configure the proxy on that browser instead");
+  }
+  const factoryFor = () => async () => {
+    const context = options.cdp
+      ? await connectContext({ cdpEndpoint: options.cdp, stealth: true, fingerprint: true })
+      : await connectViaSsh({ ...parseVmTarget(options.vm), stealth: true, fingerprint: true });
+    const page = await context.newPage();
+    page.__context = context;
+    return page;
+  };
+  return { primary: factoryFor(), retry: null, transport: options.cdp ? "cdp" : "ssh-cdp" };
+}
+
 export async function makeStockFactory(options, deps = {}) {
   const browserType = deps.chromium || chromium;
+  // Chromium's `--proxy-server` understands `socks5://` but not the `socks5h://` spelling (DNS through the
+  // proxy), and Playwright rejects the scheme outright with ERR_NO_SUPPORTED_PROXIES. Normalise the label so
+  // the control run fails on shields, not on a proxy URL it could never dial.
+  const stockProxy = proxy => (proxy ? { server: String(proxy).replace(/^socks5h:/i, "socks5:") } : null);
   const factoryFor = proxy => async () => {
     const browser = await browserType.launch({
       headless: options.headless,
       args: ["--disable-blink-features=AutomationControlled"],
-      ...(proxy ? { proxy: { server: proxy } } : {}),
+      ...(stockProxy(proxy) ? { proxy: stockProxy(proxy) } : {}),
     });
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -147,6 +199,7 @@ async function main() {
     settleMs: options.settleMs,
     autoSettle: options.autoSettle,
     mode: options.mode,
+    transport: factories.transport || "launch",
     egress: options.egress || options.proxy || process.env.BENCHMARK_EGRESS || "direct",
     retryEgress: options.retryVia ? egressLabel(options.retryVia) : null,
     blockedIds: new Set(known.map(item => item.id)),

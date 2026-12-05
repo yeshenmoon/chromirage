@@ -52,6 +52,37 @@ Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a
    `summary.layerCounts`, and a `selfCheck` block with the full consistency report (`summary.stealthOk`).
    `check_payload` also requires the new modules so a partial unzip fails loudly.
 
+8. **Attach to a browser that is already running (`connect`, `connectContext`, `launchDebugBrowser`,
+   `connectViaSsh`)** — first-class CDP attachment for a local desktop browser and a browser inside a VM, so
+   stealth / fingerprint can be used against a real session instead of only an SDK-launched Chromium.
+   - `connect({cdpEndpoint, stealth, fingerprint, profile, region, geoip, timeout, headless})` accepts a full
+     `ws://host:port/devtools/browser/<id>` or a bare `http://host:port` / `ws://host:port` (resolved through
+     `/json/version`) and returns a `BrowserContext`-shaped object with `newPage()` and `close()`.
+     `stealth` / `fingerprint` are installed with `context.addInitScript(...)` (reusing the same script
+     builders), an existing context is reused rather than replaced (cookies and login state survive), and
+     `close()` only disconnects the CDP session — it does not close the user's browser or context.
+   - `launchDebugBrowser({userDataDir, port?, headless?, executablePath?, args?, startupTimeout?})` starts a
+     local Chromium with `--remote-debugging-port` on a dynamically allocated free port, waits for
+     `/json/version`, returns `{browser, context, cdpEndpoint, port, close()}`, and kills the child (SIGTERM →
+     SIGKILL) when readiness fails or `close()` is called. Attaching to a Chrome the user already started is
+     just `connect({cdpEndpoint: "http://127.0.0.1:9222"})`.
+   - `connectViaSsh({host, user, port = 22, remotePort = 9222, localPort?, identityFile?, cdpPath?,
+     sshBinary?, timeout?})` opens `ssh -N -L localPort:127.0.0.1:remotePort user@host` (with
+     `ExitOnForwardFailure=yes`, `BatchMode=yes`, `ConnectTimeout`), waits for the forwarded `/json/version`,
+     then attaches. `close()` tears down both CDP and the tunnel; missing `ssh`, auth failure, a taken local
+     port and a remote port that never answers all fail fast with clear errors, and the child is always reaped.
+   - Benchmark: `benchmark-cli.mjs` gains `--cdp <url>` and `--vm <user@host[:port]>` (SDK mode only; rejected
+     with `--proxy` / `--retry-via`), and every snapshot now records `transport: "launch" | "cdp" | "ssh-cdp"`.
+   - Python mirror: `connect` / `connect_async`, `launch_debug_browser` / `launch_debug_browser_async`,
+     `connect_via_ssh` / `connect_via_ssh_async`, `resolve_cdp_endpoint`, `get_free_port`, and the
+     `AttachedContext` / `DebugBrowser` handles, all exported from `local_chromium`.
+   - Files: `packages/standard-chromium-local/attach.js`, `identity.js`, `benchmark.js`, `benchmark-cli.mjs`,
+     `index.js`, `index.d.ts`, `test/attach.test.mjs`, `test/benchmark.test.mjs`;
+     `python/src/local_chromium/_attach.py`, `__init__.py`, `tests/test_attach.py`.
+   - Honest limits: attach mode cannot change `navigator.webdriver` when it is produced by the browser's own
+     launch flags, binary patches, process command line, TLS/JA3 or HTTP/2 fingerprints, or launch-time locale /
+     timezone / viewport / proxy; `addInitScript` only affects navigations after it is installed.
+
 ### Strengthened (hardening pass)
 
 1. **Headless-only surface gaps (`stealth.deviceHints`)** — the shell build is detected by what it lacks:

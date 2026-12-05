@@ -907,6 +907,131 @@ export function launch(options?: LaunchOptions): Promise<ManagedBrowser>;
 export function launchContext(options?: LaunchContextOptions): Promise<ManagedBrowserContext>;
 export function launchPersistentContext(options: LaunchPersistentContextOptions): Promise<ManagedBrowserContext>;
 
+// ---------------------------------------------------------------- attach an existing browser over CDP
+
+/** Where a benchmark result ran: a browser we launched, a local CDP attach, or a VM over SSH. */
+export type BrowserTransport = "launch" | "cdp" | "ssh-cdp";
+
+export interface CdpProbeOptions {
+  /** Injectable `/json/version` probe (default: fetch). Must resolve the parsed JSON object. */
+  probe?: (url: string, timeoutMs: number) => Promise<Record<string, unknown> | null>;
+  timeoutMs?: number;
+}
+
+export interface AttachOptions {
+  /**
+   * A full `ws://host:port/devtools/browser/<id>` endpoint, or a bare `http://host:port` /
+   * `ws://host:port`; the bare form is resolved through `/json/version`.
+   */
+  cdpEndpoint: string;
+  /** Opt-in automation-signal concealment, installed with `context.addInitScript(...)`. */
+  stealth?: StealthOption;
+  /** Opt-in fingerprint, installed with `context.addInitScript(...)`; use `profile` to keep it stable. */
+  fingerprint?: FingerprintOption;
+  /** A profile directory used as the fingerprint seed/persistence key (nothing is launched). */
+  profile?: string;
+  /** Region preset used to derive the attached identity (locale/timezone/Accept-Language for the scripts). */
+  region?: string;
+  /** Exit GeoIP lookup used to align the attached identity; there is no launch-time proxy bridge. */
+  geoip?: GeoipOption;
+  /** CDP connect timeout in milliseconds. Defaults to 15000. */
+  timeout?: number;
+  /** True when the attached browser is a headless shell. Defaults to false (a real desktop session). */
+  headless?: boolean;
+}
+
+export interface SshTunnel {
+  pid: number | null;
+  host: string;
+  user: string;
+  port: number;
+  localPort: number;
+  remotePort: number;
+}
+
+/**
+ * The object `connect` / `connectContext` return: the same surface as `ManagedBrowserContext`, plus the
+ * transport used. `close()` disconnects only and leaves the attached browser (and its session) running.
+ */
+export type ManagedAttachedContext = ManagedBrowserContext & {
+  transport: "cdp" | "ssh-cdp";
+  cdpEndpoint: string;
+  tunnel?: SshTunnel;
+};
+
+export interface ConnectViaSshOptions {
+  host: string;
+  user: string;
+  /** SSH port. Defaults to 22. */
+  port?: number;
+  /** DevTools port inside the VM. Defaults to 9222. */
+  remotePort?: number;
+  /** Host-side port to forward; a free port is picked when omitted. */
+  localPort?: number;
+  identityFile?: string;
+  /** Readiness path checked through the tunnel. Defaults to "/json/version". */
+  cdpPath?: string;
+  /** ssh executable. Defaults to "ssh". */
+  sshBinary?: string;
+  /** Tunnel readiness timeout in milliseconds. Defaults to 20000. */
+  timeout?: number;
+  stealth?: StealthOption;
+  fingerprint?: FingerprintOption;
+  profile?: string;
+  region?: string;
+  geoip?: GeoipOption;
+}
+
+export interface LaunchDebugBrowserOptions {
+  /** A real, persistent profile directory driven through `--remote-debugging-port`. */
+  userDataDir: string;
+  /** Fixed port; a free port is picked when omitted. */
+  port?: number;
+  headless?: boolean;
+  args?: string[];
+  executablePath?: string;
+  /** CDP connect timeout in milliseconds. Defaults to 15000. */
+  timeout?: number;
+  /** Time to wait for `/json/version`. Defaults to 15000. */
+  startupTimeout?: number;
+}
+
+export interface DebugBrowserHandle {
+  browser: Browser;
+  cdpEndpoint: string;
+  port: number;
+  context: BrowserContext | null;
+  /** Disconnects and kills the Chromium child that this helper started. */
+  close(): Promise<void>;
+}
+
+/**
+ * Attach to a running browser. Reuses the existing context (cookies, logged-in session) and applies
+ * `stealth` / `fingerprint` through `addInitScript`; `close()` only disconnects.
+ */
+export function connect(options: AttachOptions): Promise<ManagedAttachedContext>;
+export function connectContext(options: AttachOptions): Promise<ManagedAttachedContext>;
+
+/** Start a local Chromium with `--remote-debugging-port` on a free port using `userDataDir`. */
+export function launchDebugBrowser(options: LaunchDebugBrowserOptions): Promise<DebugBrowserHandle>;
+
+/** Attach to a browser inside a VM through an SSH `-L` port-forward; `close()` also tears it down. */
+export function connectViaSsh(options: ConnectViaSshOptions): Promise<ManagedAttachedContext & { tunnel: SshTunnel }>;
+
+/** Resolve a bare http/ws endpoint through `/json/version`; a full DevTools ws URL is returned unchanged. */
+export function resolveCdpEndpoint(cdpEndpoint: string, options?: CdpProbeOptions): Promise<string>;
+
+/** Pick a free TCP port on 127.0.0.1. */
+export function getFreePort(): Promise<number>;
+
+/** Stop a child process helper (best effort, escalates SIGTERM to SIGKILL). */
+export function terminateChild(child: { exitCode?: number | null; pid?: number; kill?: (signal?: string) => boolean }): Promise<void>;
+
+export const DEFAULT_CONNECT_TIMEOUT_MS: number;
+export const DEFAULT_PROBE_TIMEOUT_MS: number;
+export const DEFAULT_STARTUP_TIMEOUT_MS: number;
+export const DEFAULT_TUNNEL_TIMEOUT_MS: number;
+
 // ---------------------------------------------------------------- consistency self-check
 
 export const REGION_TIMEZONES: Readonly<Record<string, readonly string[]>>;

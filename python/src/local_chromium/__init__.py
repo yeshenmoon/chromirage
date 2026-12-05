@@ -137,6 +137,24 @@ from ._challenge import (
     visit_with_challenge,
     visit_with_challenge_async,
 )
+from ._attach import (
+    DEFAULT_CONNECT_TIMEOUT_MS,
+    DEFAULT_PROBE_TIMEOUT_MS,
+    DEFAULT_STARTUP_TIMEOUT_MS,
+    DEFAULT_TUNNEL_TIMEOUT_MS,
+    AsyncAttachedContext,
+    AsyncDebugBrowser,
+    AttachedContext,
+    DebugBrowser,
+    connect,
+    connect_async,
+    connect_via_ssh,
+    connect_via_ssh_async,
+    get_free_port,
+    launch_debug_browser,
+    launch_debug_browser_async,
+    resolve_cdp_endpoint,
+)
 from ._webrtc import chromium_webrtc_args, resolve_webrtc_policy
 from ._shields import (
     SHIELD_VENDORS,
@@ -192,6 +210,13 @@ __all__ = [
     "fingerprint_init_source", "snapshot_source", "coherence_source",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
+    # attach an existing browser over CDP (local desktop / user's Chrome / VM over SSH)
+    "AttachedContext", "AsyncAttachedContext", "DebugBrowser", "AsyncDebugBrowser",
+    "connect", "connect_async", "connect_via_ssh", "connect_via_ssh_async",
+    "launch_debug_browser", "launch_debug_browser_async",
+    "resolve_cdp_endpoint", "get_free_port",
+    "DEFAULT_CONNECT_TIMEOUT_MS", "DEFAULT_PROBE_TIMEOUT_MS",
+    "DEFAULT_STARTUP_TIMEOUT_MS", "DEFAULT_TUNNEL_TIMEOUT_MS",
 ]
 
 _thread = threading.local()

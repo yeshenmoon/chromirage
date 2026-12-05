@@ -59,6 +59,53 @@ asyncio.run(main())
 
 通过 `launch()` 或 `launch_async()` 传入的上下文选项，会成为之后通过该对象创建页面或上下文时的默认值。可在具体的 `new_context()` 或 `new_page()` 调用时传入对应的 Playwright 原生参数（包括单独的 `proxy`）覆盖它们。其他页面、事件、截图等操作使用微软 Playwright 的常规接口。
 
+## 附加到已在运行的浏览器（本地桌面 / 用户自己的 Chrome / SSH 虚拟机）
+
+`connect(cdp_endpoint, ...)` 不启动浏览器，而是通过 CDP 附加到正在运行的浏览器，返回与
+`launch_context()` 相同形状的上下文（有 `new_page()`、可 `close()`）。`cdp_endpoint` 可以是完整的
+`ws://host:port/devtools/browser/<id>`，也可以是裸的 `http://host:port` / `ws://host:port`（会自动读取
+`/json/version`）。`connect_async()` 为异步版本，语义一致。
+
+```python
+from local_chromium import connect, launch_debug_browser, connect_via_ssh
+
+# 1) 本地桌面：真实、已预热的资料目录；端口自动选空闲端口（不是硬编码 9222）
+debug = launch_debug_browser("./my-profile")
+try:
+    print(debug.cdp_endpoint)  # http://127.0.0.1:<free port>
+    context = connect(debug.cdp_endpoint, stealth=True, fingerprint=True)
+    page = context.new_page()
+    page.goto("https://example.com")
+    context.close()  # 只断开 CDP，不关闭浏览器
+finally:
+    debug.close()  # 关闭自己启动的浏览器进程
+
+# 2) 用户自己启动的 Chrome（--remote-debugging-port=9222 --user-data-dir=...）
+mine = connect("http://127.0.0.1:9222", stealth=True, profile="./my-profile")
+try:
+    page = mine.new_page()
+finally:
+    mine.close()  # 只断开，用户窗口和 Cookie 继续保留
+
+# 3) 虚拟机里的 Chrome：SSH 本地端口转发 + CDP
+vm = connect_via_ssh(
+    "vm.example", "me", port=22, remote_port=9222,
+    identity_file="~/.ssh/id_ed25519", stealth=True, fingerprint=True,
+)
+try:
+    vm.new_page().goto("https://example.com")
+finally:
+    vm.close()  # 断开 CDP 并关闭 ssh 隧道
+```
+
+附加模式下无法再传启动参数，因此 `stealth` 与 `fingerprint` 通过 `context.add_init_script(...)` 安装到附加
+的上下文（以及之后新建的上下文），脚本内容与启动模式共用同一套构建器。已有上下文会被直接复用（保留
+Cookie 和登录态），不会新建空白上下文；`close()` 只断开 CDP，不关闭远端浏览器。
+
+附加模式的限制：`addInitScript` 只能影响页面脚本可见的表面。真实 `navigator.webdriver`（由浏览器启动参数、
+无头模式等决定）、二进制补丁、进程命令行、TLS/JA3、HTTP/2 指纹，以及浏览器启动时已确定的 locale / 时区 /
+视口 / 代理都不受控制；`region`、`geoip` 只用于推导需要注入的身份。init script 也只对附加后的导航生效。
+
 ## 代理容错、GeoIP、代理路由器、托管 Profile、Xvfb 与并发池
 
 - **出口感知 GeoIP 自动对齐（`geoip=True`）**：经当前代理出口查询地理位置并按出口缓存，自动对齐 `locale`、`timezone_id`、`Accept-Language` 与 `geolocation` 坐标；支持自定义端点、`fallback_region` 与 `browser.exit_geo()` / `context.exit_geo()`。

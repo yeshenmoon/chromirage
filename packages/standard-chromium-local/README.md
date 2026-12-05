@@ -56,6 +56,80 @@ try {
 
 `contextOptions` 支持 `locale`、`timezoneId`、`viewport`、`colorScheme`、`acceptDownloads`、`ignoreHTTPSErrors` 和 `proxy`。顶层显式设置优先。临时上下文还可在此传入 Playwright 的 `storageState` 以恢复 Cookie 和站点存储，例如 `launchContext({ contextOptions: { storageState: "./state.json" } })`。持久上下文使用 `userDataDir` 恢复资料，该路径须为非空字符串。重启时先关闭旧上下文，再打开同一目录。包装器会明确报告不支持的顶层或嵌套选项。
 
+## 附加到已在运行的浏览器（本地桌面 / 用户自己的 Chrome / 虚拟机）
+
+`connect()`（别名 `connectContext()`）不启动浏览器，而是通过 CDP 附加到一个已经在运行的浏览器，返回与
+`launchContext()` 相同形状的对象：有 `newPage()`，可 `close()`。`cdpEndpoint` 既可以是完整的
+`ws://host:port/devtools/browser/<id>`，也可以是裸的 `http://host:port` / `ws://host:port`（此时会读取
+`/json/version` 的 `webSocketDebuggerUrl`）。
+
+```js
+import { connect, connectContext, launchDebugBrowser, connectViaSsh } from "standard-chromium-local";
+
+// 1) 本地桌面：用真实、已登录、已预热的资料目录，在空闲端口启动一个可调试 Chromium
+const debug = await launchDebugBrowser({ userDataDir: "./my-profile" });
+try {
+  console.log("CDP:", debug.cdpEndpoint); // http://127.0.0.1:<空闲端口>，不是硬编码 9222
+  const context = await connect({ cdpEndpoint: debug.cdpEndpoint, stealth: true, fingerprint: true });
+  const page = await context.newPage();
+  await page.goto("https://example.com");
+  await context.close(); // 只断开 CDP，不关闭浏览器
+} finally {
+  await debug.close(); // 关闭自己启动的 Chromium 子进程
+}
+
+// 2) 用户已经自己启动的 Chrome（先加 --remote-debugging-port=9222 --user-data-dir=...）
+const mine = await connect({ cdpEndpoint: "http://127.0.0.1:9222", stealth: true, profile: "./my-profile" });
+try {
+  const page = await mine.newPage();
+} finally {
+  await mine.close(); // 只断开，用户的窗口和 Cookie 继续保留
+}
+
+// 3) 虚拟机里的 Chrome：SSH 本地端口转发 + CDP
+const vm = await connectViaSsh({
+  host: "vm.example",
+  user: "me",
+  port: 22,
+  remotePort: 9222, // 虚拟机里 Chrome 的调试端口
+  identityFile: "~/.ssh/id_ed25519",
+  stealth: true,
+  fingerprint: true,
+});
+try {
+  await (await vm.newPage()).goto("https://example.com");
+} finally {
+  await vm.close(); // 断开 CDP 并关闭 ssh 隧道
+}
+```
+
+**附加模式下 stealth / 指纹如何生效**：因为浏览器不是我们启动的，无法再传启动参数，`stealth` 和
+`fingerprint` 会在附加到的 context 上以 `context.addInitScript(...)` 安装（新 context 也会安装）。补丁内容与
+启动模式共用同一套 `buildStealthScript` / `buildFingerprintScript`。如果远端浏览器已有 context，会直接复用
+（保留 Cookie 和登录态），而不是新建空白 context；`connect().close()` 只断开 CDP，不会关闭用户的浏览器或
+context。
+
+**附加模式做不到的事（务必了解）**：`addInitScript` 只能改变页面脚本能看到的表面。以下内容在脚本运行前
+就已由浏览器本身决定，附加模式无法修改：
+
+- 浏览器自身启动参数产生的真实 `navigator.webdriver`（例如 `--enable-automation` / 无头模式）；
+- 二进制级补丁、进程命令行、真实 GPU/驱动、TLS/JA3、HTTP/2 指纹；
+- 浏览器启动时已经确定的 locale / 时区 / 视口 / 代理（`region`、`geoip` 只用于推导注入的身份，不能改写已存在 context 的启动选项）；
+- 附加前已经加载的页面：init script 只对后续导航生效。
+
+`close()` 的语义与启动模式不同：启动模式会关闭整个浏览器；附加模式只断开连接，远端浏览器继续运行。
+
+**基准测试**：`node benchmark-cli.mjs` 新增两个附加传输（默认仍是启动模式，所有既有默认不变）：
+
+```sh
+node benchmark-cli.mjs --cdp http://127.0.0.1:9222   # 附加到本地浏览器
+node benchmark-cli.mjs --vm me@vm.example:2222       # SSH 转发到虚拟机里的浏览器
+```
+
+附加模式下页面工厂改为 `connect` / `connectViaSsh`，不再 `launch`；`--proxy` / `--retry-via` 会被拒绝
+（远端浏览器自己决定出口），并且 `--cdp` / `--vm` 只能与 `--mode sdk` 一起使用。快照新增
+`transport: "launch" | "cdp" | "ssh-cdp"`，结果永远不会含糊是在哪里跑的。
+
 ## 代理与沙箱出口隧道
 
 默认情况下（未传 `proxy`），SDK 会自动读取环境变量 `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`（大小写均支持）以及 `NO_PROXY`，并通过进程内仅监听 `127.0.0.1` 的本地转发桥接入上游代理，解决 Chromium 在容器或沙箱中不发送预认证 `Proxy-Authorization`、忽略带凭据代理 URL、不支持认证 SOCKS5 或 `https://` 代理 CA 证书导致的 `net::ERR_TUNNEL_CONNECTION_FAILED`。未配置代理环境变量且未显式传入 `proxy` 时不会启动本地转发桥。
