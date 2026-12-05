@@ -13,6 +13,7 @@
 // Exit codes: 0 = verified, 1 = a step failed, 2 = usage error.
 
 import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -273,7 +274,18 @@ export async function main({ argv = process.argv.slice(2), env = process.env, ro
   return summary.ok ? 0 : 1;
 }
 
-const invokedDirectly = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    // `import.meta.url` is real-resolved by Node; compare real paths so a symlinked checkout
+    // (macOS /tmp -> /private/tmp) still runs instead of silently exiting 0.
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return pathToFileURL(process.argv[1]).href === import.meta.url;
+  }
+}
+
+const invokedDirectly = isDirectInvocation();
 if (invokedDirectly) {
   main()
     .then(code => {
