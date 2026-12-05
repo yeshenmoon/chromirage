@@ -171,6 +171,97 @@ export async function humanPause(rng = createRng(), { minMs = 400, maxMs = 1600 
   return duration;
 }
 
+/** Randomised press-and-hold duration (8-15s by default). Pure per rng. */
+export function holdDurationMs({ minMs = 8_000, maxMs = 15_000, rng = createRng() } = {}) {
+  const low = Math.max(0, Math.min(minMs, maxMs));
+  const high = Math.max(low, Math.max(minMs, maxMs));
+  return Math.round(low + rng() * (high - low));
+}
+
+/**
+ * Plan the small pointer moves emitted while a "press & hold" button is down.
+ *
+ * A real held mouse is never perfectly still: the hand trembles by a pixel or two and the finger/wrist
+ * settles in a slow breathing rhythm. A frozen cursor for the whole hold is one of the cheapest automation
+ * tells, so this produces a deterministic (per rng) stream of sub-second `pointermove`s whose gaps and
+ * radii pulse over a ~4.2s breath. Every offset is capped at `maxDrift` so the pointer stays on the
+ * control. Pure: the same rng sequence yields the same plan.
+ */
+export function microHoldPlan({
+  durationMs = 10_000,
+  rng = createRng(),
+  maxDrift = 2.4,
+  minGapMs = 220,
+  maxGapMs = 900,
+  breathPeriodMs = 4_200,
+} = {}) {
+  const plan = [];
+  const budget = Math.max(0, durationMs);
+  const driftCap = Math.max(0, maxDrift);
+  const low = Math.max(16, Math.min(minGapMs, maxGapMs));
+  const high = Math.max(low, Math.max(minGapMs, maxGapMs));
+  let elapsed = 0;
+  let phase = rng() * Math.PI * 2;
+  while (elapsed < budget && plan.length < 4096) {
+    // 0 at the bottom of the breath, 1 at the top: gaps stretch and drift widens at the top.
+    const breath = 0.5 + 0.5 * Math.sin(phase);
+    const gap = Math.round(low + rng() * (high - low) * (1.15 - breath * 0.6));
+    const angle = rng() * Math.PI * 2;
+    const radius = Math.min(driftCap, 0.35 + rng() * (0.4 + breath * 1.4));
+    plan.push({
+      dx: Number((Math.cos(angle) * radius).toFixed(3)),
+      dy: Number((Math.sin(angle) * radius).toFixed(3)),
+      delayMs: Math.max(16, gap),
+    });
+    elapsed += Math.max(16, gap);
+    phase += (Math.PI * 2 * Math.max(16, gap)) / Math.max(1, breathPeriodMs);
+  }
+  return plan;
+}
+
+/**
+ * Press and hold on `point` while streaming biological micro-movement, then release.
+ *
+ * The move onto the control is the usual Bezier approach; once the button is down, `microHoldPlan` is
+ * emitted through `page.mouse.move` (which keeps `buttons: 1`, i.e. a real drag-less hold) until
+ * `durationMs` elapses. `sleep`/`now` are injectable so the executor can be asserted with fake timers.
+ */
+export async function pressAndHoldSustain(page, point, {
+  durationMs = 10_000,
+  rng: rngSource,
+  maxDrift = 2.4,
+  minGapMs = 220,
+  maxGapMs = 900,
+  sleep: sleepFn = sleep,
+  now = Date.now,
+  approach = humanMouseMove,
+  onMove,
+} = {}) {
+  if (!page || typeof page.mouse !== "object" || typeof page.mouse.move !== "function") {
+    throw new TypeError("pressAndHoldSustain requires a Playwright Page");
+  }
+  const rng = createRng(rngSource);
+  const plan = microHoldPlan({ durationMs, rng, maxDrift, minGapMs, maxGapMs });
+  await approach(page, { x: point.x, y: point.y }, { rng });
+  const startedAt = now();
+  await page.mouse.down();
+  let moves = 0;
+  try {
+    for (const step of plan) {
+      await page.mouse.move(point.x + step.dx, point.y + step.dy);
+      moves += 1;
+      if (typeof onMove === "function") onMove(step, moves);
+      await sleepFn(step.delayMs);
+    }
+    const remaining = durationMs - (now() - startedAt);
+    if (remaining > 0) await sleepFn(remaining);
+  } finally {
+    // Never leave the button held down: a failed up() would poison every later click with drag state.
+    await page.mouse.up();
+  }
+  return { durationMs: now() - startedAt, plannedMs: plan.reduce((total, step) => total + step.delayMs, 0), moves };
+}
+
 async function readPageState(page, url) {
   let title = "";
   let html = "";

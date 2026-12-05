@@ -414,7 +414,8 @@ IMDb 已从 Imperva 移到 AWS WAF：它给 202 + `aws-waf-token`/`awswaf.com`�
 与"新失败"：新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单
 缩短，清单因此不会腐烂。原因分类：`turnstile-verified-no-clearance`（Turnstile 实际挂在 closed shadow root
 里、并能点出 "Verification successful"，但 origin/clearance 始终不返回，如 nopecha、upwork）、
-`control-not-cleared`（`#px-captcha` 已渲染且 530x100 可见，3.2s 按住后仍不通过，如 Zillow）、
+`control-not-cleared`（`#px-captcha` 已渲染且 530x100 可见，SDK 已能命中真正的按住面并用鼠标/pen/touch
+各按住 14 秒左右、带 1-3px 呼吸式微动，页面仍是同一 403 与同一 Reference ID，如 Zillow；详见该站 evidence）、
 `kasada-429-challenge`（429 是 Kasada 的挑战响应而不是限流，带 `x-kpsdk-ct`/`KP_UIDz` 与 `ips.js`，如 Chewy）。
 
 ## 能力边界声明
