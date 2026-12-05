@@ -1,18 +1,29 @@
 {
-  "comment": "Targets that were measured and could NOT be automated through, with the reason. Each entry was observed on BOTH egresses in the same run (this machine's direct connection, then the residential socks5h://127.0.0.1:17001 exit), so `egressChecked` records what was tried and `detail` describes the measured mechanism. The benchmark still visits them (so a fix can be detected), but a failure here is expected and is not a regression. Targets that only pass through the residential exit carry `fallbackEgress: true` in benchmark-targets.js and are retried there every run. One observation per exit is enough: these shapes are structural, not coin flips.",
+  "comment": "Targets that were measured and could NOT be automated through, with the measured mechanism. Each entry was observed on this machine's direct connection plus one or more residential socks exits (US 208.53.22.21 and HK 14.198.50.95), so `egressChecked` records what was tried. `evidence` holds the specific status/header/DOM observations; `detail` is the prose conclusion. The benchmark still visits them so a fix can be detected; a failure here is expected and is not a regression. `recheck` is a manual hint: true means another round is worth trying with a different technique, false means the current blocker is not something this SDK can move. Note on stock controls: a stock Playwright browser can be stopped by a different layer than the SDK (e.g. Akamai's edge before Kasada runs), so an observation in `bench/control-stock.json` is not automatically the vendor label of record.",
   "updatedAt": "2026-12-05",
   "egress": {
-    "direct": "this machine's connection",
-    "residential": "socks5h://127.0.0.1:17001 (exit 208.53.22.21)"
+    "direct": "this machine's connection (66.90.98.34, AS30058 FDCservers.net, Singapore datacenter)",
+    "residential": "socks5h://127.0.0.1:17001 (exit 208.53.22.21, AS26407 Carolina Digital Phone, Jamestown NC)",
+    "hongkong": "socks5h://127.0.0.1:17023 (exit 14.198.50.95, AS9269 Hong Kong Broadband Network)"
   },
   "blocked": [
     {
       "id": "cf-nopecha",
       "vendor": "cloudflare",
       "url": "https://nopecha.com/demo/cloudflare",
-      "reason": "challenge-never-completes",
-      "detail": "Direct and residential both answer 403 'Just a moment...' (259 chars) with the challenge script and no interactive Turnstile frame; settle stalls past its budget. The verdict is Cloudflare's edge risk score for the session, not a page patch, so no control ever mounts to click.",
-      "egressChecked": "direct+residential",
+      "reason": "turnstile-verified-no-clearance",
+      "detail": "Every exit answers 403 with `cf-mitigated: challenge` and `_cf_chl_opt.cType=interactive` (cf-ray -SIN direct, -EWR on 17001, -HKG on 17023). The Turnstile widget DOES mount: `challenges.cloudflare.com/.../turnstile/...` answers 200 into a **closed shadow root** (CDP `DOM.getDocument{pierce:true}` reports `shadowRootType:\"closed\"` with an `iframe#cf-chl-widget-*`; light-DOM `querySelectorAll('iframe')` is 0, which is why the SDK's light-DOM locator finds nothing to click). Reaching the frame through `page.frames()` + `frame.frameElement()` (300x65 box) and clicking it makes the page report `Verification successful. Waiting for nopecha.com to respond`, but the page stays at 403 `Just a moment...`, no `cf_clearance` is ever set, and the origin never responds (observed >20s; the baseline settle stalls). A warm persistent profile (`launchDebugBrowser` + `connect`, headless, example.com warm-up) is identical. The 401 on `/pat/` with body `J` is Cloudflare's normal Private Access Token behavior, not the failure. Conclusion: Cloudflare verifies the browser; the clearance/origin response never arrives. Another round with the same exits is pointless.",
+      "evidence": [
+        "direct: 403, cf-mitigated: challenge, cf-ray a6534e3b...-SIN",
+        "17001 residential: 403, cf-ray ...-EWR; proxy cuts brunhild.challenges.cloudflare.com:443 (premature EOF)",
+        "17023 residential: 403, cf-ray ...-HKG",
+        "_cf_chl_opt.cType=interactive (initial challenge config)",
+        "Turnstile frame 200 in a closed shadow root (CDP pierce; light-DOM iframes=0)",
+        "frame.frameElement() box 300x65; click -> text 'Verification successful. Waiting for nopecha.com to respond'",
+        "no cf_clearance cookie; 403 persists >20s; warm persistent profile identical",
+        "/pat/ 401 body 'J' is normal Private Access Token behavior (not a failed solve)"
+      ],
+      "egressChecked": "direct+residential+hongkong",
       "lastChecked": "2026-12-05",
       "recheck": false
     },
@@ -20,9 +31,19 @@
       "id": "cf-upwork",
       "vendor": "cloudflare",
       "url": "https://www.upwork.com/",
-      "reason": "challenge-never-completes",
-      "detail": "Direct answers 403 'Just a moment...' (~93 chars) with the challenge script and never issues cf_clearance; settle stalls. The residential retry is the same 403, and the tunnel to upwork.com:443 is closed prematurely on that exit. Structural challenge, not an exit reputation fix.",
-      "egressChecked": "direct+residential",
+      "reason": "turnstile-verified-no-clearance",
+      "detail": "Fresh SDK context: 403 with `cf-mitigated: challenge` on all three exits (cf-ray -SIN direct, -EWR on 17001, -HKG on 17023); the Turnstile frame loads 200 into a closed shadow root and a frame-tree click yields `Verification successful. Waiting for www.upwork.com to respond`, but no `cf_clearance` arrives and the 403 persists. The residential exits are worse than direct: the proxy cuts `brunhild.challenges.cloudflare.com:443` (premature EOF) on both 17001 and 17023, so the challenge backend cannot finish. A warm persistent profile (`launchDebugBrowser` + `connect`, headless) produces a different outcome: a hard block page `Sorry, you have been blocked` (title `Attention Required! | Cloudflare`, 683 chars, no `cf-mitigated`) **with `cf_clearance` set** (len 807, .upwork.com) plus `__cf_bm`. So clearance does arrive on some sessions and the site still denies; `bench/control-stock.json` reproduces the hard-block-with-clearance shape. The direct exit is a Singapore datacenter (AS30058 FDCservers.net), not residential. All three exits fail, so this is not an exit-reputation tweak; only a genuinely new clean exit would be worth one more attempt.",
+      "evidence": [
+        "direct: 403, cf-mitigated: challenge, cf-ray ...-SIN",
+        "17001 residential: 403, cf-ray ...-EWR; brunhild challenge-backend tunnel cut (premature EOF)",
+        "17023 residential: 403, cf-ray ...-HKG; same tunnel cut",
+        "fresh SDK paths: no cf_clearance after 22s, 403 'Just a moment...' (92-93 chars)",
+        "frame.frameElement() click -> 'Verification successful. Waiting for www.upwork.com to respond'; still 403, no clearance",
+        "warm persistent profile: 403 hard block 'Sorry, you have been blocked' (683 chars) WITH cf_clearance len 807 + __cf_bm",
+        "bench/control-stock.json: kind=block, 403, 687 chars, 'Attention Required! | Cloudflare', cf_clearance present",
+        "exits: 66.90.98.34 AS30058 FDCservers.net; 208.53.22.21 AS26407 Carolina Digital Phone; 14.198.50.95 AS9269 HKBN"
+      ],
+      "egressChecked": "direct+residential+hongkong",
       "lastChecked": "2026-12-05",
       "recheck": false
     },
@@ -30,8 +51,16 @@
       "id": "ks-chewy",
       "vendor": "kasada",
       "url": "https://www.chewy.com/",
-      "reason": "rate-limit",
-      "detail": "Kasada answers 429 with an empty body (0 chars, no title) on the direct exit and the residential exit answers 429 the same way. x-kpsdk-ct / KP_UIDz are present, so the vendor is settled; the rate limit is per-site rather than per-IP, so backing off or changing the exit is the only lever and neither helped within this run.",
+      "reason": "kasada-429-challenge",
+      "detail": "The 429 is Kasada's challenge, not a per-IP rate limit. Raw HTTP on both exits answers 429 with `x-kpsdk-ct` (initial CT token), `x-kpsdk-r: 1-AA`, `access-control-expose-headers: x-kpsdk-ct,x-kpsdk-r,...`, `KP_UIDz` and `KP_UIDz-ssn` cookies, and a 686-688 byte body that sets `window.KPSDK` and loads `/149e9513-01fa-4fb0-aad4-566afd725d1b/.../ips.js`. The SDK browser gets the same 429 (0 visible chars because the body is script-only); after 8s (ips.js run) one deliberate reload still answers 429 with the same KP cookies. The stock control gets a different page: 403 `server: AkamaiNetStorage`, title `403 error - No treats beyond this point - Chewy`, 269 chars, Akamai error reference `18.b2a4c117...`; that page carries no Kasada marker, so the stock classifier says `akamai` (bench/control-stock.json: evidence only `header server ~ /akamai/i`, confidence 0.7). That is the static error page's server header, not an Akamai Bot Manager decision: the stock browser is stopped at Akamai's edge before Kasada's challenge runs, while the SDK reaches Kasada. Akamai is the CDN/edge; Kasada is the bot-management vendor, so the `kasada` label is correct and was re-verified 2026-12-05.",
+      "evidence": [
+        "direct raw HTTP: 429, x-kpsdk-ct, x-kpsdk-r: 1-AA, KP_UIDz + KP_UIDz-ssn, 686-byte body with window.KPSDK + /149e9513-.../ips.js",
+        "17001 residential raw HTTP: 429, same x-kpsdk-ct / KP_UIDz / KPSDK bootstrap (688 bytes)",
+        "SDK browser: 429, 0 visible chars; after 8s + one reload still 429, KP_UIDz len 181/183, bm_s + bm_so + akaalb_* present",
+        "stock control: 403 server: AkamaiNetStorage, '403 error - No treats beyond this point - Chewy', Akamai reference 18.b2a4c117...; no Kasada marker on that page",
+        "stock classifier: vendor=akamai, evidence ['header server ~ /akamai/i'], confidence 0.7 -> static-error-page artifact, not a vendor change",
+        "vendor re-verified: Kasada is the challenge layer; Akamai is the edge/CDN"
+      ],
       "egressChecked": "direct+residential",
       "lastChecked": "2026-12-05",
       "recheck": false
@@ -40,11 +69,20 @@
       "id": "px-zillow",
       "vendor": "perimeterx",
       "url": "https://www.zillow.com/",
-      "reason": "control-not-rendered",
-      "detail": "PerimeterX renders 'Access to this page has been denied' (106 chars) with #px-captcha present but no interactive control: the hold/drag fallbacks fire and press-and-hold is attempted on the wrapper's non-zero box, yet the node never becomes interactive. The residential exit is identical, so it is a control this SDK cannot reach, not egress reputation.",
+      "reason": "control-not-cleared",
+      "detail": "The PerimeterX press-and-hold control is rendered, not missing. Direct SDK probe: 403 `Access to this page has been denied`; `#px-captcha` is `display:block`, `visibility:visible`, `opacity:1`, `pointer-events:auto`, measuring 530x100 at (599,533) in a ~1440x900 viewport, with an iframe inside it. `#px-captcha-wrapper` reports height 0, but the `#px-captcha` host itself has the non-zero box. A single 3.2s mouse press-and-hold was delivered at the box center (864,583); the page still shows `Access to this page has been denied` + `Press & Hold to confirm you are a human (and not a bot)` with the same Reference ID `217cca36-...`, `#px-captcha` still present, `_px3`/`pxcts`/`_pxvid` unchanged, and the 403 persists. After ~6s the page replaces/patches enough that `Element.getBoundingClientRect()` observably returned undefined in the sampler. Conclusion: the control is present and held, but the challenge is not cleared (PX behavioral/automation rejection or a post-hold page transition), so the old `control-not-rendered` reason was wrong. This is the best candidate for another round with a different interaction technique.",
+      "evidence": [
+        "direct SDK: 403 'Access to this page has been denied', 106 chars body text",
+        "#px-captcha display:block visibility:visible opacity:1 pointer-events:auto, box 530x100 at (599,533)",
+        "#px-captcha-wrapper height 0, but #px-captcha host box is non-zero (530x100)",
+        "3.2s mouse hold at (864,583) -> same 403, same Reference ID 217cca36-..., #px-captcha still present",
+        "_px3 (631 chars), pxcts (237), _pxvid (36) unchanged; no clearance",
+        "after ~6s PX patches/replaces the page such that getBoundingClientRect() returned undefined in-page",
+        "baseline residential 17001: identical 403/106-char block"
+      ],
       "egressChecked": "direct+residential",
       "lastChecked": "2026-12-05",
-      "recheck": false
+      "recheck": true
     }
   ]
 }

@@ -908,7 +908,7 @@ export function settleShield(
     rng?: () => number;
     onObservation?: (observation: { phase: string } & Awaited<ReturnType<typeof readShieldObservation>>) => void;
   }
-): Promise<{ cleared: boolean; verdict: ShieldVerdict; waitedMs: number; actions: string[]; reason: "ok" | "hard-block" | "stalled" | "timeout" }>;
+): Promise<{ cleared: boolean; verdict: ShieldVerdict; waitedMs: number; actions: string[]; reason: "ok" | "hard-block" | "stalled" | "timeout"; via: "light-dom" | "frame-tree" | "cdp-pierce" | null }>;
 
 export function classifyPageObservation(input?: {
   httpStatus?: number | null;
@@ -1140,6 +1140,17 @@ export interface TurnstileLocation {
   point: MousePoint | null;
   /** False for a container that only wraps the widget: clicking it is not the challenge control. */
   interactive: boolean;
+  /**
+   * Which discovery path produced this record. `light-dom` is the cheap `querySelectorAll` path;
+   * `frame-tree` found the widget through `page.frames()` (a widget mounted in a closed shadow root);
+   * `cdp-pierce` found it through a pierced CDP document. `null` when nothing was found.
+   */
+  via: "light-dom" | "frame-tree" | "cdp-pierce" | null;
+  /** The frame URL, for a `frame-tree` hit. */
+  frameUrl?: string;
+  /** The CDP node id, for a `cdp-pierce` hit. */
+  nodeId?: number;
+  reason?: string;
 }
 export interface TurnstileState {
   located: TurnstileLocation;
@@ -1179,7 +1190,12 @@ export function waitForClearance(page: Page, options?: {
   response?: { status?: number | null; headers?: Record<string, string>; cfMitigated?: string | null; cfRay?: string | null } | null;
   onObservation?: (observation: ClearanceObservation) => void;
 }): Promise<ClearanceWaitResult>;
-export function locateTurnstile(page: Page): Promise<TurnstileLocation>;
+export function locateTurnstile(page: Page, options?: { cdpPierce?: boolean }): Promise<TurnstileLocation>;
+/**
+ * Opt-in secondary discovery: walk a pierced CDP document for `iframe#cf-chl-widget-*` inside closed shadow
+ * roots and resolve its box. Returns `null` (never throws) when CDP is unavailable or no widget is found.
+ */
+export function locateTurnstileViaCdpPierce(page: Page): Promise<TurnstileLocation | null>;
 export function waitForStableWidget(page: Page, options?: { timeoutMs?: number; pollIntervalMs?: number; stableMs?: number }): Promise<TurnstileState>;
 export function solveTurnstile(page: Page, options?: {
   url?: string;

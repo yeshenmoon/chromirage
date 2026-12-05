@@ -167,6 +167,7 @@ export {
   humanScroll,
   isChallengeStatus,
   locateTurnstile,
+  locateTurnstileViaCdpPierce,
   pointerDurationMs,
   scrollPlan,
   solveTurnstile,
