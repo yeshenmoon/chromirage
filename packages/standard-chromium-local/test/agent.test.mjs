@@ -11,6 +11,7 @@ import {
   createAgentSession,
   dispatchCommand,
   getCapabilities,
+  resolveBlockedTargets,
   resolveHeadlessLaunch,
   runLineProtocol,
 } from "../agent.js";
@@ -270,6 +271,7 @@ describe("capabilities manifest", () => {
     assert.equal(manifest.headfulAllowed, false);
     assert.ok(manifest.shields.vendors.includes("cloudflare"));
     assert.ok(manifest.blockedTargets.some(entry => entry.id === "cf-nopecha"));
+    assert.equal(manifest.blockedTargetsSource, "filesystem", "a source checkout reads the on-disk list");
     assert.ok(manifest.pinned.chromium, "pinned Chromium version");
     assert.ok(manifest.pinned.playwright, "pinned Playwright version");
     assert.equal(manifest.limits.snapshotMaxNodes, SNAPSHOT_MAX_NODES);
@@ -286,6 +288,46 @@ describe("capabilities manifest", () => {
     const reply = await dispatchCommand(session, { cmd: "capabilities" });
     assert.equal(reply.ok, true);
     assert.ok(reply.limits.snapshotMaxBytes);
+  });
+});
+
+describe("blocked-target resolution", () => {
+  const list = id => JSON.stringify({
+    blocked: [{ id, vendor: "cloudflare", url: `https://${id}.example/`, reason: "measured" }],
+  });
+
+  it("prefers the filesystem list when an asset is readable", () => {
+    const resolved = resolveBlockedTargets({
+      read: () => list("from-disk"),
+      embedded: list("from-bundle"),
+    });
+    assert.equal(resolved.source, "filesystem");
+    assert.deepEqual(resolved.targets.map(entry => entry.id), ["from-disk"]);
+  });
+
+  it("falls back to the embedded copy when no asset exists and reports `embedded`", () => {
+    const resolved = resolveBlockedTargets({ read: () => null, embedded: list("from-bundle") });
+    assert.equal(resolved.source, "embedded");
+    assert.deepEqual(resolved.targets.map(entry => entry.id), ["from-bundle"]);
+  });
+
+  it("degrades a malformed embed to an empty list without throwing", () => {
+    let resolved;
+    assert.doesNotThrow(() => {
+      resolved = resolveBlockedTargets({ read: () => null, embedded: "{not json" });
+    });
+    assert.deepEqual(resolved, { targets: [], source: null });
+  });
+
+  it("also falls back when the asset reader throws", () => {
+    const resolved = resolveBlockedTargets({
+      read: () => {
+        throw new Error("EACCES");
+      },
+      embedded: list("from-bundle"),
+    });
+    assert.equal(resolved.source, "embedded");
+    assert.equal(resolved.targets[0].reason, "measured");
   });
 });
 

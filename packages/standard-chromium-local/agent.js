@@ -41,6 +41,13 @@ const EXTRACT_MAX_NODES = 4_000;
 
 const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
+// The dist build replaces `__LC_BLOCKED_TARGETS__` with the JSON text of bench/blocked-targets.json.
+// A bare single-file SEA binary has no package directory to read from, so without this copy it would
+// report `blockedTargets: []` — telling an agent that nothing is known to be impossible, which is the
+// opposite of the manifest's job. Guarded with `typeof` so an un-defined source checkout still works.
+const EMBEDDED_BLOCKED_TARGETS =
+  typeof __LC_BLOCKED_TARGETS__ !== "undefined" ? __LC_BLOCKED_TARGETS__ : null;
+
 // A source checkout reads assets from PACKAGE_DIR. A Node SEA binary has no package directory, so
 // the same files are staged next to it (`lib/lc` by the packaging build, or `LC_LIB_DIR`); search
 // those locations instead of silently returning an empty manifest.
@@ -194,20 +201,51 @@ export function readPinnedVersions() {
   }
 }
 
-function readBlockedTargets() {
+function normalizeBlockedTargets(parsed) {
+  return (parsed.blocked || []).map(entry => ({
+    id: entry.id,
+    vendor: entry.vendor,
+    url: entry.url,
+    reason: entry.reason,
+  }));
+}
+
+/**
+ * Resolve the measured blocked-target list and report where it came from.
+ *
+ * The filesystem layout is authoritative (so a user can override a shipped list); the copy embedded
+ * at build time is only a fallback for a bare SEA binary that has no files next to it. A malformed
+ * embed degrades to an empty list instead of crashing the CLI.
+ *
+ * Exported for tests; it is not part of the agent wire protocol.
+ *
+ * @param {object} [options]
+ * @param {(relative: string) => (string|null)} [options.read] asset reader
+ * @param {string|null} [options.embedded] JSON text compiled into the bundle
+ * @returns {{targets: object[], source: "filesystem"|"embedded"|null}}
+ */
+export function resolveBlockedTargets({ read = readAsset, embedded = EMBEDDED_BLOCKED_TARGETS } = {}) {
+  let raw = null;
   try {
-    const raw = readAsset(path.join("bench", "blocked-targets.json"));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return (parsed.blocked || []).map(entry => ({
-      id: entry.id,
-      vendor: entry.vendor,
-      url: entry.url,
-      reason: entry.reason,
-    }));
+    raw = read(path.join("bench", "blocked-targets.json"));
   } catch {
-    return [];
+    /* a missing/unreadable asset falls through to the embedded copy */
   }
+  if (typeof raw === "string" && raw.length > 0) {
+    try {
+      return { targets: normalizeBlockedTargets(JSON.parse(raw)), source: "filesystem" };
+    } catch {
+      /* a malformed on-disk override falls through to the embedded copy */
+    }
+  }
+  if (typeof embedded === "string" && embedded.length > 0) {
+    try {
+      return { targets: normalizeBlockedTargets(JSON.parse(embedded)), source: "embedded" };
+    } catch {
+      /* a malformed embed must not break the manifest */
+    }
+  }
+  return { targets: [], source: null };
 }
 
 function readPackageVersion() {
@@ -254,7 +292,7 @@ export function getCapabilities({ env = process.env, platform = process.platform
   const headfulAllowed = Boolean(env && env.LC_ALLOW_HEADFUL === "1");
   const hasDisplay =
     platform === "linux" ? Boolean(env && env.DISPLAY) : platform === "darwin" || platform === "win32";
-  const blockedTargets = readBlockedTargets();
+  const blocked = resolveBlockedTargets();
   return {
     ok: true,
     name: "local-chromium agent",
@@ -280,7 +318,8 @@ export function getCapabilities({ env = process.env, platform = process.platform
       screenshots: "written to a temp directory, never returned inline",
     },
     commands: AGENT_COMMANDS,
-    blockedTargets,
+    blockedTargets: blocked.targets,
+    blockedTargetsSource: blocked.source,
     limitations: [
       "Cloudflare Turnstile targets in blockedTargets mount inside a closed shadow root (light-DOM iframe queries see 0); the frame tree reaches and clicks the widget, but the origin still answers 403. cf_clearance is not the blocker: a warm profile received it and was still hard-blocked.",
       "Image-grid CAPTCHAs, reCAPTCHA audio challenges and e-mail/SMS verification are never solved.",

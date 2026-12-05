@@ -118,6 +118,14 @@ export function getCapabilities(options?: {
   arch?: string;
 }): Record<string, unknown>;
 
+export function resolveBlockedTargets(options?: {
+  read?: (relative: string) => string | null;
+  embedded?: string | null;
+}): {
+  targets: Array<{ id: string; vendor: string; url: string; reason: string }>;
+  source: "filesystem" | "embedded" | null;
+};
+
 export function readPinnedVersions(): {
   playwright: string | null;
   chromium: string | null;

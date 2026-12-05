@@ -257,9 +257,34 @@ function libDir() {
 module.exports = createRequire(join(libDir(), "noop.cjs"))("playwright");
 `;
 
+// The blocked-target list is embedded into the bundle because a bare single-file SEA binary has no
+// package directory to read it from at runtime. A silent empty fallback is the bug this prevents, so
+// a missing or unparsable file fails the build instead.
+function readBlockedTargetsForEmbed() {
+  const file = join(PKG, "bench", "blocked-targets.json");
+  let raw;
+  try {
+    raw = readFileSync(file, "utf8");
+  } catch (error) {
+    fail(`cannot embed blocked targets: ${file} is missing (${error.code || error.message})`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    fail(`cannot embed blocked targets: ${file} is not valid JSON (${error.message})`);
+  }
+  if (!Array.isArray(parsed.blocked)) {
+    fail(`cannot embed blocked targets: ${file} has no top-level \`blocked\` array`);
+  }
+  log(`embedding ${parsed.blocked.length} blocked targets into the bundle`);
+  return raw;
+}
+
 async function bundle() {
   log("bundling CLI (esbuild, playwright resolved at runtime)");
   ensureDir(BUILD);
+  const blockedTargetsJson = readBlockedTargetsForEmbed();
   const outfile = join(BUILD, "lc.cjs");
   await esbuild.build({
     entryPoints: [join(PKG, "cli.js")],
@@ -270,7 +295,10 @@ async function bundle() {
     target: "node20",
     legalComments: "none",
     logLevel: "warning",
-    define: { "import.meta.url": JSON.stringify("file:///lc") },
+    define: {
+      "import.meta.url": JSON.stringify("file:///lc"),
+      __LC_BLOCKED_TARGETS__: JSON.stringify(blockedTargetsJson),
+    },
     plugins: [
       {
         name: "playwright-runtime",

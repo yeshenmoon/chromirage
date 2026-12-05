@@ -240,12 +240,17 @@ Read it before deciding how to handle a site:
   "blockedTargets": [
     { "id": "cf-nopecha", "vendor": "cloudflare", "url": "https://nopecha.com/demo/cloudflare", "reason": "turnstile-verified-no-clearance" }
   ],
+  "blockedTargetsSource": "filesystem",
   "commands": { "open": { "args": { "url": "string" }, "returns": "{ok,url,status,vendor,challenge}" } }
 }
 ```
 
-`blockedTargets` is read from `packages/standard-chromium-local/bench/blocked-targets.json`. A failure
-on one of those is expected, not a regression. The manifest also lists `limitations` in prose.
+`blockedTargets` is read from `packages/standard-chromium-local/bench/blocked-targets.json`; the dist
+build also embeds that JSON, so a bare single-file SEA binary reports the same list instead of `[]`.
+`blockedTargetsSource` says which copy answered: `filesystem` when the file was found and parsed
+(authoritative, so a user can override a shipped list) or `embedded` when only the compiled-in copy
+was available. A failure on one of those targets is expected, not a regression. The manifest also
+lists `limitations` in prose.
 
 ## Recipes
 
