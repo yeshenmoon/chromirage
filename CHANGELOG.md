@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased — one-command bootstrap and AI install contract
+
+A stranger (or an agent) can now clone, run one command, and get a verified headless launch. The installer is
+layout-agnostic: it uses a root `npm install` when a root `package.json` declares `bin`/`workspaces`, and
+`npm --prefix packages/standard-chromium-local install` otherwise, so it keeps working after the packaging branch
+lands. Nothing new is bundled: the browser is still stock `chromium-1255` installed by Playwright's own CLI.
+
+### Added
+
+- `install.sh` (POSIX `sh`) and `install.ps1` (Windows PowerShell 5.1/7+) — one command, no arguments,
+  idempotent, re-runnable after a partial failure. Support `--check` / `-Check`, `--yes` / `-Yes`,
+  `LC_JSON=1`, `LC_AUTO_INSTALL=0`, and respect `PLAYWRIGHT_BROWSERS_PATH`. Exit 0 on success; non-zero with a
+  one-line reason plus a copy-pasteable `Next:` command.
+- `scripts/lib/bootstrap.mjs` — step orchestration (node → dependencies → chromium → self-check) with injected
+  probes, plus the one-object JSON summary (`ok`, `layout`, `packageDir`, `steps[]`, `nextStep`, `reason`).
+- `scripts/lib/environment.mjs` — layout detection, Playwright/Chromium probes (revision compared against
+  `playwright-core/browsers.json`), first-command resolution.
+- `scripts/verify-install.mjs` — the shared five-check self-test (`node`, `playwright`, `package`, `chromium`,
+  `headless`); human table by default, `--json` for machines.
+- `scripts/hello.mjs` — first command: headless `about:blank`, prints Chromium path/revision/version as JSON,
+  works offline, exits 0.
+- `AGENTS.md` (install contract, hard rules, file map, real-error troubleshooting), `llms.txt` (llms.txt index),
+  `docs/QUICKSTART.md` (human path), `CLAUDE.md` (one-line `@AGENTS.md` include), and a short
+  `README.md` "Install in one command" section.
+- `test/bootstrap.test.mjs` and `test/verify-install.test.mjs` — fresh install order, idempotent second run,
+  node-too-old early exit, `LC_AUTO_INSTALL=0`, `--check`, the `LC_JSON` shape, root-vs-prefix layout fixtures,
+  and the verifier JSON contract. No npm, network, or browser in the tests.
+
 ## 1.2.0 (unreleased) — anti-detection layers on top of 1.1.0
 
 Everything below is **opt-in and off by default**; with every new option off the arguments passed to

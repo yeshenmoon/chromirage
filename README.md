@@ -6,6 +6,24 @@ Local Chromium 让桌面应用和任务脚本启动独立的标准 Chromium 浏�
 
 1.2 另外把检测从"只看 Cloudflare"扩展到九家盾（Cloudflare、DataDome、Akamai、Kasada、PerimeterX/HUMAN、Imperva、AWS WAF、Sucuri、F5 BIG-IP），并带一个可复现的基准来证明哪些站点能自动过、哪些确实过不了。跑 `node benchmark-cli.mjs` 得到快照，`--baseline` 做回归门禁，`--retry-via` 让失败尝试换住宅出口重试一次，过不了的站点连同实测原因记在 `bench/blocked-targets.json`。基准默认 headless，不会弹窗抢焦点。最近一次基线（1 轮，直连 + 住宅出口重试）：32 个站点里 28 个可自动通过（32 次尝试 28 次成功，88%），其余 4 个在直连与住宅出口上都实测失败并记录在案（nopecha、upwork、chewy、zillow）。十家厂商（含 Sucuri 与 F5 BIG-IP）现在每家都有真实在线站点作为证据，不再是只有分类器 + 合成 fixture。默认每站只访问一次（一个页面只访问一次），一次过不了就直接记为 blocked 而不是反复重试；需要稳定性数据时用 `--rounds N` 多跑几轮。站点标签按实测真相重标过：每个目标连开 3 次，用结构证据（请求路径、全局对象、厂商 cookie/响应头）判断，原先 28 个里有 5 个手写标签与观测不一致（asos→akamai、footlocker→kasada、twitch→kasada、imdb→aws-waf、discordstatus→无盾），现在快照里每个目标都记录 `observedVendor`，标签再漂移会以 `vendorDrift` 显式报告而不是悄悄计入错的厂商。Imperva 从 1 个样本扩到 3 个（imperva.com、experian.com、epson.com 均为真实 Incapsula 页面），也修掉了一个把它们误判为 challenge 的标记 bug。
 
+## Install in one command
+
+macOS / Linux，在仓库根目录：
+
+```sh
+sh install.sh
+node scripts/hello.mjs
+```
+
+Windows PowerShell：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+node scripts\hello.mjs
+```
+
+安装脚本会自动判断仓库布局（根目录有 `bin`/`workspaces` 就在根目录装，否则 `npm --prefix packages/standard-chromium-local install`）、安装与 1.65.1 锁定的 Playwright、用 Playwright 自带的安装器下载对应 Chromium 修订号（尊重 `PLAYWRIGHT_BROWSERS_PATH`），最后跑一次无头自检。重复执行是幂等的；`sh install.sh --check` 只检查不修改，`LC_JSON=1` 输出机器可解析的 JSON，`LC_AUTO_INSTALL=0` 禁止下载并给出可复制的手动命令。安装后的第一条命令 `node scripts/hello.mjs` 会在无头模式下打开 `about:blank`，输出 Chromium 路径与版本。给 AI 的完整安装契约见 [AGENTS.md](AGENTS.md)，人类快速上手见 [docs/QUICKSTART.md](docs/QUICKSTART.md)。
+
 ## 为 Muse 云端电脑打包
 
 在源码仓库根目录执行以下命令。构建机需要 Python 3.9 或更高版本，以及 Node.js 22.12 或更高版本和 npm。
