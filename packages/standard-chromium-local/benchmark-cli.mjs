@@ -1,21 +1,26 @@
 #!/usr/bin/env node
 // Cross-shield benchmark CLI.
 //
-//   node benchmark-cli.mjs                        # sdk mode, 2 rounds, default targets
+//   node benchmark-cli.mjs                        # sdk mode, 1 round, headless, default targets
 //   node benchmark-cli.mjs --mode stock           # stock Playwright as a control
 //   node benchmark-cli.mjs --rounds 3 --vendor datadome,akamai
 //   node benchmark-cli.mjs --proxy socks5://127.0.0.1:17023
 //   node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
+//   node benchmark-cli.mjs --headful              # opt in to a visible window (default is headless)
+//
+// Runs headless by default so a benchmark never opens a window or steals focus from the user; `--headful`
+// is the escape hatch for a target that measured differently under headless.
 //
 // Exits 1 when a baseline was supplied and any target regressed, so it can be used as a gate.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { chromium } from "playwright";
 
 import { BENCHMARK_TARGETS } from "./benchmark-targets.js";
-import { auditAgainstBlockedList, diffSnapshots, permanentlyBlocked, runBenchmark } from "./benchmark.js";
+import { auditAgainstBlockedList, diffSnapshots, formatSnapshotTable, permanentlyBlocked, runBenchmark } from "./benchmark.js";
 
 async function readBlockedList() {
   try {
@@ -26,8 +31,10 @@ async function readBlockedList() {
   }
 }
 
-function parseArgs(argv) {
-  const out = { mode: "sdk", rounds: 2, headless: false, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true };
+export function parseArgs(argv) {
+  // Headless by default: a benchmark run opens one browser per attempt, and a visible window steals focus
+  // from whatever else is on screen. Pass --headful when a site must be watched (or behaves differently).
+  const out = { mode: "sdk", rounds: 1, headless: true, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -39,6 +46,7 @@ function parseArgs(argv) {
       case "--mode": out.mode = next(); break;
       case "--rounds": out.rounds = Number(next()); break;
       case "--headless": out.headless = true; break;
+      case "--headful": out.headless = false; break;
       case "--settle": out.settleMs = Number(next()); break;
       case "--out": out.out = next(); break;
       case "--baseline": out.baseline = next(); break;
@@ -49,7 +57,7 @@ function parseArgs(argv) {
       case "--no-settle": out.autoSettle = false; break;
       case "--help":
       case "-h":
-        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--retry-via URL] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headless]");
+        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--retry-via URL] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headful]");
         process.exit(0);
       default:
         throw new Error(`unknown argument ${arg}`);
@@ -59,7 +67,7 @@ function parseArgs(argv) {
   return out;
 }
 
-async function makeSdkFactory(options) {
+export async function makeSdkFactory(options) {
   const { launchContext } = await import("./index.js");
   const factoryFor = proxy => async () => {
     const context = await launchContext({
@@ -75,7 +83,7 @@ async function makeSdkFactory(options) {
   return { primary: factoryFor(options.proxy), retry: options.retryVia ? factoryFor(options.retryVia) : null };
 }
 
-async function makeStockFactory(options) {
+export async function makeStockFactory(options) {
   const factoryFor = proxy => async () => {
     const browser = await chromium.launch({
       headless: options.headless,
@@ -103,26 +111,6 @@ async function closePage(page) {
 function selectTargets(vendors) {
   if (!vendors || vendors.length === 0) return [...BENCHMARK_TARGETS];
   return BENCHMARK_TARGETS.filter(target => vendors.includes(target.vendor));
-}
-
-function formatTable(snapshot) {
-  const lines = [];
-  const pad = (text, width) => String(text).padEnd(width);
-  lines.push(`${pad("target", 22)} ${pad("vendor", 12)} ${pad("pass", 8)} ${pad("egress", 14)} ${pad("kinds", 30)} title`);
-  for (const target of snapshot.targets) {
-    const marks = target.attempts.map(item => (item.passed ? "PASS" : "fail")).join(",");
-    const kinds = [...new Set(target.attempts.map(item => item.kind))].join("/");
-    const egresses = [...new Set(target.attempts.map(item => item.egressUsed || "-").filter(Boolean))].join("/");
-    const title = target.attempts[target.attempts.length - 1].observable.title;
-    lines.push(`${pad(target.id, 22)} ${pad(target.vendor, 12)} ${pad(`${target.passes}/${target.rounds}`, 8)} ${pad(egresses, 14)} ${pad(kinds, 30)} ${title}`);
-  }
-  const t = snapshot.totals;
-  lines.push("");
-  lines.push(`overall: ${t.solvedTargets}/${t.targets} targets solved, ${t.passes}/${t.attempts} attempts (${(t.passRate * 100).toFixed(0)}%)`);
-  for (const [vendor, bucket] of Object.entries(snapshot.vendors)) {
-    lines.push(`  ${pad(vendor, 12)} ${bucket.targetPasses}/${bucket.targets} targets, ${bucket.passes}/${bucket.attempts} attempts`);
-  }
-  return lines.join("\n");
 }
 
 function egressLabel(url) {
@@ -170,7 +158,7 @@ async function main() {
   });
 
   console.log("");
-  console.log(formatTable(snapshot));
+  console.log(formatSnapshotTable(snapshot));
 
   const blocked = permanentlyBlocked(snapshot);
   if (blocked.length > 0) {
@@ -227,7 +215,10 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(error && error.stack ? error.stack : error);
-  process.exit(1);
-});
+// Only run when invoked directly, so a test can import `parseArgs`/the factories without launching browsers.
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch(error => {
+    console.error(error && error.stack ? error.stack : error);
+    process.exit(1);
+  });
+}
