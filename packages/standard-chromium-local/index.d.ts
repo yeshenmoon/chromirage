@@ -1177,6 +1177,39 @@ export function humanMouseMove(page: Page, to: MousePoint, options?: { from?: Mo
 export function humanHoverJitter(page: Page, point: MousePoint, options?: { rng?: RngSource }): Promise<void>;
 export function humanScroll(page: Page, options?: { deltaY?: number; rng?: RngSource; steps?: number }): Promise<{ bursts: ScrollPlanEntry[]; scrolled: number }>;
 export function humanPause(rng?: RngSource, options?: { minMs?: number; maxMs?: number }): Promise<number>;
+/** Randomised press-and-hold duration (8-15s by default). Pure per rng. */
+export function holdDurationMs(options?: { minMs?: number; maxMs?: number; rng?: RngSource }): number;
+/** One planned micro-movement while the button is held: sub-pixel-relative drift plus the pause after it. */
+export interface MicroHoldStep {
+  dx: number;
+  dy: number;
+  delayMs: number;
+}
+/** Plan the `pointermove` stream emitted during a press-and-hold, with a breathing rhythm. Pure. */
+export function microHoldPlan(options?: {
+  durationMs?: number;
+  rng?: RngSource;
+  maxDrift?: number;
+  minGapMs?: number;
+  maxGapMs?: number;
+  breathPeriodMs?: number;
+}): MicroHoldStep[];
+/** Press and hold on `point` while streaming biological micro-movement, then release. */
+export function pressAndHoldSustain(
+  page: Page,
+  point: MousePoint,
+  options?: {
+    durationMs?: number;
+    rng?: RngSource;
+    maxDrift?: number;
+    minGapMs?: number;
+    maxGapMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+    approach?: (page: Page, point: MousePoint, options: { rng: RngSource }) => Promise<unknown>;
+    onMove?: (step: MicroHoldStep, index: number) => void;
+  }
+): Promise<{ durationMs: number; plannedMs: number; moves: number }>;
 export function isChallengeStatus(status: string): boolean;
 export function waitForClearance(page: Page, options?: {
   url?: string;

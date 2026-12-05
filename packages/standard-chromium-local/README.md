@@ -445,8 +445,9 @@ IMDb 已从 Imperva 移到 AWS WAF：它给 202 + `aws-waf-token`/`awswaf.com`�
 "Verification successful"，origin 却不返回。nopecha 全程没有 `cf_clearance`；upwork 的 warm persistent
 profile **确实拿到了** `cf_clearance`（807 字节）却仍被 403 hard block 拒绝。可见 clearance 是否签发
 并不是放行的充分条件，也不是唯一的阻塞层）、`control-not-cleared`（`#px-captcha` 已渲染且 530x100 可见，
-3.2s 按住后仍不通过，如 Zillow）、`kasada-429-challenge`（429 是 Kasada 的挑战响应而不是限流，带
-`x-kpsdk-ct`/`KP_UIDz` 与 `ips.js`，如 Chewy）。
+SDK 已能命中真正的按住面并用鼠标/pen/touch 各按住 14 秒左右、带 1-3px 呼吸式微动，页面仍是同一 403 与
+同一 Reference ID，如 Zillow；详见该站 evidence）、`kasada-429-challenge`（429 是 Kasada 的挑战响应而不是
+限流，带 `x-kpsdk-ct`/`KP_UIDz` 与 `ips.js`，如 Chewy）。
 
 ## CDP 传输层收敛（`cdpGuard`，可选）
 
@@ -479,7 +480,6 @@ node scripts/fingerprint-selfcheck.mjs --all --json   # stock / stealth / cdpGua
 ```
 
 2026-12-05 实测（CreepJS 官方页，headless，Chromium 159.0.8154.6）：`cdpGuard + 去 Headless UA` 得分 83/100 且无关键红旗；`stealth+cdpGuard` 73 分（只剩 `hasToStringProxy`）；裸 `stealth` 33 分（`webDriverIsOn` + `hasToStringProxy`）。权重与判据写死在脚本里，可复算。
-
 ## 能力边界声明
 
 默认配置下本包仍是标准、未修改的官方 Playwright Chromium；`stealth` / `fingerprint` 的改动在页面初始化脚本层（addInitScript），`cdpGuard` 额外传入的是 Chromium 公开启动开关与 `--user-agent`，二进制、下载物与 Chromium 版本均未变。站点升级检测手段后仍可能识别出自动化，本包不宣称与打过二进制补丁（Patchright / rebrowser-playwright 一类）的工具等价。

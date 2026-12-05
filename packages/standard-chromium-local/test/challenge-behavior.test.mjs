@@ -9,9 +9,12 @@ import { createProfileManager, launchContext } from "../index.js";
 import {
   bezierPath,
   createRng,
+  holdDurationMs,
   humanScroll,
   locateTurnstile,
+  microHoldPlan,
   pointerDurationMs,
+  pressAndHoldSustain,
   scrollPlan,
   solveTurnstile,
   waitForClearance,
@@ -145,6 +148,63 @@ describe("human input model (pure)", () => {
     const a = createRng(123);
     const b = createRng(123);
     for (let index = 0; index < 5; index++) assert.equal(a(), b());
+  });
+
+  it("picks a hold duration inside the requested window", () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const value = holdDurationMs({ minMs: 8_000, maxMs: 15_000, rng: createRng(seed) });
+      assert.ok(value >= 8_000 && value <= 15_000, `duration ${value} out of range`);
+    }
+    assert.deepEqual(
+      holdDurationMs({ minMs: 8_000, maxMs: 15_000, rng: createRng(9) }),
+      holdDurationMs({ minMs: 8_000, maxMs: 15_000, rng: createRng(9) })
+    );
+  });
+
+  it("plans micro-moves that stay on the control and breathe", () => {
+    const plan = microHoldPlan({ durationMs: 4_000, rng: createRng(21), maxDrift: 2 });
+    assert.ok(plan.length > 4, `expected several moves, got ${plan.length}`);
+    for (const step of plan) {
+      assert.ok(Math.hypot(step.dx, step.dy) <= 2.0001, `drift ${Math.hypot(step.dx, step.dy)} over cap`);
+      assert.ok(step.delayMs >= 16);
+    }
+    const total = plan.reduce((sum, step) => sum + step.delayMs, 0);
+    assert.ok(total >= 4_000 - 900, `plan covers the hold (${total}ms)`);
+    const gaps = plan.map(step => step.delayMs);
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) > 60, "gaps vary with the breathing rhythm");
+    assert.deepEqual(plan, microHoldPlan({ durationMs: 4_000, rng: createRng(21), maxDrift: 2 }));
+  });
+
+  it("presses, streams micro-moves with the button held, and releases last", async () => {
+    const events = [];
+    const sleep = async ms => {
+      clock += ms;
+      events.push(`sleep:${ms}`);
+    };
+    let clock = 0;
+    const page = {
+      mouse: {
+        move: async (x, y) => events.push(`move:${x.toFixed(2)},${y.toFixed(2)}`),
+        down: async () => events.push("down"),
+        up: async () => events.push("up"),
+      },
+    };
+    const trace = await pressAndHoldSustain(page, { x: 100, y: 50 }, {
+      durationMs: 3_000,
+      rng: createRng(5),
+      sleep,
+      now: () => clock,
+      approach: async () => events.push("move:100.00,50.00"),
+    });
+    const downIndex = events.indexOf("down");
+    const upIndex = events.indexOf("up");
+    assert.ok(downIndex > 0, "moved onto the control before pressing");
+    assert.equal(upIndex, events.length - 1, "released last");
+    const movesWhileDown = events.slice(downIndex + 1, upIndex).filter(item => item.startsWith("move:"));
+    assert.ok(movesWhileDown.length >= 3, `expected micro-moves while held, got ${movesWhileDown.length}`);
+    assert.ok(movesWhileDown.some(item => !item.endsWith("100.00,50.00")), "pointer is not frozen at the centre");
+    assert.ok(trace.moves >= 3);
+    assert.equal(trace.durationMs, clock);
   });
 });
 

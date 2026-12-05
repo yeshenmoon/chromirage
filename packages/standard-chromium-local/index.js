@@ -161,6 +161,7 @@ export {
 export {
   bezierPath,
   createRng,
+  holdDurationMs,
   humanHoverJitter,
   humanMouseMove,
   humanPause,
@@ -168,7 +169,9 @@ export {
   isChallengeStatus,
   locateTurnstile,
   locateTurnstileViaCdpPierce,
+  microHoldPlan,
   pointerDurationMs,
+  pressAndHoldSustain,
   scrollPlan,
   solveTurnstile,
   waitForClearance,
