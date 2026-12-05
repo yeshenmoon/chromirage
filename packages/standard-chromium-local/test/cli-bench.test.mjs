@@ -10,6 +10,7 @@ describe("lc bench passthrough", () => {
     let captured = null;
     const { deps } = baseDeps({
       isSea: false,
+      env: { LC_ALLOW_HEADFUL: "1" },
       benchCliPath: () => "/repo/packages/standard-chromium-local/benchmark-cli.mjs",
       existsSync: path => path.endsWith("benchmark-cli.mjs"),
       spawnInherit: async (file, args, options) => {

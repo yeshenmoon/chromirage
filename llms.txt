@@ -21,6 +21,9 @@
 
 ## The `lc` CLI
 
+`lc launch`, `lc hello`, and `lc bench` are headless by default: no window, no stolen desktop focus.
+`--headful` is opt-in and refused unless `LC_ALLOW_HEADFUL=1` (unattended automation must never take focus).
+
 - [packages/standard-chromium-local/cli/](packages/standard-chromium-local/cli/): `launch`, `bench`, `doctor`, `install-browser`, `uninstall`, `version`, `agent`, `capabilities`, `connect`, `hello`.
 - [packages/standard-chromium-local/agent.js](packages/standard-chromium-local/agent.js): agent session + capability manifest.
 - [packages/standard-chromium-local/agent-cli.mjs](packages/standard-chromium-local/agent-cli.mjs): the NDJSON loop `lc agent` mounts.

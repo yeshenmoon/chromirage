@@ -73,8 +73,8 @@ Playwright 自带的安装器下载对应 Chromium 修订号（尊重 `PLAYWRIGH
 
 ```sh
 lc doctor                                            # PASS/FAIL 自检，坏了先看这里
-lc launch https://example.com                        # 有头窗口；关窗即退出
-lc launch https://example.com --headless --json      # 无头，打完标题就退出
+lc launch https://example.com                        # 默认无头：打完标题就退出，不弹窗
+lc launch https://example.com --json                 # 同上；JSON 里报告 headless/headful/headfulAllowed
 lc launch https://example.com --profile-name shop     # 命名 profile，下次继续用
 lc launch https://example.com --proxy socks5://127.0.0.1:1080 --region US
 lc bench --mode sdk --rounds 1                       # 包一层现有九厂商基准，不重写
@@ -90,6 +90,11 @@ lc version --json                                    # 版本与固定 revision
 
 `--json` 可放在子命令前或后，doctor / version / launch / install-browser / uninstall / capabilities
 都支持。出错时退出码非 0，并打印可直接复制的修复命令。
+
+**默认无头是硬性要求，不是省事。** 无人值守的自动化绝不允许弹出窗口抢走桌面焦点、打断你正在
+做的事情。`lc launch`、`lc hello`、`lc bench` 默认都无头；`--headless` 仍然接受（现在就是默认值）。
+真要开窗口必须显式双重确认：`LC_ALLOW_HEADFUL=1 lc launch https://example.com --headful`。少了
+那个环境变量，`--headful` 会直接失败并打印上面这条完整命令，绝不会悄悄开窗。
 
 ## 给 AI 代理的机器协议
 
@@ -125,8 +130,10 @@ lc version --json                                    # 版本与固定 revision
 
 代理走 `--proxy http://user:pass@host:port`、`socks5://host:port`，或环境变量
 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`（含 `NO_PROXY`）；`lc doctor` 会实测连通性。
-Linux 服务器上没有显示器时用 `--headless`；确实要有头就装 `xvfb`（`--headful` 会在无
-`DISPLAY` 时自动起 Xvfb）。容器与 CI 用 `docker/Dockerfile`，镜像构建阶段就执行
+Linux 服务器上没有显示器时默认就是无头，什么都不用加。确实要有头，先确认你是坐在机器前的人，
+再设 `LC_ALLOW_HEADFUL=1` 并显式传 `--headful`；没有 `DISPLAY` 时会自动起 Xvfb（需先
+`sudo apt-get install -y xvfb`）。未设置该环境变量时 `--headful` 会被拒绝，不会悄悄弹窗。
+容器与 CI 用 `docker/Dockerfile`，镜像构建阶段就执行
 `lc install-browser`，失败即构建失败。
 
 ## 从源码构建发行物

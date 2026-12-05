@@ -32,12 +32,17 @@ The installer also ships `lc` (alias `chromium-local`). `lc hello` is the same c
 ```sh
 lc hello                        # offline first check (= node scripts/hello.mjs)
 lc doctor                       # environment/browser/proxy report
-lc launch https://example.com --headless --json
+lc launch https://example.com --json   # headless by default
 lc capabilities --json          # capability manifest for AI agents
 lc agent                        # NDJSON line protocol on stdin/stdout
 lc connect --cdp http://127.0.0.1:9222   # attach to an existing Chrome
 lc --help                       # the full list
 ```
+
+`lc launch` is headless by default: no window appears and focus is never stolen. That is a hard
+product rule because unattended automation must not interrupt the person at the machine. A visible
+window is an explicit opt-in: `LC_ALLOW_HEADFUL=1 lc launch https://example.com --headful`. Without
+that environment variable `--headful` fails with the exact command to copy, and nothing launches.
 
 ## What now
 

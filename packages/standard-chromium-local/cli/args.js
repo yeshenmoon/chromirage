@@ -34,12 +34,13 @@ export const COMMAND_SPECS = Object.freeze({
     usage: "lc launch [url] [options]",
     details:
       "Downloads the pinned Chromium on first use (disable with --no-install or LC_AUTO_INSTALL=0).\n" +
-      "Headful by default, so the window stays open until you close it. --headless loads the\n" +
-      "page, prints the title, and exits, which is what scripts and smoke tests want.",
+      "Headless by default: it loads the page, prints the title, and exits without opening a window.\n" +
+      "That is deliberate — unattended automation must never steal desktop focus. A visible window\n" +
+      "is an explicit opt-in: --headful is refused unless LC_ALLOW_HEADFUL=1 is set.",
     positionals: [{ name: "url", required: false, description: "URL to open (default: about:blank)." }],
     options: [
-      { name: "--headless", type: "boolean", description: "No window; close after the page loads." },
-      { name: "--headful", type: "boolean", description: "Force a visible window (the default)." },
+      { name: "--headless", type: "boolean", description: "No window (the default; accepted for compatibility)." },
+      { name: "--headful", type: "boolean", description: "Open a visible window. Requires LC_ALLOW_HEADFUL=1." },
       { name: "--profile-name", type: "string", valueName: "NAME", description: "Reuse a named persistent profile." },
       { name: "--user-data-dir", type: "string", valueName: "DIR", description: "Explicit persistent profile directory." },
       { name: "--proxy", type: "string", valueName: "URL", description: "http(s) or socks5 proxy for this session." },
@@ -59,7 +60,7 @@ export const COMMAND_SPECS = Object.freeze({
     details:
       "All options are forwarded to the repository's benchmark CLI; see `lc bench --help` for the\n" +
       "full list, including --mode, --rounds, --vendor, --proxy, --retry-via, --cdp, --vm,\n" +
-      "--baseline, --egress and --headful.",
+      "--baseline, --egress and --headful (which requires LC_ALLOW_HEADFUL=1).",
     positionals: [],
     passthrough: true,
     options: [HELP_OPTION],
