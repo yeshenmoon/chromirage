@@ -96,6 +96,7 @@ function humanSummary(summary) {
   lines.push("");
   if (summary.ok) {
     lines.push(`PASS — install verified. Next: ${summary.nextStep}`);
+    lines.push("Source checkout: `lc` is not on PATH; use `npx lc <cmd>` or `npm run -s lc -- <cmd>`.");
   } else {
     lines.push(`FAIL — ${summary.reason || "bootstrap failed"}`);
     lines.push(`Next: ${summary.nextStep}`);

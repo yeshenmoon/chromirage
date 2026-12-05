@@ -154,10 +154,27 @@ npm 渠道把 Playwright 作为普通依赖安装；CLI 从包目录向上解析
 `lc bench` 在这条渠道会 spawn 同包的 `benchmark-cli.mjs`。单文件/SEA 渠道没有 Node 可
 spawn，改为在进程内调用同一个模块。
 
-## 5.1 统一命令面板
+### 5.1 源码 checkout（本仓库）
+
+`git clone` 本仓库并 `sh install.sh` 之后，`lc` **不在 PATH**：npm 不会把根包自己的 bin 链接到
+`node_modules/.bin`。要跑本仓库的 CLI，用下面两种等价写法（不要假设裸 `lc` 存在）：
+
+```sh
+npx lc doctor
+npx lc launch about:blank --json
+# 等价写法，脚本里更稳定：
+npm run -s lc -- doctor
+npm run -s lc -- launch about:blank --json
+```
+
+最显式的写法是 `node packages/standard-chromium-local/cli.js <cmd>`。裸 `lc` 只属于 pkg / deb /
+tarball / npm-global 渠道；源码 checkout 里没有它。
+
+## 5.2 统一命令面板
 
 一个 `lc`（别名 `chromium-local`）就是全部用户入口，不存在第二个安装器/协议入口。所有子命令都
-支持 `--help`，`--json` 放在命令前后都行：
+支持 `--help`，`--json` 放在命令前后都行。下表的 `lc <cmd>` 是统一命令面；源码 checkout 里 `lc`
+不在 PATH，见 §5.1 改用 `npx lc <cmd>`（或 `npm run -s lc -- <cmd>`）。
 
 | 子命令 | 作用 |
 |---|---|

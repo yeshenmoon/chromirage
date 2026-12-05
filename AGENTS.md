@@ -51,6 +51,10 @@ Exit codes: `0` verified, `1` a step failed (the final `Next:` line is copy-past
 One `lc` binary (alias `chromium-local`) is the whole user-facing surface. Every command has `--help`;
 `--json` is accepted before or after the command. There is no second entry point to learn:
 
+> **From a source checkout, `lc` is not on PATH.** Run `npx lc <cmd>` (or the equivalent
+> `npm run -s lc -- <cmd>`). Bare `lc <cmd>` is what the pkg / deb / tarball / npm-global installers put on
+> PATH; the table below keeps `lc <cmd>` as the canonical command surface.
+
 | Command | What it does |
 | --- | --- |
 | `lc launch [url]` | Launch the managed Chromium and open a URL — headless by default; `--headful` needs `LC_ALLOW_HEADFUL=1`. |
@@ -109,8 +113,9 @@ It opens `about:blank` headless (offline, no visible window, no profile written)
 ```
 
 If the installer detected a packaged `lc`/`chromium-local` binary it prints that instead of `node scripts/hello.mjs`.
-Use the `Next:` value it printed; do not assume a global `lc` exists. Once `lc` is on PATH, `lc hello` is the
-same check as `node scripts/hello.mjs`.
+Use the `Next:` value it printed; do not assume a global `lc` exists. From a source checkout `lc` is not on PATH:
+use `npx lc hello` (or `npm run -s lc -- hello`). Once `lc` is on PATH, `lc hello` is the same check as
+`node scripts/hello.mjs`.
 
 ## Run the tool headlessly
 

@@ -53,6 +53,11 @@ sh install.sh
 node scripts/hello.mjs
 ```
 
+> 源码 checkout 里 `lc` **不在 PATH**（npm 不会把根包自己的 bin 链接到 `node_modules/.bin`）。
+> 需要跑本仓库的 CLI 时，用 `npx lc <cmd>`，等价写法是 `npm run -s lc -- <cmd>`；裸 `lc` 只属于
+> pkg / deb / tarball / npm-global 渠道。最显式的写法是
+> `node packages/standard-chromium-local/cli.js <cmd>`。
+
 Windows PowerShell：
 
 ```powershell
@@ -65,14 +70,19 @@ node scripts\hello.mjs
 Playwright 自带的安装器下载对应 Chromium 修订号（尊重 `PLAYWRIGHT_BROWSERS_PATH`），最后跑一次
 无头自检。重复执行幂等；`sh install.sh --check` 只检查不修改，`LC_JSON=1` 输出机器可解析 JSON，
 `LC_AUTO_INSTALL=0` 禁止下载并给出可复制的手动命令。安装后的第一条命令 `node scripts/hello.mjs`
-在无头模式下打开 `about:blank` 并输出 Chromium 路径与版本，装好 `lc` 之后等价于 `lc hello`。
+在无头模式下打开 `about:blank` 并输出 Chromium 路径与版本；源码 checkout 里等价于 `npx lc hello`，
+装好 `lc` 的渠道等价于 `lc hello`。
 给 AI 的完整安装契约见 [AGENTS.md](AGENTS.md)，人类快速上手见 [docs/QUICKSTART.md](docs/QUICKSTART.md)，
 机器可读索引见 [llms.txt](llms.txt)。
 
 ## 快速开始
 
+源码 checkout 里 `lc` 不在 PATH：下文命令里的 `lc <cmd>` 一律换成 `npx lc <cmd>`（或
+`npm run -s lc -- <cmd>`）；第一条已经写成源码可直接运行的 `npx lc doctor`。pkg / deb / tarball /
+npm-global 安装后直接用裸 `lc`。
+
 ```sh
-lc doctor                                            # PASS/FAIL 自检，坏了先看这里
+npx lc doctor                                        # 源码 checkout 可直接运行；已安装用户可写 lc doctor
 lc launch https://example.com                        # 默认无头：打完标题就退出，不弹窗
 lc launch https://example.com --json                 # 同上；JSON 里报告 headless/headful/headfulAllowed
 lc launch https://example.com --profile-name shop     # 命名 profile，下次继续用

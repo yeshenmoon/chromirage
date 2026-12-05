@@ -17,7 +17,8 @@
 - [install.ps1](install.ps1): Windows installer (`install.ps1 -Check`).
 - [scripts/lib/bootstrap.mjs](scripts/lib/bootstrap.mjs): layout detection, step orchestration, JSON summary.
 - [scripts/verify-install.mjs](scripts/verify-install.mjs): five-check self-test (`--json` for machines).
-- [scripts/hello.mjs](scripts/hello.mjs): first command; headless `about:blank`, prints Chromium path/version as JSON (`lc hello`).
+- [scripts/hello.mjs](scripts/hello.mjs): first command; headless `about:blank`, prints Chromium path/version as JSON (`npx lc hello` from a source checkout; `lc hello` when installed).
+- Source checkout: `lc` is **not** on PATH; use `npx lc <cmd>` or the equivalent `npm run -s lc -- <cmd>`. Bare `lc` is installed by the pkg / deb / tarball / npm-global channels.
 
 ## The `lc` CLI
 

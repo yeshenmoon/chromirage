@@ -87,6 +87,9 @@ convention is Pythonic (`snapshot()`, `screenshot(full_page=True)`); the wire pr
 reference implementation it mounts; the file stays runnable for callers that already invoke it
 directly, and both paths share one loop (`runAgentCli`) — there is no second protocol.
 
+From a source checkout, `lc` is **not** on PATH: use `npx lc agent` (or `npm run -s lc -- agent`).
+The commands below show the installed-channel form; swap the prefix the same way for the others.
+
 ```sh
 lc agent
 lc capabilities --json

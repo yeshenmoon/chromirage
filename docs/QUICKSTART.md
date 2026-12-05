@@ -26,22 +26,26 @@ object containing `"ok":true`, the Chromium `executablePath`, and its `revision`
 
 ## The one command surface (`lc`)
 
-The installer also ships `lc` (alias `chromium-local`). `lc hello` is the same check as
+`lc` (alias `chromium-local`) is the one command surface. From a source checkout it is **not** on PATH:
+use `npx lc <cmd>` (or the equivalent `npm run -s lc -- <cmd>`). Bare `lc` is what the
+pkg / deb / tarball / npm-global installers put on PATH. `lc hello` is the same check as
 `node scripts/hello.mjs`:
 
 ```sh
-lc hello                        # offline first check (= node scripts/hello.mjs)
-lc doctor                       # environment/browser/proxy report
-lc launch https://example.com --json   # headless by default
-lc capabilities --json          # capability manifest for AI agents
-lc agent                        # NDJSON line protocol on stdin/stdout
-lc connect --cdp http://127.0.0.1:9222   # attach to an existing Chrome
-lc --help                       # the full list
+npx lc hello                        # offline first check (= node scripts/hello.mjs)
+npx lc doctor                       # environment/browser/proxy report
+npx lc launch https://example.com --json   # headless by default
+npx lc capabilities --json          # capability manifest for AI agents
+npx lc agent                        # NDJSON line protocol on stdin/stdout
+npx lc connect --cdp http://127.0.0.1:9222   # attach to an existing Chrome
+npx lc --help                       # the full list
 ```
+
+Installed from pkg / deb / tarball / npm-global? Drop `npx ` and run `lc <cmd>` directly.
 
 `lc launch` is headless by default: no window appears and focus is never stolen. That is a hard
 product rule because unattended automation must not interrupt the person at the machine. A visible
-window is an explicit opt-in: `LC_ALLOW_HEADFUL=1 lc launch https://example.com --headful`. Without
+window is an explicit opt-in: `LC_ALLOW_HEADFUL=1 npx lc launch https://example.com --headful`. Without
 that environment variable `--headful` fails with the exact command to copy, and nothing launches.
 
 ## What now
