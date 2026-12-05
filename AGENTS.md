@@ -53,8 +53,8 @@ One `lc` binary (alias `chromium-local`) is the whole user-facing surface. Every
 
 | Command | What it does |
 | --- | --- |
-| `lc launch [url]` | Launch the managed Chromium and open a URL. |
-| `lc bench [flags]` | Forward to `benchmark-cli.mjs`; supports `--mode`, `--rounds`, `--vendor`, `--proxy`, `--retry-via`, `--cdp`, `--vm`, `--baseline`, `--egress`, `--headful`. |
+| `lc launch [url]` | Launch the managed Chromium and open a URL — headless by default; `--headful` needs `LC_ALLOW_HEADFUL=1`. |
+| `lc bench [flags]` | Forward to `benchmark-cli.mjs`; supports `--mode`, `--rounds`, `--vendor`, `--proxy`, `--retry-via`, `--cdp`, `--vm`, `--baseline`, `--egress`, `--headful` (needs `LC_ALLOW_HEADFUL=1`); headless by default. |
 | `lc doctor` | Read-only environment/browser/proxy self-check (`--install` repairs). |
 | `lc install-browser` | Download and verify the pinned Chromium (r1255 / 159.0.8154.6). |
 | `lc uninstall` | List (`--dry-run`) or remove only lc-owned paths. |
@@ -63,6 +63,12 @@ One `lc` binary (alias `chromium-local`) is the whole user-facing surface. Every
 | `lc capabilities` | The same capability manifest as the agent's `capabilities` command. |
 | `lc connect --cdp <url>` / `--vm user@host[:port]` | Attach to a browser you did not launch. |
 | `lc hello` | Offline first-run check; alias for `node scripts/hello.mjs`. |
+
+**Headless is the default and the rule.** Unattended automation must never steal desktop focus from the
+person at the machine. `lc launch`, `lc hello`, and `lc bench` all default to headless; `--headless` is
+still accepted because it is now the default. Opening a window requires the explicit pair
+`LC_ALLOW_HEADFUL=1` plus `--headful`; without the variable the CLI fails, prints the exact command, and
+does not start a browser.
 
 `lc agent` and `node packages/standard-chromium-local/agent-cli.mjs` are the same loop: the file is the
 reference implementation the CLI mounts, not a second protocol. `scripts/hello.mjs` likewise stays the
@@ -175,7 +181,8 @@ when state must survive a restart.
 | `error while loading shared libraries: libnss3.so` (Linux) | Missing Chromium system libraries | `npx playwright install-deps chromium` (needs sudo) or install the distro packages from Playwright's Linux requirements. The bootstrap does **not** run this automatically |
 | `playwright 1.65.x does not match pinned 1.65.1` | Dependencies changed under the pin | Re-run the installer; it re-checks the declared pin and reinstalls |
 | PowerShell: `'sh' is not recognized` | Windows shell | Use `install.ps1`, not `install.sh` |
-| `--headful` produced a window / focus theft | A flag or preset overrode the default | Remove it; the default in every CLI and entry point here is headless |
+| `LC_HEADFUL_REFUSED: ... headful mode requires LC_ALLOW_HEADFUL=1` | `--headful` was passed without the explicit opt-in | Remove `--headful` (headless is the default), or run `LC_ALLOW_HEADFUL=1 lc launch <url> --headful` only at the machine |
+| `--headful` produced a window / focus theft | `LC_ALLOW_HEADFUL=1` was set and `--headful` was passed | Remove both; the default in every CLI and entry point here is headless |
 
 ## Machine-readable install summary
 

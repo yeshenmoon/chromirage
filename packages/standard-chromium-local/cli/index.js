@@ -11,7 +11,7 @@ import { runUninstall } from "./uninstall.js";
 import { VERSION } from "./version.js";
 
 const RUNTIME_DESCRIPTIONS = Object.freeze({
-  launch: "Open a URL in the managed Chromium (downloads it on first use).",
+  launch: "Open a URL in the managed Chromium, headless by default (downloads it on first use).",
   bench: "Run the nine-vendor shield benchmark (forwards to benchmark-cli.mjs).",
   doctor: "PASS/FAIL self-check: platform, browser, proxy, paths, and fixes.",
   "install-browser": "Download and verify the pinned Chromium.",

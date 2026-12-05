@@ -1,11 +1,14 @@
 // `lc launch`: the everyday entry point. Downloads the pinned browser if needed, opens the URL,
-// and keeps the process attached while a headful window is open.
+// and is headless by default. A visible window is an explicit opt-in, gated behind
+// LC_ALLOW_HEADFUL=1 exactly like the agent layer (agent.js `assertHeadlessSafe`), because
+// unattended automation must never steal desktop focus from the person at the machine.
 
 import { ensureBrowser } from "./browser.js";
 import { CliError } from "./errors.js";
 import { PINNED_CHROMIUM, dirnameOf } from "./paths.js";
 
 const NAV_TIMEOUT_MS = 30_000;
+const HEADFUL_ENV_VAR = "LC_ALLOW_HEADFUL";
 
 export function normalizeUrl(input) {
   const raw = String(input || "").trim() || "about:blank";
@@ -18,12 +21,52 @@ export function normalizeUrl(input) {
   });
 }
 
-export function resolveHeadless(values = {}, env = {}) {
-  if (values.headful) return false;
-  if (values.headless !== undefined) return Boolean(values.headless);
-  const raw = env.LC_HEADLESS;
-  if (raw !== undefined && ["1", "true", "yes", "on"].includes(String(raw).trim().toLowerCase())) return true;
-  return false;
+/** Mirrors agent.js: headful is allowed only when the operator opts in explicitly. */
+export function headfulAllowed(env = {}) {
+  return env?.[HEADFUL_ENV_VAR] === "1";
+}
+
+/** The one refusal used by every CLI command that could open a window. */
+export function headfulRefusal(command) {
+  return new CliError(
+    `Refusing to open a visible browser window: headful mode requires ${HEADFUL_ENV_VAR}=1.`,
+    {
+      code: "LC_HEADFUL_REFUSED",
+      exitCode: 1,
+      fix:
+        `The default is headless so unattended automation never steals desktop focus. ` +
+        `If you are the person at this machine and accept that a window will take focus, run \`${HEADFUL_ENV_VAR}=1 ${command}\`.`,
+    }
+  );
+}
+
+export function assertHeadfulAllowed(env = {}, { command = "lc launch <url> --headful" } = {}) {
+  if (headfulAllowed(env)) return true;
+  throw headfulRefusal(command);
+}
+
+/**
+ * Resolve the effective browser mode for a CLI command.
+ *
+ * Headless is the default and `--headless` is a compatibility no-op. `--headful` (or the unusual
+ * `--headless=false`) is a window request and must pass the LC_ALLOW_HEADFUL=1 gate. On Linux
+ * without DISPLAY a permitted headful run uses the existing Xvfb helper, matching agent.js.
+ */
+export function resolveLaunchMode(
+  values = {},
+  env = {},
+  platform = process.platform,
+  command = "lc launch <url> --headful"
+) {
+  const headfulRequested = values.headful === true || values.headless === false;
+  if (headfulRequested) assertHeadfulAllowed(env, { command });
+  const headless = !headfulRequested;
+  const xvfb = !headless && platform === "linux" && !env?.DISPLAY ? "auto" : undefined;
+  return { headless, headful: !headless, headfulAllowed: headfulAllowed(env), xvfb };
+}
+
+export function resolveHeadless(values = {}, env = {}, platform = process.platform, command) {
+  return resolveLaunchMode(values, env, platform, command).headless;
 }
 
 export function sanitizeProfileName(name) {
@@ -87,10 +130,11 @@ function launchFix(error) {
 
 export async function runLaunch({ values, positionals, json, deps }) {
   const url = normalizeUrl(positionals[0]);
+  const mode = resolveLaunchMode(values, deps.env || {}, deps.platform || process.platform, `lc launch ${url} --headful`);
   await ensureBrowser(deps, { values, purpose: "launch" });
 
   const core = await deps.loadCore();
-  const headless = resolveHeadless(values, deps.env);
+  const { headless } = mode;
   const profileDir = values.userDataDir
     ? values.userDataDir
     : values.profileName
@@ -98,6 +142,7 @@ export async function runLaunch({ values, positionals, json, deps }) {
       : null;
 
   const options = { headless };
+  if (mode.xvfb) options.xvfb = mode.xvfb;
   if (values.proxy) options.proxy = values.proxy;
   if (values.region) options.region = values.region;
   if (values.stealth) options.stealth = true;
@@ -126,6 +171,8 @@ export async function runLaunch({ values, positionals, json, deps }) {
       finalUrl,
       title,
       headless,
+      headful: mode.headful,
+      headfulAllowed: mode.headfulAllowed,
       profile: profileDir,
       chromium: {
         revision: PINNED_CHROMIUM.revision,

@@ -122,7 +122,7 @@ docker run --rm local-chromium launch about:blank --headless
 docker run --rm -v "$PWD/ms-playwright:/ms-playwright" local-chromium doctor
 ```
 
-容器里默认 `LC_HEADLESS=1`。如果 `/dev/shm` 太小，Chromium 可能崩溃，运行时加
+容器里默认就是无头（`LC_HEADLESS=1` 仍被接受，但已不是必需）。如果 `/dev/shm` 太小，Chromium 可能崩溃，运行时加
 `--shm-size=1g`，或设置 `--disable-dev-shm-usage` 对应的环境不在 1.3 的 CLI 表面内。
 
 ## 4. Windows
@@ -161,8 +161,8 @@ spawn，改为在进程内调用同一个模块。
 
 | 子命令 | 作用 |
 |---|---|
-| `lc launch [url]` | 启动托管 Chromium 并打开 URL。 |
-| `lc bench [flags]` | 转发给 `benchmark-cli.mjs`；支持 `--mode`、`--rounds`、`--vendor`、`--proxy`、`--retry-via`、`--cdp`、`--vm`、`--baseline`、`--egress`、`--headful`。 |
+| `lc launch [url]` | 默认无头启动托管 Chromium 并打开 URL；`--headful` 需 `LC_ALLOW_HEADFUL=1`，否则拒绝启动。 |
+| `lc bench [flags]` | 转发给 `benchmark-cli.mjs`；支持 `--mode`、`--rounds`、`--vendor`、`--proxy`、`--retry-via`、`--cdp`、`--vm`、`--baseline`、`--egress`、`--headful`（需 `LC_ALLOW_HEADFUL=1`）；默认无头。 |
 | `lc doctor` | 只读自检（`--install` 才修复）。 |
 | `lc install-browser` | 下载并校验固定 Chromium（r1255 / 159.0.8154.6）。 |
 | `lc uninstall` | 列出（`--dry-run`）或删除 lc 自己的路径。 |
@@ -171,6 +171,11 @@ spawn，改为在进程内调用同一个模块。
 | `lc capabilities` | 与 agent 的 `capabilities` 同一份能力清单（JSON）。 |
 | `lc connect --cdp <url>` / `--vm user@host[:port]` | 接管你启动的 Chrome 或 VM 里的 Chromium。 |
 | `lc hello` | 离线首检，等价于 `node scripts/hello.mjs`。 |
+
+**默认无头是硬性要求。** 无人值守的自动化不能弹窗抢桌面焦点、打断机器前的人。`lc launch` /
+`lc hello` / `lc bench` 默认都无头，`--headless` 仍然接受（已是默认）。要开窗口必须显式双重确认：
+`LC_ALLOW_HEADFUL=1 lc launch https://example.com --headful`；缺少该环境变量时 `--headful` 直接以
+非 0 退出并打印这条完整命令，浏览器不会被启动。
 
 `lc agent` 与 `node packages/standard-chromium-local/agent-cli.mjs` 是同一个循环（CLI 挂载后者
 导出的 `runAgentCli`），不是两套协议。`lc connect` 只做 attach：`--cdp` 接
@@ -269,7 +274,7 @@ lc connect --cdp http://127.0.0.1:9222 about:blank      # 只接管并打开一�
 | `Chromium version mismatch (have ..., want 159.0.8154.6)` | 缓存被其他 Playwright 覆盖 | `lc install-browser --force` |
 | `Playwright runtime not found (looked for ...)` | 单文件旁边的 `lib/lc` 被删/移动 | 重装发行包；或 `LC_LIB_DIR=/path/to/lib/lc` |
 | `ERR_NO_SUPPORTED_PROXIES` | 代理协议/认证 Chromium 不支持 | 用 `http://user:pass@host:port` 或 `socks5://`；不要用 PAC；确认凭据已 URL 编码 |
-| `Xvfb is required for headful mode without DISPLAY` | Linux 服务器没有显示器 | `--headless`，或 `sudo apt-get install -y xvfb` |
+| `Xvfb is required for headful mode without DISPLAY` | 显式 `--headful`（需 `LC_ALLOW_HEADFUL=1`）且 Linux 无 `DISPLAY` | 默认无头即可；确有需要先 `sudo apt-get install -y xvfb`，再 `LC_ALLOW_HEADFUL=1 lc launch <url> --headful` |
 | `error while loading shared libraries: libnss3.so` | 缺 Chromium 共享库 | 安装 §3.1 的依赖清单 |
 | `EACCES: permission denied`（安装/卸载） | 前缀不可写 | `./install.sh --prefix="$HOME/.local"`；卸载用 `lc uninstall --dry-run` 先看路径 |
 | `EPERM: operation not permitted`（`lc uninstall --yes`） | 文件属于 root | 用当初安装它的权限执行，或手动 `sudo rm` 列出的路径 |

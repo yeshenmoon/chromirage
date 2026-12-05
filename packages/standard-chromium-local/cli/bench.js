@@ -3,14 +3,23 @@
 // spawn) the same module is imported and called in-process.
 
 import { CliError } from "./errors.js";
+import { assertHeadfulAllowed } from "./launch.js";
 
 export function benchArgsFrom(argv) {
   // Keep the exact benchmark argv (including --help) so its own parser remains the source of truth.
   return [...argv];
 }
 
+// The benchmark itself defaults to headless, but --headful must not be a back door around the gate.
+function headfulRequested(argv = []) {
+  return argv.some(arg => arg === "--headful" || arg === "--headful=true");
+}
+
 export async function runBench({ argv, deps }) {
   const args = benchArgsFrom(argv);
+  if (headfulRequested(args)) {
+    assertHeadfulAllowed(deps.env || {}, { command: `lc bench ${args.join(" ")}` });
+  }
 
   if (!deps.isSea) {
     const cliPath = deps.benchCliPath();
