@@ -250,13 +250,15 @@ actionsForShield({ vendor: "datadome", kind: "challenge" }, { html });
 perimeterx → `["hold","drag"]`，datadome → 有滑块时 `["drag","scroll"]` 否则 `["scroll"]`，
 imperva → `["scroll"]`，其余 → `["nudge"]`）。动作找不到控件是无害的空操作。
 
-**基准**。`benchmark-cli.mjs` 覆盖 8 类盾 + 2 个无盾对照的 28 个落地页，默认每站跑 2 轮（单轮波动大：
-`nopecha` 曾在几分钟内从 0/5 变 3/3），用 `classifyShield` 加"页面是否有真实内容"双重判定。**默认 headless**：
+**基准**。`benchmark-cli.mjs` 覆盖 8 类盾 + 2 个无盾对照的 28 个落地页，默认每站只跑 **1 轮**：一个页面只
+访问一次（加快进度），一次过不了就记进 `bench/blocked-targets.json` 而不是反复重试——过不了就算了。盾的
+判定会随出口信誉和时序摆动（`nopecha` 曾在几分钟内从 0/5 变 3/3），需要稳定性数据时用 `--rounds N` 显式
+多跑几轮即可。判定用 `classifyShield` 加"页面是否有真实内容"双重判定。**默认 headless**：
 每次尝试都在后台静默跑，不弹窗口、不抢焦点；只有某个站点在 headless 下行为确实不同时才用 `--headful`
 单独跑，并在报告里注明。
 
 ```sh
-node benchmark-cli.mjs                                   # SDK 模式，2 轮，headless
+node benchmark-cli.mjs                                   # SDK 模式，1 轮，headless
 node benchmark-cli.mjs --mode stock                      # 原版 Playwright 作对照
 node benchmark-cli.mjs --headful                         # 需要看窗口时才开（默认 headless）
 node benchmark-cli.mjs --no-settle                       # 只看第一眼，不做处置
@@ -296,19 +298,19 @@ HTML 标记、Kasada 脚本路径 `149e9513-01fa-4fb0-aad4-566afd725d1b` 或 `ka
 `egressAttempts` 记录哪个出口胜出，表格也打印出来；住宅出口在 `benchmark-targets.js` 里用
 `fallbackEgress: true` 标记，所以目标从失败清单移走后仍会继续走这条链。
 
-2 轮基线（`bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，56 次尝试）：
+1 轮基线（`bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，28 次尝试）：
 
 | 盾（按重标后的真值分组） | 站点 | 尝试通过 |
 |---|---|---|
-| Cloudflare | 3/5 | 6/10 |
-| DataDome | 3/3 | 6/6 |
-| Akamai | 6/6 | 12/12 |
-| Kasada | 3/4 | 6/8 |
-| PerimeterX/HUMAN | 2/3 | 4/6 |
-| Imperva | 3/3 | 6/6 |
-| AWS WAF | 2/2 | 4/4 |
-| 无盾对照 | 2/2 | 4/4 |
-| **合计** | **24/28** | **48/56 (86%)** |
+| Cloudflare | 3/5 | 3/5 |
+| DataDome | 3/3 | 3/3 |
+| Akamai | 6/6 | 6/6 |
+| Kasada | 3/4 | 3/4 |
+| PerimeterX/HUMAN | 2/3 | 2/3 |
+| Imperva | 3/3 | 3/3 |
+| AWS WAF | 2/2 | 2/2 |
+| 无盾对照 | 2/2 | 2/2 |
+| **合计** | **24/28** | **24/28 (86%)** |
 
 过不了的是 4 个站点，原因记进 `bench/blocked-targets.json`（见下）。`vendorDrift` 为空，说明 28 个标签都与实测一致。
 

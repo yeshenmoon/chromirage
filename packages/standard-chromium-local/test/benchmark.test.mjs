@@ -506,8 +506,11 @@ describe("benchmark targets", () => {
     assert.equal(BENCHMARK_TARGETS.length, 28);
   });
 
-  it("defaults to two rounds so a flaky site is not judged on one observation", () => {
-    assert.equal(DEFAULT_ROUNDS, 2);
+  it("defaults to one round: one visit per target, fast, a failure is recorded not retried", () => {
+    assert.equal(DEFAULT_ROUNDS, 1);
+    assert.equal(parseArgs([]).rounds, 1);
+    // --rounds still works for anyone who wants stability data.
+    assert.equal(parseArgs(["--rounds", "3"]).rounds, 3);
   });
 });
 

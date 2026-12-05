@@ -1,39 +1,47 @@
 target                 vendor       seen         pass     egress         kinds                          title
-cf-nowsecure           cloudflare   cloudflare   2/2      direct         ok                             nowsecure.nl
-cf-nopecha             cloudflare   cloudflare   0/2      socks 127.0.0.1:17001 challenge                      Just a moment...
-cf-sneakernews         cloudflare   cloudflare   2/2      socks 127.0.0.1:17001 ok                             Sneaker News - Air Jordans, Sneaker Release Dates, News and More
-cf-fanatical           cloudflare   cloudflare   2/2      direct         ok                             Fanatical | Buy PC Games, Steam Keys, Game Bundles
-cf-upwork              cloudflare   cloudflare   0/2      socks 127.0.0.1:17001 challenge                      Just a moment...
-ks-ticketmaster        kasada       kasada       2/2      socks 127.0.0.1:17001 ok                             Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events
-ks-chewy               kasada       kasada       0/2      socks 127.0.0.1:17001 rate-limit                     
-ks-footlocker          kasada       kasada       2/2      socks 127.0.0.1:17001 ok                             Sneakers, Apparel & More | Foot Locker
-ks-twitch              kasada       kasada       2/2      direct         ok                             Twitch
-dd-hermes              datadome     datadome     2/2      direct         ok                             The official Hermes online store | Hermès USA
-dd-vinted              datadome     datadome     2/2      direct         ok                             Vinted | Sell and buy clothes, shoes and accessories
-dd-etsy                datadome     datadome     2/2      socks 127.0.0.1:17001 ok                             Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone
-ak-aircanada           akamai       akamai       2/2      direct         ok                             Edition
-ak-bestbuy             akamai       akamai       2/2      direct         ok                             Best Buy International: Select your Country - Best Buy
-ak-adobe               akamai       akamai       2/2      direct         ok                             Adobe: Creative, marketing and document management solutions
-ak-asos                akamai       akamai       2/2      direct         ok                             ASOS | Online Shopping for the Latest Clothes & Fashion
-ak-nike                akamai       akamai       2/2      direct         ok                             Nike. Just Do It. Nike SG
-ak-staples             akamai       akamai       2/2      socks 127.0.0.1:17001 ok                             Staples® Official Online Store
-px-walmart             perimeterx   perimeterx   2/2      direct         ok                             Walmart | Save Money. Live better.
-px-zillow              perimeterx   perimeterx   0/2      socks 127.0.0.1:17001 challenge                      Access to this page has been denied
-px-fiverr              perimeterx   perimeterx   2/2      direct         ok                             Fiverr | Freelance services marketplace | Find top global talent
-im-imperva             imperva      imperva      2/2      direct         ok                             Cyber Security Leader | Imperva, Inc.
-im-experian            imperva      imperva      2/2      direct         ok                             Experian: Credit Report, FICO® Score & Financial Tools
-im-epson               imperva      imperva      2/2      direct         ok                             Epson Global Portal
-aws-hypebeast          aws-waf      aws-waf      2/2      direct         ok                             Hypebeast | Fashion, Sneakers, Art, Design & Culture News
-aws-imdb               aws-waf      aws-waf      2/2      direct         ok                             IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows
-none-discord-status    none         none         2/2      direct         ok                             Discord Status
-none-scratch           none         none         2/2      direct         ok                             Scratch - Imagine, Program, Share
+cf-nowsecure           cloudflare   cloudflare   1/1      direct         ok                             nowsecure.nl
+cf-nopecha             cloudflare   cloudflare   0/1      socks 127.0.0.1:17001 challenge                      Just a moment...
+cf-sneakernews         cloudflare   cloudflare   1/1      socks 127.0.0.1:17001 ok                             Sneaker News - Air Jordans, Sneaker Release Dates, News and More
+cf-fanatical           cloudflare   cloudflare   1/1      direct         ok                             Fanatical | Buy PC Games, Steam Keys, Game Bundles
+cf-upwork              cloudflare   cloudflare   0/1      socks 127.0.0.1:17001 challenge                      Just a moment...
+ks-ticketmaster        kasada       kasada       1/1      socks 127.0.0.1:17001 ok                             Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events
+ks-chewy               kasada       kasada       0/1      socks 127.0.0.1:17001 rate-limit                     
+ks-footlocker          kasada       kasada       1/1      socks 127.0.0.1:17001 ok                             Sneakers, Apparel & More | Foot Locker
+ks-twitch              kasada       kasada       1/1      direct         ok                             Twitch
+dd-hermes              datadome     datadome     1/1      direct         ok                             The official Hermes online store | Hermès USA
+dd-vinted              datadome     datadome     1/1      direct         ok                             Vinted | Sell and buy clothes, shoes and accessories
+dd-etsy                datadome     datadome     1/1      socks 127.0.0.1:17001 ok                             Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone
+ak-aircanada           akamai       akamai       1/1      direct         ok                             Edition
+ak-bestbuy             akamai       akamai       1/1      direct         ok                             Best Buy International: Select your Country - Best Buy
+ak-adobe               akamai       akamai       1/1      direct         ok                             Adobe: Creative, marketing and document management solutions
+ak-asos                akamai       akamai       1/1      direct         ok                             ASOS | Online Shopping for the Latest Clothes & Fashion
+ak-nike                akamai       akamai       1/1      direct         ok                             Nike. Just Do It. Nike SG
+ak-staples             akamai       akamai       1/1      socks 127.0.0.1:17001 ok                             Staples® Official Online Store
+px-walmart             perimeterx   perimeterx   1/1      direct         ok                             Walmart | Save Money. Live better.
+px-zillow              perimeterx   perimeterx   0/1      socks 127.0.0.1:17001 challenge                      Access to this page has been denied
+px-fiverr              perimeterx   perimeterx   1/1      direct         ok                             Fiverr | Freelance services marketplace | Find top global talent
+im-imperva             imperva      imperva      1/1      direct         ok                             Cyber Security Leader | Imperva, Inc.
+im-experian            imperva      imperva      1/1      direct         ok                             Experian: Credit Report, FICO® Score & Financial Tools
+im-epson               imperva      imperva      1/1      direct         ok                             Epson Global Portal
+aws-hypebeast          aws-waf      aws-waf      1/1      direct         ok                             Hypebeast | Fashion, Sneakers, Art, Design & Culture News
+aws-imdb               aws-waf      aws-waf      1/1      direct         ok                             IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows
+none-discord-status    none         none         1/1      direct         ok                             Discord Status
+none-scratch           none         none         1/1      direct         ok                             Scratch - Imagine, Program, Share
 
-overall: 24/28 targets solved, 48/56 attempts (86%)
-  cloudflare   3/5 targets, 6/10 attempts
-  kasada       3/4 targets, 6/8 attempts
-  datadome     3/3 targets, 6/6 attempts
-  akamai       6/6 targets, 12/12 attempts
-  perimeterx   2/3 targets, 4/6 attempts
-  imperva      3/3 targets, 6/6 attempts
-  aws-waf      2/2 targets, 4/4 attempts
-  none         2/2 targets, 4/4 attempts
+overall: 24/28 targets solved, 24/28 attempts (86%)
+  cloudflare   3/5 targets, 3/5 attempts
+  kasada       3/4 targets, 3/4 attempts
+  datadome     3/3 targets, 3/3 attempts
+  akamai       6/6 targets, 6/6 attempts
+  perimeterx   2/3 targets, 2/3 attempts
+  imperva      3/3 targets, 3/3 attempts
+  aws-waf      2/2 targets, 2/2 attempts
+  none         2/2 targets, 2/2 attempts
+
+expected failures (documented in bench/blocked-targets.json):
+  cf-nopecha (cloudflare) challenge-never-completes :: Just a moment...
+  cf-upwork (cloudflare) challenge-never-completes :: Just a moment...
+  ks-chewy (kasada) rate-limit :: 
+  px-zillow (perimeterx) control-not-rendered :: Access to this page has been denied
+
+wrote /Users/yelaifengyusheng/Documents/local-chromium/local-chromium/packages/standard-chromium-local/bench/baseline.json
