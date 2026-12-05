@@ -40,6 +40,13 @@ const EXTRACT_MAX_NODES = 4_000;
 
 const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
+// Versions this package pins. `readPinnedVersions()` prefers a resolved Playwright install, but a
+// checkout without `node_modules` must still be able to tell an agent which browser it would use.
+const PINNED_FALLBACK = Object.freeze({
+  browserVersion: "159.0.8154.6",
+  revision: "1255",
+});
+
 /**
  * A protocol-level failure that must not be silently swallowed.
  *
@@ -138,9 +145,18 @@ function isNavigationRace(error) {
 /**
  * Read the pinned Playwright/Chromium versions without importing Playwright at module load.
  *
+ * A resolved Playwright install wins, because that is what would actually launch. When the package
+ * is not installed (a bare checkout, a docs build), fall back to the exact versions this package
+ * pins in `package.json` / the shipped browser revision instead of reporting `null`.
+ *
  * @returns {{playwright:string|null, chromium:string|null, revision:string|null}}
  */
 export function readPinnedVersions() {
+  const fallback = {
+    playwright: readDeclaredPlaywrightVersion(),
+    chromium: PINNED_FALLBACK.browserVersion,
+    revision: PINNED_FALLBACK.revision,
+  };
   try {
     const require = createRequire(import.meta.url);
     const playwrightPkg = require.resolve("playwright/package.json");
@@ -149,12 +165,21 @@ export function readPinnedVersions() {
     const browsers = JSON.parse(readFileSync(browsersPath, "utf8"));
     const chromium = (browsers.browsers || []).find(entry => entry.name === "chromium");
     return {
-      playwright: version || null,
-      chromium: chromium?.browserVersion ?? null,
-      revision: chromium?.revision ?? null,
+      playwright: version || fallback.playwright,
+      chromium: chromium?.browserVersion ?? fallback.chromium,
+      revision: chromium?.revision ?? fallback.revision,
     };
   } catch {
-    return { playwright: null, chromium: null, revision: null };
+    return fallback;
+  }
+}
+
+function readDeclaredPlaywrightVersion() {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(PACKAGE_DIR, "package.json"), "utf8"));
+    return pkg.dependencies?.playwright ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -261,16 +286,18 @@ const docScript = () => ({
   url: String(location.href),
 });
 
+const tokenScript = () => {
+  const state = window.__lcAgentState || (window.__lcAgentState = {});
+  return state.doc || (state.doc = `${Date.now()}:${Math.random()}`);
+};
+
 const snapshotScript = ({ maxNodes }) => {
-  const state =
-    window.__lcAgentState ||
-    (window.__lcAgentState = {
-      ids: new WeakMap(),
-      idSeq: 0,
-      idMap: new Map(),
-      refs: new Map(),
-      refGen: 0,
-    });
+  const state = window.__lcAgentState || (window.__lcAgentState = {});
+  if (!state.ids) state.ids = new WeakMap();
+  if (!state.idSeq) state.idSeq = 0;
+  if (!state.idMap) state.idMap = new Map();
+  if (!state.refs) state.refs = new Map();
+  if (!state.refGen) state.refGen = 0;
   const idOf = element => {
     let id = state.ids.get(element);
     if (id === undefined) {
@@ -609,6 +636,7 @@ export function createAgentSession(options = {}) {
     refSeq: 0,
     refByElement: new Map(),
     issuedRefs: new Map(),
+    docToken: null,
     page: null,
     context: null,
     closed: false,
@@ -707,6 +735,7 @@ export function createAgentSession(options = {}) {
       const ensured = await session._ensurePage();
       if (!ensured.ok) return ensured;
       const { page } = ensured;
+      await session._syncDocument(page);
       let observed;
       try {
         observed = await page.evaluate(snapshotScript, { maxNodes: EXTRACT_MAX_NODES });
@@ -804,6 +833,14 @@ export function createAgentSession(options = {}) {
       if (ref !== undefined && ref !== null && typeof ref !== "string") {
         return failure("BAD_ARGUMENT", "text() takes an optional ref string.");
       }
+      if (ref !== undefined && ref !== null) {
+        const refCheck = session._checkRef(ref);
+        if (refCheck) return refCheck;
+        await session._syncDocument(page);
+        if (session.issuedRefs.get(ref) !== session.gen) {
+          return failure("STALE_REF", "That ref belonged to an earlier document. Run snapshot() again.");
+        }
+      }
       let observed;
       try {
         observed = await page.evaluate(textScript, { ref: ref || null });
@@ -832,7 +869,13 @@ export function createAgentSession(options = {}) {
       if (session.closed) return failure("SESSION_CLOSED", "The session is closed.");
       const refCheck = session._checkRef(ref);
       if (refCheck) return refCheck;
-      const { page } = await session._ensurePage();
+      const ensured = await session._ensurePage();
+      if (!ensured.ok) return ensured;
+      const { page } = ensured;
+      await session._syncDocument(page);
+      if (session.issuedRefs.get(ref) !== session.gen) {
+        return failure("STALE_REF", "That ref belonged to an earlier document. Run snapshot() again.");
+      }
       let observed;
       try {
         observed = await page.evaluate(attrScript, { ref, name });
@@ -1003,6 +1046,32 @@ export function createAgentSession(options = {}) {
       }
     },
 
+    /**
+     * Detect a document swap even when `framenavigated` has not reached us yet.
+     *
+     * `framenavigated` is asynchronous; a click can commit a new document before the listener runs.
+     * The page-side token changes with the document, so comparing it catches that window and bumps
+     * the generation before any ref is used.
+     *
+     * @param {object} page
+     * @returns {Promise<void>}
+     */
+    async _syncDocument(page) {
+      if (!page || typeof page.evaluate !== "function") return;
+      let token;
+      try {
+        token = await page.evaluate(tokenScript);
+      } catch {
+        return;
+      }
+      if (typeof token !== "string") return;
+      if (session.docToken !== null && token !== session.docToken) {
+        session.gen += 1;
+        session._pruneRefs();
+      }
+      session.docToken = token;
+    },
+
     /** Drop ref maps that belong to older documents; `issuedRefs` keeps them for STALE_REF answers. */
     _pruneRefs() {
       for (const key of session.refByElement.keys()) {
@@ -1045,6 +1114,10 @@ export function createAgentSession(options = {}) {
       const ensured = await session._ensurePage();
       if (!ensured.ok) return ensured;
       const { page } = ensured;
+      await session._syncDocument(page);
+      if (session.issuedRefs.get(ref) !== session.gen) {
+        return failure("STALE_REF", "That ref belonged to an earlier document. Run snapshot() again before acting on it.");
+      }
       let observed;
       try {
         observed = await page.evaluate(actScript, { ref, action, ...payload });

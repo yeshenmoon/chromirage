@@ -30,6 +30,7 @@ function makePage({ nodes = [], document = {}, status = 200, actStatus = "ok", t
     actStatus,
     text,
     headers,
+    docToken: "doc-1",
     actCalls: 0,
     registered: [],
     evalResult: { answer: 42 },
@@ -39,6 +40,8 @@ function makePage({ nodes = [], document = {}, status = 200, actStatus = "ok", t
     switch (fn.name) {
       case "docScript":
         return page.document;
+      case "tokenScript":
+        return page.docToken;
       case "snapshotScript":
         return { nodes: page.nodes, url: page.document.url, title: page.document.title };
       case "registerScript":
@@ -178,8 +181,20 @@ describe("stale refs", () => {
     assert.equal(page.actCalls, 0, "a stale ref must not reach the page");
   });
 
-  it("rejects an unknown or malformed ref with a machine code", async () => {
-    const page = makePage();
+  it("detects a committed document swap even when framenavigated has not fired", async () => {
+    const page = makePage({ nodes: flatNodes(2) });
+    const session = makeSession(page);
+    const snapshot = await session.snapshot();
+    const stale = snapshot.nodes[0].ref;
+    page.docToken = "doc-2";
+    page.document.url = "https://example.com/next";
+    const result = await session.click(stale);
+    assert.equal(result.ok, false);
+    assert.equal(result.error, "STALE_REF");
+    assert.equal(page.actCalls, 0, "the page token must invalidate the ref before any action");
+  });
+
+  it("rejects an unknown or malformed ref with a machine code", async () => {    const page = makePage();
     const session = makeSession(page);
     assert.equal((await session.click("e999")).error, "UNKNOWN_REF");
     assert.equal((await session.click("button-1")).error, "BAD_REF");
