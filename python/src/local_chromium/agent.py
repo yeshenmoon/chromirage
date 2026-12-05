@@ -138,6 +138,16 @@ def resolve_headless_launch(
 
 
 def read_pinned_versions() -> dict[str, str | None]:
+    """Read the Playwright/Chromium versions this build pins.
+
+    A resolved Playwright install wins, because that is what would actually launch. Without it
+    (a bare checkout, a docs build) report the exact pinned versions instead of ``None``.
+    """
+    fallback: dict[str, str | None] = {
+        "playwright": "1.65.2",
+        "chromium": "159.0.8154.6",
+        "revision": "1255",
+    }
     try:
         import playwright
 
@@ -151,12 +161,12 @@ def read_pinned_versions() -> dict[str, str | None]:
         except Exception:
             version = None
         return {
-            "playwright": version,
-            "chromium": chromium.get("browserVersion"),
-            "revision": chromium.get("revision"),
+            "playwright": version or fallback["playwright"],
+            "chromium": chromium.get("browserVersion") or fallback["chromium"],
+            "revision": chromium.get("revision") or fallback["revision"],
         }
     except Exception:
-        return {"playwright": None, "chromium": None, "revision": None}
+        return fallback
 
 
 def _read_package_version() -> str | None:

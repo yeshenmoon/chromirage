@@ -192,9 +192,12 @@ if the element vanished or the window was replaced, the page script returns `mis
 the session also reports as `STALE_REF`/`UNKNOWN_REF`. Because refs are never reissued, there is no
 window in which `e3` points at a different element: it either is the original element or it fails.
 
-In Python, Playwright's sync API can deliver `framenavigated` late. The session therefore also checks
-a page-side document token (`/*lc:token*/`) before touching a ref, and bumps the generation when the
-token changes. The JS implementation relies on the frame event, which fires promptly.
+Both implementations also compare a page-side document token (`/*lc:token*/`) before touching a ref,
+so a document swap is noticed even if the navigation event has not been delivered yet. The token is
+created lazily by the page script and lives only in that document; a new document necessarily has a
+different token. If an action triggers a navigation that has not committed yet, a second click can
+still run against the old document (it is still the current document), but it can never resolve a
+ref against the new one. After a navigation commits, the ref answers `STALE_REF`; re-run `snapshot()`.
 
 ## Caps, and why these numbers
 
@@ -254,6 +257,10 @@ build also embeds that JSON, so a bare single-file SEA binary reports the same l
 (authoritative, so a user can override a shipped list) or `embedded` when only the compiled-in copy
 was available. A failure on one of those targets is expected, not a regression. The manifest also
 lists `limitations` in prose.
+
+`pinned` is what would actually launch: a resolved Playwright install wins, and a bare checkout
+reports the exact versions this package pins (Playwright 1.65.1 / Chromium 159.0.8154.6 in JS,
+1.65.2 in Python) rather than `null`.
 
 ## Recipes
 

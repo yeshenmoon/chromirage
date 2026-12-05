@@ -102,13 +102,15 @@ Verified end-to-end against a live local page with the real headless Chromium:
 < {"ok":true,"changed":["e3"]}
 > {"cmd":"click","ref":"e4"}
 < {"ok":true,"changed":["e4"]}
-> {"cmd":"click","ref":"e3"}
-< {"ok":false,"error":"STALE_REF","hint":"That ref belonged to an earlier document. Run snapshot() again before acting on it."}
 > {"cmd":"snapshot"}
 < {"ok":true,"url":"http://127.0.0.1:8731/second.html","title":"Second","truncated":false,"nodes":[{"ref":"e5","role":"heading","name":"Second page","depth":1}]}
+> {"cmd":"click","ref":"e3"}
+< {"ok":false,"error":"STALE_REF","hint":"That ref belonged to an earlier document. Run snapshot() again before acting on it."}
 > {"cmd":"close"}
 < {"ok":true}
 ```
+
+Eight lines in, eight JSON lines out; the only stderr line is the `STALE_REF` log.
 
 ### Added
 
