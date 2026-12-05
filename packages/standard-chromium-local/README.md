@@ -2,6 +2,25 @@
 
 用官方 Playwright 1.65.1 启动配套的 Chromium。需要 Node.js 22.12 或以上版本。
 
+## AI 代理协议（仅无界面）
+
+`agent.js` 是给 AI 代理驱动的机器接口，不是桌面应用：没有 Electron、托盘、窗口管理或安装向导。`createAgentSession({ headless: true })`（默认）返回一组方法，每个方法都解析为小的、可 JSON 序列化的对象：`open`、`snapshot`（短引用 `e1`/`e2`…，最多 200 节点 / 20000 字节，超限明确标记 `truncated`）、`click`、`fill`、`press`、`select`、`text`、`attr`、`eval`（默认关闭）、`screenshot`、`settle`、`close`、`capabilities`。
+
+```js
+import { createAgentSession } from "standard-chromium-local/agent";
+
+const session = createAgentSession(); // headless: true
+try {
+  console.log(await session.open("https://example.com/"));
+  const tree = await session.snapshot();
+  console.log(await session.text());
+} finally {
+  await session.close();
+}
+```
+
+导航后旧引用会以 `STALE_REF` 失败，绝不会误点新元素；需要重新 `snapshot()`。`headless: false` 在未设置 `LC_ALLOW_HEADFUL=1` 时抛出 `HEADFUL_REFUSED`（Linux 无 `DISPLAY` 时使用现有 Xvfb 助手）。脚本化驱动用 `node agent-cli.mjs`：stdin 每行一个 JSON 命令，stdout 每行恰好一个 JSON 响应，日志只走 stderr；`node agent-cli.mjs capabilities --json` 输出能力清单。完整协议、命令表、错误码与可运行模板见 `docs/AGENT.md` 和 `examples/agents/`。
+
 ## 安装和导入
 
 在独立项目中使用随附的本地 npm 包。桌面包的示例目录已经备好模块和浏览器，运行时沿用随包示例设置的 `PLAYWRIGHT_BROWSERS_PATH`。自己安装 SDK 时，可用以下命令下载 Chromium。

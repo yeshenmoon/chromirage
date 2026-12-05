@@ -1263,3 +1263,6 @@ export interface ClearanceReuseResult {
 export function reuseClearance(manager: ProfileManager, profileName: string, options?: { exitIp?: string; userAgent?: string; autoPurge?: boolean }): ClearanceReuseResult;
 export function rememberClearance(manager: ProfileManager, profileName: string, options?: { exitIp?: string; userAgent?: string }): ClearanceBinding;
 export function currentExitIp(page: Page, options?: { geoip?: { ip?: string } | null; timeoutMs?: number }): Promise<string | null>;
+
+// Machine-facing agent protocol (headless-only).
+export * from "./agent.js";

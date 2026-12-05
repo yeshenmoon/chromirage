@@ -153,6 +153,23 @@ from ._shield_wait import (
     settle_shield,
     settle_shield_async,
 )
+from .agent import (
+    AGENT_COMMANDS,
+    MAX_EVAL_BYTES,
+    MAX_TEXT_CHARS,
+    SNAPSHOT_MAX_BYTES,
+    SNAPSHOT_MAX_NODES,
+    AgentError,
+    AgentSession,
+    assert_headless_safe,
+    cap_snapshot,
+    create_agent_session,
+    dispatch_command,
+    get_capabilities,
+    read_pinned_versions,
+    resolve_headless_launch,
+    run_line_protocol,
+)
 
 __all__ = [
     "Browser", "AsyncBrowser", "BrowserContext", "AsyncBrowserContext",
@@ -190,6 +207,11 @@ __all__ = [
     "assert_fingerprint_coherence_async", "failed_checks", "snapshot_script", "coherence_script",
     "REGION_TIMEZONES", "FINGERPRINT_VERSION", "STEALTH_FLAGS", "stealth_init_source",
     "fingerprint_init_source", "snapshot_source", "coherence_source",
+    # machine-facing agent protocol (headless-only)
+    "AGENT_COMMANDS", "AgentError", "AgentSession", "SNAPSHOT_MAX_NODES", "SNAPSHOT_MAX_BYTES",
+    "MAX_TEXT_CHARS", "MAX_EVAL_BYTES", "assert_headless_safe", "resolve_headless_launch",
+    "cap_snapshot", "create_agent_session", "dispatch_command", "get_capabilities",
+    "read_pinned_versions", "run_line_protocol",
     "launch", "launch_async", "launch_context", "launch_context_async",
     "launch_persistent_context", "launch_persistent_context_async",
 ]

@@ -86,6 +86,23 @@ export {
 } from "./fingerprint.js";
 export { buildStealthScript, notificationPermissionFrom, resolveStealthOption } from "./stealth.js";
 export { SHIELD_VENDORS, classifyShield, isRetryableShield, isShielded } from "./shields.js";
+// Machine-facing agent protocol (headless-only). See docs/AGENT.md.
+export {
+  AGENT_COMMANDS,
+  AgentError,
+  MAX_EVAL_BYTES,
+  MAX_TEXT_CHARS,
+  SNAPSHOT_MAX_BYTES,
+  SNAPSHOT_MAX_NODES,
+  assertHeadlessSafe,
+  capSnapshot,
+  createAgentSession,
+  dispatchCommand,
+  getCapabilities,
+  readPinnedVersions,
+  resolveHeadlessLaunch,
+  runLineProtocol,
+} from "./agent.js";
 export {
   DEFAULT_SHIELD_POLL_MS,
   DEFAULT_SHIELD_TIMEOUT_MS,
