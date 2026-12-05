@@ -1,0 +1,70 @@
+{
+  "name": "standard-chromium-local",
+  "version": "1.3.0",
+  "license": "MIT",
+  "description": "Managed standard Chromium for anti-detect workflows: a pinned browser plus a single-command CLI and SDK.",
+  "type": "module",
+  "private": false,
+  "bin": {
+    "lc": "./packages/standard-chromium-local/cli.js",
+    "chromium-local": "./packages/standard-chromium-local/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./packages/standard-chromium-local/index.d.ts",
+      "default": "./packages/standard-chromium-local/index.js"
+    },
+    "./agent": {
+      "types": "./packages/standard-chromium-local/agent.d.ts",
+      "default": "./packages/standard-chromium-local/agent.js"
+    }
+  },
+  "files": [
+    "packages/standard-chromium-local/index.js",
+    "packages/standard-chromium-local/index.d.ts",
+    "packages/standard-chromium-local/agent.d.ts",
+    "packages/standard-chromium-local/cli.js",
+    "packages/standard-chromium-local/cli/",
+    "packages/standard-chromium-local/*.js",
+    "packages/standard-chromium-local/README.md",
+    "docs/",
+    "LICENSE",
+    "NOTICE",
+    "THIRD-PARTY-NOTICES.md",
+    "CHANGELOG.md",
+    "RELEASE.md",
+    "README.md",
+    "AGENTS.md",
+    "llms.txt",
+    "install.sh",
+    "install.ps1",
+    "packages/standard-chromium-local/*.mjs",
+    "packages/standard-chromium-local/bench/blocked-targets.json"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs packages/standard-chromium-local/test/*.test.mjs",
+    "build:dist": "node scripts/build-dist.mjs",
+    "lc": "node packages/standard-chromium-local/cli.js",
+    "hello": "node scripts/hello.mjs",
+    "agent": "node packages/standard-chromium-local/agent-cli.mjs",
+    "check:notices": "node scripts/check-notices.mjs",
+    "verify:dist": "node scripts/verify-dist.mjs"
+  },
+  "keywords": [
+    "chromium",
+    "playwright",
+    "anti-detect",
+    "browser",
+    "automation"
+  ],
+  "dependencies": {
+    "playwright": "1.65.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "postject": "^1.0.0-alpha.6"
+  }
+}

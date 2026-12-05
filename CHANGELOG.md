@@ -1,34 +1,69 @@
 # Changelog
 
-## Unreleased — one-command bootstrap and AI install contract
+## 1.3.0 — installable CLI, one-command bootstrap, and AI agent layer
 
-A stranger (or an agent) can now clone, run one command, and get a verified headless launch. The installer is
-layout-agnostic: it uses a root `npm install` when a root `package.json` declares `bin`/`workspaces`, and
-`npm --prefix packages/standard-chromium-local install` otherwise, so it keeps working after the packaging branch
-lands. Nothing new is bundled: the browser is still stock `chromium-1255` installed by Playwright's own CLI.
+The product is now installable without cloning the repo or running `npm install`: every release ships a
+Node SEA single-file `lc` for five targets, native installers around it, and a Chromium bootstrap that
+downloads and verifies the pinned r1255 build on first use. The same release also carries the source-checkout
+one-command installer, the AI agent line protocol (`lc agent`), and CDP/VM attach (`lc connect`), so the code
+path, the binary, and the model-facing surface are one product.
 
-### Added
+### Added — installable CLI and single-file distributions
 
-- `install.sh` (POSIX `sh`) and `install.ps1` (Windows PowerShell 5.1/7+) — one command, no arguments,
-  idempotent, re-runnable after a partial failure. Support `--check` / `-Check`, `--yes` / `-Yes`,
-  `LC_JSON=1`, `LC_AUTO_INSTALL=0`, and respect `PLAYWRIGHT_BROWSERS_PATH`. Exit 0 on success; non-zero with a
-  one-line reason plus a copy-pasteable `Next:` command.
-- `scripts/lib/bootstrap.mjs` — step orchestration (node → dependencies → chromium → self-check) with injected
-  probes, plus the one-object JSON summary (`ok`, `layout`, `packageDir`, `steps[]`, `nextStep`, `reason`).
-- `scripts/lib/environment.mjs` — layout detection, Playwright/Chromium probes (revision compared against
-  `playwright-core/browsers.json`), first-command resolution.
-- `scripts/verify-install.mjs` — the shared five-check self-test (`node`, `playwright`, `package`, `chromium`,
-  `headless`); human table by default, `--json` for machines.
-- `scripts/hello.mjs` — first command: headless `about:blank`, prints Chromium path/revision/version as JSON,
-  works offline, exits 0.
-- `AGENTS.md` (install contract, hard rules, file map, real-error troubleshooting), `llms.txt` (llms.txt index),
-  `docs/QUICKSTART.md` (human path), `CLAUDE.md` (one-line `@AGENTS.md` include), and a short
-  `README.md` "Install in one command" section.
-- `test/bootstrap.test.mjs` and `test/verify-install.test.mjs` — fresh install order, idempotent second run,
-  node-too-old early exit, `LC_AUTO_INSTALL=0`, `--check`, the `LC_JSON` shape, root-vs-prefix layout fixtures,
-  and the verifier JSON contract. No npm, network, or browser in the tests.
+- **`lc` CLI** (`bin`: `lc`, `chromium-local`) with `launch`, `bench`, `doctor`, `install-browser`,
+  `version` and `uninstall`; every command has `--help`, `--json`, non-zero exit codes and a
+  copy-pasteable `fix:` line. Global `--json`/`--help`/`--version` work before or after the command.
+  `lc bench` forwards to the existing `benchmark-cli.mjs` (child process for the npm channel, in-process
+  module for SEA) instead of reimplementing it.
+- **Single-file builds** via `scripts/build-dist.mjs`: esbuild bundle → Node v26.14.0 SEA blob → postject,
+  for `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64` (`.exe`), plus a portable
+  `lc-1.3.0.cjs` for Node >= 20. Playwright stays external next to the binary (`lib/lc/node_modules`,
+  `LC_LIB_DIR` override) with a clear `Playwright runtime not found` error.
+- **Installers**: macOS `.pkg` (pkgbuild/productbuild, `--prefix`, optional Developer ID signing via
+  `LC_CODESIGN_IDENTITY` / `LC_INSTALLER_IDENTITY`), Linux `.deb` + `install.sh` + `docker/Dockerfile`,
+  Windows `.zip` + `install.ps1`, and a root `package.json` with `bin` for `npx standard-chromium-local`.
+  Pure-JS ustar/ar writers make `.tar.gz` and `.deb` without requiring `dpkg-deb` or a Linux host.
+- **Chromium bootstrap**: pinned r1255 / 159.0.8154.6 is verified by executing `--version`; missing
+  browsers are downloaded on first `launch` after a `cdn.playwright.dev` reachability probe, gated by
+  `--yes` / `LC_AUTO_INSTALL=1` and cancellable with `--no-install` / `LC_AUTO_INSTALL=0`. `lc doctor`
+  stays read-only unless `--install` is passed. Cache lives under the standard `ms-playwright` root.
+- **Uninstall**: `lc uninstall --dry-run` lists only lc-owned paths (binary, r1255 browser directories,
+  config/profiles) with sizes; `--yes` removes them, with `--keep-browser` / `--keep-config` opt-outs.
+- **Verification and docs**: `scripts/verify-dist.mjs` checks archives, `SHA256SUMS` and `manifest.json`
+  (which records executed vs only-built targets); `docs/INSTALL.md`, `RELEASE.md` and the rewritten
+  README cover all five channels, proxy env vars, headless servers/containers, signing and troubleshooting.
+- **Tests**: 38 test files including CLI argument parsing, five-target artifact mapping, doctor PASS/FAIL
+  and fix text, consent-gate behaviour, stable `--json`, uninstall dry-run, and benchmark passthrough;
+  heavy operations are injected, so CI needs no network or browser.
 
-## 1.2.0 (unreleased) — anti-detection layers on top of 1.1.0
+### Added — one-command bootstrap, agent protocol, and CDP/VM attach
+
+- **`install.sh` / `install.ps1`**: one command, no arguments, idempotent, re-runnable after a partial
+  failure. Layout-agnostic (`root` when a root `package.json` declares `bin`/`workspaces`, otherwise
+  `prefix` at `packages/standard-chromium-local`), `--check`, `LC_JSON=1`, `LC_AUTO_INSTALL=0`, respects
+  `PLAYWRIGHT_BROWSERS_PATH`.
+- **Bootstrap scripts**: `scripts/lib/bootstrap.mjs` (step orchestration + one-object JSON summary),
+  `scripts/lib/environment.mjs` (layout/Playwright/Chromium probes), `scripts/verify-install.mjs`
+  (five-check self-test), and `scripts/hello.mjs` (offline first command, also reachable as `lc hello`).
+- **Agent protocol**: `agent.js` / `agent.d.ts` / `agent-cli.mjs` (JS) and `local_chromium/agent.py`
+  (Python) with the same JSON shapes; `lc agent` runs the newline-delimited JSON line protocol, and
+  `lc capabilities --json` prints the same manifest. `docs/AGENT.md` and `examples/agents/` document it.
+- **CDP/VM attach**: `attach.js` exports `connect`, `connectViaSsh`, `launchDebugBrowser`, exposed as
+  `lc connect --cdp <url>` / `lc connect --vm user@host[:port]`; `lc bench` forwards both `--cdp` and `--vm`.
+- **Unified entry point**: `lc` now has `launch`, `bench`, `doctor`, `install-browser`, `uninstall`,
+  `version`, `agent`, `capabilities`, `connect`, and `hello`; `agent-cli.mjs` stays a thin wrapper for
+  callers that already invoke the file path.
+- **Tests**: the root `npm test` runs the union — integration's agent/attach/bootstrap suites, packaging's
+  CLI suites, and the shared package tests — with no network or browser required.
+
+### Changed
+
+- Version 1.3.0 in the root package, `packages/standard-chromium-local`, `cli/version.js` and
+  `python/pyproject.toml`; the build refuses to run when those disagree or when Playwright's bundled
+  `browsers.json` drifts from the r1255 pin.
+- Python remains SDK-only; the `lc` CLI ships with the JS package/release artifacts.
+
+## 1.2.0 — anti-detection layers on top of 1.1.0
 
 Everything below is **opt-in and off by default**; with every new option off the arguments passed to
 `chromium.launch` / `chromium.launchPersistentContext` are unchanged and `navigator.webdriver` stays `true`

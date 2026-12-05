@@ -105,6 +105,13 @@ function walkPackageJson(dir, depth = 0, found = new Map()) {
 }
 
 const installed = walkPackageJson(path.join(JS_PACKAGE, "node_modules"));
+// The packaging workstream moved the canonical install to the repository root (`npm ci` at ROOT),
+// so npm hoists `playwright` to ROOT/node_modules. Pull declared dependencies from there when the
+// package-local tree is absent; do not attribute dev-only tools that the product never ships.
+const hoisted = walkPackageJson(path.join(ROOT, "node_modules"));
+for (const name of Object.keys(jsPackage.dependencies || {})) {
+  if (!installed.has(name) && hoisted.has(name)) installed.set(name, hoisted.get(name));
+}
 for (const [name, meta] of installed) {
   if (!meta.licence) {
     fail(`dependency ${name}@${meta.version}: no licence field (all rights reserved by default)`);

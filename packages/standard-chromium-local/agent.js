@@ -20,6 +20,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { VERSION } from "./cli/version.js";
 import { classifyShield, SHIELD_VENDORS } from "./shields.js";
 import { settleShield } from "./shield-wait.js";
 
@@ -39,6 +40,41 @@ const REF_MEMORY_LIMIT = 5_000;
 const EXTRACT_MAX_NODES = 4_000;
 
 const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+// A source checkout reads assets from PACKAGE_DIR. A Node SEA binary has no package directory, so
+// the same files are staged next to it (`lib/lc` by the packaging build, or `LC_LIB_DIR`); search
+// those locations instead of silently returning an empty manifest.
+function assetDirs() {
+  const dirs = [PACKAGE_DIR];
+  if (process.env.LC_LIB_DIR) dirs.push(process.env.LC_LIB_DIR);
+  const execDir = path.dirname(process.execPath);
+  dirs.push(execDir, path.join(execDir, "..", "lib", "lc"), path.join(execDir, "lib", "lc"));
+  return [...new Set(dirs.filter(Boolean))];
+}
+
+function readAsset(relative) {
+  for (const dir of assetDirs()) {
+    try {
+      return readFileSync(path.join(dir, relative), "utf8");
+    } catch {
+      /* try the next layout */
+    }
+  }
+  return null;
+}
+
+function playwrightPackagePath() {
+  const bases = [import.meta.url];
+  for (const dir of assetDirs()) bases.push(path.join(dir, "noop.cjs"));
+  for (const base of bases) {
+    try {
+      return createRequire(base).resolve("playwright/package.json");
+    } catch {
+      /* try the next layout */
+    }
+  }
+  return null;
+}
 
 /**
  * A protocol-level failure that must not be silently swallowed.
@@ -142,8 +178,8 @@ function isNavigationRace(error) {
  */
 export function readPinnedVersions() {
   try {
-    const require = createRequire(import.meta.url);
-    const playwrightPkg = require.resolve("playwright/package.json");
+    const playwrightPkg = playwrightPackagePath();
+    if (!playwrightPkg) return { playwright: null, chromium: null, revision: null };
     const version = JSON.parse(readFileSync(playwrightPkg, "utf8")).version;
     const browsersPath = path.join(path.dirname(playwrightPkg), "..", "playwright-core", "browsers.json");
     const browsers = JSON.parse(readFileSync(browsersPath, "utf8"));
@@ -160,7 +196,8 @@ export function readPinnedVersions() {
 
 function readBlockedTargets() {
   try {
-    const raw = readFileSync(path.join(PACKAGE_DIR, "bench", "blocked-targets.json"), "utf8");
+    const raw = readAsset(path.join("bench", "blocked-targets.json"));
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     return (parsed.blocked || []).map(entry => ({
       id: entry.id,
@@ -175,9 +212,14 @@ function readBlockedTargets() {
 
 function readPackageVersion() {
   try {
-    return JSON.parse(readFileSync(path.join(PACKAGE_DIR, "package.json"), "utf8")).version || null;
+    const raw = readAsset("package.json");
+    if (raw) return JSON.parse(raw).version || null;
+    // The SEA staging layout ships a plain VERSION file instead of package.json.
+    const version = readAsset("VERSION");
+    // A bare SEA binary has no staged assets; the bundle already contains the compiled-in version.
+    return version ? version.trim() || null : VERSION;
   } catch {
-    return null;
+    return VERSION || null;
   }
 }
 
@@ -240,7 +282,7 @@ export function getCapabilities({ env = process.env, platform = process.platform
     commands: AGENT_COMMANDS,
     blockedTargets,
     limitations: [
-      "Cloudflare Turnstile targets in blockedTargets never complete: there is no control to click and the verdict is the edge risk score.",
+      "Cloudflare Turnstile targets in blockedTargets mount inside a closed shadow root (light-DOM iframe queries see 0) and never issue cf_clearance; the verdict is the edge risk score.",
       "Image-grid CAPTCHAs, reCAPTCHA audio challenges and e-mail/SMS verification are never solved.",
       "The session is one page in one context; there are no tabs, no downloads UI and no PDF viewer.",
       "Refs die on navigation (including same-document navigations that fire framenavigated). Re-run snapshot.",

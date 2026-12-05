@@ -1,10 +1,10 @@
-# Local Chromium 1.1.0
+# Local Chromium 1.3.0
 
 Python 3.10 及以上版本可用。安装随附的 wheel 后，在同一环境安装标准 Chromium。
 
 ```sh
-python -m pip install ./local_chromium-1.1.0-py3-none-any.whl
-python -m playwright install --no-shell chromium
+python -m pip install ./local_chromium-1.3.0-py3-none-any.whl
+python -m playwright install --no-shell chromium   # 或使用 JS/CLI 发行版的 `lc install-browser`
 ```
 
 使用附带浏览器的 macOS 交付包时，可把 `PLAYWRIGHT_BROWSERS_PATH` 指向 App 内的 `Contents/Resources/browsers`。Python Playwright 固定为 1.65.2，对应 Chromium 修订号 1255。

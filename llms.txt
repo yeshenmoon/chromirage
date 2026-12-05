@@ -4,10 +4,12 @@
 
 ## Start here
 
-- [AGENTS.md](AGENTS.md): the AI install contract — exact commands, expected output, hard rules, troubleshooting.
-- [docs/QUICKSTART.md](docs/QUICKSTART.md): human quickstart, three commands per platform.
-- [README.md](README.md): project overview, package map, packaging notes.
-- [packages/standard-chromium-local/README.md](packages/standard-chromium-local/README.md): JS SDK guide (`launch`, `launchContext`, `launchPersistentContext`).
+- [AGENTS.md](AGENTS.md): the AI install contract — exact commands, the unified `lc` surface, hard rules, troubleshooting.
+- [docs/QUICKSTART.md](docs/QUICKSTART.md): human quickstart, three commands per platform, `lc` basics.
+- [docs/INSTALL.md](docs/INSTALL.md): every install channel, `lc` command reference, proxy and server notes.
+- [docs/AGENT.md](docs/AGENT.md): the `lc agent` JSON line protocol and capability manifest.
+- [README.md](README.md): project overview, install-first quickstart, package map.
+- [packages/standard-chromium-local/README.md](packages/standard-chromium-local/README.md): JS SDK guide (`launch`, `launchContext`, `launchPersistentContext`, attach).
 
 ## Install and verify
 
@@ -15,7 +17,14 @@
 - [install.ps1](install.ps1): Windows installer (`install.ps1 -Check`).
 - [scripts/lib/bootstrap.mjs](scripts/lib/bootstrap.mjs): layout detection, step orchestration, JSON summary.
 - [scripts/verify-install.mjs](scripts/verify-install.mjs): five-check self-test (`--json` for machines).
-- [scripts/hello.mjs](scripts/hello.mjs): first command; headless `about:blank`, prints Chromium path/version as JSON.
+- [scripts/hello.mjs](scripts/hello.mjs): first command; headless `about:blank`, prints Chromium path/version as JSON (`lc hello`).
+
+## The `lc` CLI
+
+- [packages/standard-chromium-local/cli/](packages/standard-chromium-local/cli/): `launch`, `bench`, `doctor`, `install-browser`, `uninstall`, `version`, `agent`, `capabilities`, `connect`, `hello`.
+- [packages/standard-chromium-local/agent.js](packages/standard-chromium-local/agent.js): agent session + capability manifest.
+- [packages/standard-chromium-local/agent-cli.mjs](packages/standard-chromium-local/agent-cli.mjs): the NDJSON loop `lc agent` mounts.
+- [packages/standard-chromium-local/attach.js](packages/standard-chromium-local/attach.js): `connect` / `connectViaSsh` / `launchDebugBrowser` behind `lc connect`.
 
 ## Code and tests
 

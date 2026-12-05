@@ -21,14 +21,32 @@ import { chromium } from "playwright";
 
 import { BENCHMARK_TARGETS } from "./benchmark-targets.js";
 import { auditAgainstBlockedList, diffSnapshots, formatSnapshotTable, permanentlyBlocked, runBenchmark } from "./benchmark.js";
+import { parseVmTarget } from "./attach.js";
+
+// Re-exported for callers/tests that used `parseVmTarget` from this module; the implementation lives
+// in attach.js next to the SSH transport it configures, so there is one parser for both entry points.
+export { parseVmTarget };
 
 async function readBlockedList() {
+  // The bundled single executable has no module URL pointing at the checkout, so allow the
+  // staged install to point at its copied bench/ directory, then fall back to cwd.
+  const candidates = [];
+  if (process.env.LC_BENCH_DIR) candidates.push(resolve(process.env.LC_BENCH_DIR, "blocked-targets.json"));
   try {
-    const text = await readFile(new URL("./bench/blocked-targets.json", import.meta.url), "utf8");
-    return JSON.parse(text).blocked || [];
+    candidates.push(new URL("./bench/blocked-targets.json", import.meta.url));
   } catch {
-    return [];
+    /* import.meta.url is unavailable in some bundled builds */
   }
+  candidates.push(resolve("bench/blocked-targets.json"));
+  for (const candidate of candidates) {
+    try {
+      const text = await readFile(candidate, "utf8");
+      return JSON.parse(text).blocked || [];
+    } catch {
+      /* try the next location */
+    }
+  }
+  return [];
 }
 
 export function parseArgs(argv) {
@@ -67,30 +85,13 @@ export function parseArgs(argv) {
   }
   if (!["sdk", "stock"].includes(out.mode)) throw new Error(`--mode must be sdk or stock, got ${out.mode}`);
   if (out.cdp && out.vm) throw new Error("--cdp and --vm are mutually exclusive");
+  if (out.cdp && (out.proxy || out.retryVia)) {
+    throw new Error("--cdp attaches to an existing browser; --proxy/--retry-via cannot be applied. Drop them or use --proxy for a managed browser.");
+  }
   if ((out.cdp || out.vm) && out.mode === "stock") {
     throw new Error("--cdp/--vm attach to an existing browser and need --mode sdk");
   }
   return out;
-}
-
-/** Parse `--vm user@host[:port]` into connectViaSsh options. */
-export function parseVmTarget(spec) {
-  if (typeof spec !== "string" || !spec.trim()) throw new Error("--vm needs user@host[:port]");
-  const value = spec.trim();
-  const at = value.lastIndexOf("@");
-  if (at <= 0 || at === value.length - 1) throw new Error(`--vm must look like user@host[:port], got ${value}`);
-  const user = value.slice(0, at);
-  let host = value.slice(at + 1);
-  let port = 22;
-  // A trailing :port (IPv6 hosts are not supported here; use the JS API with explicit port instead).
-  const match = /^(.*):(\d+)$/.exec(host);
-  if (match && !match[1].includes(":")) {
-    host = match[1];
-    port = Number(match[2]);
-  }
-  if (!host) throw new Error(`--vm has no host in ${value}`);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--vm has an invalid port in ${value}`);
-  return { user, host, port };
 }
 
 // `deps` lets a test inject a fake launcher so the headless wiring can be asserted without a browser.
@@ -134,6 +135,26 @@ export async function makeAttachFactory(options, deps = {}) {
   return { primary: factoryFor(), retry: null, transport: options.cdp ? "cdp" : "ssh-cdp" };
 }
 
+/**
+ * CDP-only attach helper kept for callers that connect with Playwright's raw `connectOverCDP`.
+ * `makeAttachFactory` is the transport the CLI uses because it also covers SSH/VM attaches; this
+ * one is a thin compatibility shim that gives each attempt a fresh context and only closes the
+ * CDP connection (never the remote browser process).
+ */
+export async function makeCdpFactory(options, deps = {}) {
+  const browserType = deps.chromium || chromium;
+  const connect = deps.connectOverCDP || browserType.connectOverCDP.bind(browserType);
+  const factory = async () => {
+    const browser = await connect(options.cdp);
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.__cdpBrowser = browser;
+    page.__context = context;
+    return page;
+  };
+  return { primary: factory, retry: null };
+}
+
 export async function makeStockFactory(options, deps = {}) {
   const browserType = deps.chromium || chromium;
   // Chromium's `--proxy-server` understands `socks5://` but not the `socks5h://` spelling (DNS through the
@@ -156,7 +177,10 @@ export async function makeStockFactory(options, deps = {}) {
 
 async function closePage(page) {
   try {
-    if (page.__context) await page.__context.close();
+    if (page.__cdpBrowser) {
+      await page.__context?.close();
+      await page.__cdpBrowser.close();
+    } else if (page.__context) await page.__context.close();
     else if (page.__browser) await page.__browser.close();
     else if (page.context) await page.context().close();
   } catch {
@@ -179,12 +203,16 @@ function egressLabel(url) {
   }
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
+export async function main(argv = process.argv.slice(2)) {
+  const options = parseArgs(argv);
   const targets = selectTargets(options.vendor);
   if (targets.length === 0) throw new Error(`no targets for vendor(s) ${options.vendor.join(",")}`);
 
-  const factories = options.mode === "sdk" ? await makeSdkFactory(options) : await makeStockFactory(options);
+  const factories = options.cdp || options.vm
+    ? await makeAttachFactory(options)
+    : options.mode === "sdk"
+      ? await makeSdkFactory(options)
+      : await makeStockFactory(options);
   const known = await readBlockedList();
 
   let done = 0;
@@ -200,7 +228,7 @@ async function main() {
     autoSettle: options.autoSettle,
     mode: options.mode,
     transport: factories.transport || "launch",
-    egress: options.egress || options.proxy || process.env.BENCHMARK_EGRESS || "direct",
+    egress: options.egress || options.proxy || options.cdp || process.env.BENCHMARK_EGRESS || "direct",
     retryEgress: options.retryVia ? egressLabel(options.retryVia) : null,
     blockedIds: new Set(known.map(item => item.id)),
     onResult: ({ target, round, record }) => {

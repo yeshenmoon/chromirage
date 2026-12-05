@@ -585,6 +585,26 @@ function sshArgsFor({ user, host, port, localPort, remotePort, identityFile, tim
   return args;
 }
 
+/** Parse `--vm user@host[:port]` into `connectViaSsh` options. Shared by the CLI and the benchmark. */
+export function parseVmTarget(spec) {
+  if (typeof spec !== "string" || !spec.trim()) throw new Error("--vm needs user@host[:port]");
+  const value = spec.trim();
+  const at = value.lastIndexOf("@");
+  if (at <= 0 || at === value.length - 1) throw new Error(`--vm must look like user@host[:port], got ${value}`);
+  const user = value.slice(0, at);
+  let host = value.slice(at + 1);
+  let port = 22;
+  // A trailing :port (IPv6 hosts are not supported here; use the JS API with explicit port instead).
+  const match = /^(.*):(\d+)$/.exec(host);
+  if (match && !match[1].includes(":")) {
+    host = match[1];
+    port = Number(match[2]);
+  }
+  if (!host) throw new Error(`--vm has no host in ${value}`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--vm has an invalid port in ${value}`);
+  return { user, host, port };
+}
+
 /**
  * Drive a browser inside a VM: open `ssh -N -L localPort:127.0.0.1:remotePort user@host`, wait for the
  * forwarded port to answer the DevTools endpoint, then `connect()` through the tunnel.

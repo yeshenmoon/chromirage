@@ -30,16 +30,16 @@ user is a model with a shell, not a person at a desk.
 The JS side uses `os.platform()`, `os.arch()`, `path.join()` and `node:tmpdir()`. The Python side
 uses `sys.platform`, `os.path` and `tempfile`. Nothing assumes a macOS bundle layout.
 
-### Packaging channels (owned elsewhere)
+### How it ships
 
-Do **not** treat these files as an installer:
+The agent layer is part of the single `lc` product, not a separate installer:
 
-- npm / npx: the tarball and registry wiring are produced by the packaging workstream in
-  `lc-packaging` (`feat/packaging`). This branch only adds `agent.js`, `agent-cli.mjs`,
-  `agent.d.ts` to `packages/standard-chromium-local/package.json` (`files` + `exports["./agent"]`).
+- npm / npx: `standard-chromium-local` publishes `agent.js`, `agent.d.ts`, `agent-cli.mjs` and the
+  `cli/` tree (`files` + `exports["./agent"]`); `lc agent` and `lc capabilities` are subcommands of the
+  same binary documented in [docs/INSTALL.md](INSTALL.md).
 - pip: the `python/` tree is a normal flit project named `local-chromium`
-  (`pip install ./python`). This branch adds `local_chromium/agent.py` and exports it from
-  `__init__.py`; it does not build a wheel or upload to PyPI.
+  (`pip install ./python`) and exports `local_chromium.agent`.
+- Single-file releases embed the same modules; `lc agent` runs the protocol in-process.
 
 Both channels ship the same protocol version (`protocol: 1`).
 
@@ -83,14 +83,18 @@ convention is Pythonic (`snapshot()`, `screenshot(full_page=True)`); the wire pr
 
 ## Line protocol (`lc agent`)
 
-There is no `lc` binary in this branch yet. The reference implementation is
-`packages/standard-chromium-local/agent-cli.mjs`; it is the file the future `lc agent` subcommand
-must wrap.
+`lc agent` is the supported entry point. `packages/standard-chromium-local/agent-cli.mjs` is the
+reference implementation it mounts; the file stays runnable for callers that already invoke it
+directly, and both paths share one loop (`runAgentCli`) — there is no second protocol.
 
 ```sh
+lc agent
+lc capabilities --json
+lc agent --headful   # only with LC_ALLOW_HEADFUL=1
+
+# equivalent, for scripts pinned to the file path:
 node packages/standard-chromium-local/agent-cli.mjs
 node packages/standard-chromium-local/agent-cli.mjs capabilities --json
-node packages/standard-chromium-local/agent-cli.mjs --headful   # only with LC_ALLOW_HEADFUL=1
 ```
 
 Rules that never change:
@@ -259,8 +263,10 @@ All five use the default headless session and close in `finally`.
 
 ## What an AI still cannot do through this layer
 
-- Pass the blocked Cloudflare Turnstile targets in `bench/blocked-targets.json`; there is no control
-  to click and the verdict is the edge's risk score.
+- Pass the blocked Cloudflare Turnstile targets in `bench/blocked-targets.json`. The Turnstile widget
+  **does** mount, but inside a **closed shadow root**, so a light-DOM `querySelectorAll('iframe')`
+  returns 0 and there is no reachable control to click; the edge still issues no `cf_clearance`, so
+  the verdict stays the edge's risk score.
 - Solve image-grid/reCAPTCHA/audio CAPTCHAs, e-mail/SMS verification, or account logins that require
   a human secret.
 - Keep multiple tabs, handle download prompts, print to PDF, or expose a browser UI.

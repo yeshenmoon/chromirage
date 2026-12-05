@@ -15,7 +15,7 @@ import {
   DEFAULT_ROUNDS,
 } from "../benchmark.js";
 import { BENCHMARK_TARGETS, targetsByVendor } from "../benchmark-targets.js";
-import { makeAttachFactory, makeSdkFactory, makeStockFactory, parseArgs, parseVmTarget } from "../benchmark-cli.mjs";
+import { makeAttachFactory, makeCdpFactory, makeSdkFactory, makeStockFactory, parseArgs, parseVmTarget } from "../benchmark-cli.mjs";
 
 /** Minimal page double: `goto` returns a status/headers, `evaluate` returns the snapshot. */
 function mockPage({ status = 200, headers = {}, title = "Site", text = "x".repeat(400), html = "<html></html>" } = {}) {
@@ -572,6 +572,43 @@ describe("benchmark attach transports", () => {
       createPage: async () => mockPage(),
     });
     assert.equal(launched.transport, "launch");
+  });
+});
+
+// `makeCdpFactory` is a CDP-only compatibility shim; the CLI itself routes `--cdp`/`--vm` through
+// `makeAttachFactory` so a VM attach works too. These tests keep the shim and the parser honest.
+describe("benchmark cdp compatibility", () => {
+  it("parses --cdp and refuses to combine it with a proxy", () => {
+    assert.equal(parseArgs(["--cdp", "http://127.0.0.1:9222"]).cdp, "http://127.0.0.1:9222");
+    assert.throws(
+      () => parseArgs(["--cdp", "http://127.0.0.1:9222", "--proxy", "socks5://127.0.0.1:1080"]),
+      /--cdp attaches to an existing browser/
+    );
+  });
+
+  it("attaches over CDP, gives each attempt a fresh context, and only closes the connection", async () => {
+    const seen = [];
+    const closed = [];
+    const chromium = {
+      connectOverCDP: async url => {
+        seen.push(url);
+        return {
+          newContext: async () => ({ newPage: async () => ({ marker: seen.length }) }),
+          close: async () => {
+            closed.push("connection");
+          },
+        };
+      },
+    };
+    const { primary, retry } = await makeCdpFactory({ cdp: "http://127.0.0.1:9222" }, { chromium });
+    assert.equal(retry, null);
+    const first = await primary();
+    const second = await primary();
+    assert.deepEqual(seen, ["http://127.0.0.1:9222", "http://127.0.0.1:9222"]);
+    assert.deepEqual([first.marker, second.marker], [1, 2]);
+    assert.ok(first.__cdpBrowser && first.__context);
+    await first.__cdpBrowser.close();
+    assert.deepEqual(closed, ["connection"]);
   });
 });
 

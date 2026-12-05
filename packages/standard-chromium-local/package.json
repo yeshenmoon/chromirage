@@ -1,6 +1,6 @@
 {
   "name": "standard-chromium-local",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "license": "MIT",
   "description": "Launch the standard Chromium supplied by Playwright.",
   "private": true,
@@ -44,6 +44,9 @@
     "shield-wait.js",
     "benchmark.js",
     "benchmark-targets.js",
+    "benchmark-cli.mjs",
+    "cli.js",
+    "cli/",
     "bench/blocked-targets.json",
     "npm-shrinkwrap.json"
   ],
@@ -53,9 +56,13 @@
     "fingerprint:selfcheck": "node ../../scripts/fingerprint-selfcheck.mjs"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=20"
   },
   "dependencies": {
     "playwright": "1.65.1"
+  },
+  "bin": {
+    "lc": "./cli.js",
+    "chromium-local": "./cli.js"
   }
 }

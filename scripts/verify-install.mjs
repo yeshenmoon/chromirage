@@ -6,6 +6,10 @@
 //   node scripts/verify-install.mjs --json    # one JSON object for machines
 //
 // Exit codes: 0 = all checks pass, 1 = a check failed, 2 = usage error.
+//
+// Overlaps `lc doctor` on purpose: this runs in a source checkout with no CLI installed, while
+// packages/standard-chromium-local/cli/doctor.js is the in-binary equivalent. Keep the checks in
+// sync when a new platform prerequisite is added; do not make one call the other.
 
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

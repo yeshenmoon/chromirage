@@ -46,6 +46,28 @@ Useful flags and environment variables:
 
 Exit codes: `0` verified, `1` a step failed (the final `Next:` line is copy-pasteable), `2` usage error.
 
+## The unified `lc` command surface
+
+One `lc` binary (alias `chromium-local`) is the whole user-facing surface. Every command has `--help`;
+`--json` is accepted before or after the command. There is no second entry point to learn:
+
+| Command | What it does |
+| --- | --- |
+| `lc launch [url]` | Launch the managed Chromium and open a URL. |
+| `lc bench [flags]` | Forward to `benchmark-cli.mjs`; supports `--mode`, `--rounds`, `--vendor`, `--proxy`, `--retry-via`, `--cdp`, `--vm`, `--baseline`, `--egress`, `--headful`. |
+| `lc doctor` | Read-only environment/browser/proxy self-check (`--install` repairs). |
+| `lc install-browser` | Download and verify the pinned Chromium (r1255 / 159.0.8154.6). |
+| `lc uninstall` | List (`--dry-run`) or remove only lc-owned paths. |
+| `lc version` | lc, Playwright and pinned Chromium versions. |
+| `lc agent` | Newline-delimited JSON agent protocol on stdin/stdout (`docs/AGENT.md`). |
+| `lc capabilities` | The same capability manifest as the agent's `capabilities` command. |
+| `lc connect --cdp <url>` / `--vm user@host[:port]` | Attach to a browser you did not launch. |
+| `lc hello` | Offline first-run check; alias for `node scripts/hello.mjs`. |
+
+`lc agent` and `node packages/standard-chromium-local/agent-cli.mjs` are the same loop: the file is the
+reference implementation the CLI mounts, not a second protocol. `scripts/hello.mjs` likewise stays the
+canonical first command its path is documented under. Run `lc --help` for the live list.
+
 ## Verify — expected output
 
 ```sh
@@ -81,7 +103,8 @@ It opens `about:blank` headless (offline, no visible window, no profile written)
 ```
 
 If the installer detected a packaged `lc`/`chromium-local` binary it prints that instead of `node scripts/hello.mjs`.
-Use the `Next:` value it printed; do not assume a global `lc` exists.
+Use the `Next:` value it printed; do not assume a global `lc` exists. Once `lc` is on PATH, `lc hello` is the
+same check as `node scripts/hello.mjs`.
 
 ## Run the tool headlessly
 
@@ -126,8 +149,9 @@ when state must survive a restart.
 | Install orchestration (layout, steps, JSON) | `scripts/lib/bootstrap.mjs`, `scripts/lib/environment.mjs` |
 | Self-check | `scripts/verify-install.mjs` |
 | Works on my machine? | `scripts/hello.mjs` |
-| Tests | `packages/standard-chromium-local/test/*.test.mjs` |
+| Tests | `npm test` at the root (union: `test/*.test.mjs` + `packages/standard-chromium-local/test/*.test.mjs`) |
 | Bootstrap/verifier tests | `test/*.test.mjs` |
+| CLI, agent protocol, attach | `packages/standard-chromium-local/cli/`, `agent.js`, `agent-cli.mjs`, `attach.js` |
 | Cross-shield benchmark | `packages/standard-chromium-local/benchmark-cli.mjs`, `benchmark.js`, `bench/` |
 | Shield diagnostics | `packages/standard-chromium-local/diagnostics.js`, `shields.js` |
 | Stealth / fingerprint / behaviour | `stealth.js`, `fingerprint.js`, `behavior.js`, `consistency.js` |
@@ -144,7 +168,7 @@ when state must survive a restart.
 | `ERR_TUNNEL_CONNECTION_FAILED`, `ECONNREFUSED 127.0.0.1:<port>` | Local proxy / SSH tunnel is not running | Start the tunnel, then retry. The SDK does not start tunnels |
 | `ssh: command not found` / `spawn ssh ENOENT` | A residential-exit workflow expects an SSH tunnel but OpenSSH is absent | Install OpenSSH (`apt-get install openssh-client`, `brew install openssh`) or use a plain TCP proxy; this repo does not shell out to `ssh` itself |
 | `Node.js v18.x is too old; need Node.js >= 20` | Old Node on PATH | Install Node 22 LTS: `nvm install 22 && nvm use 22` (or `brew install node` / `winget install OpenJS.NodeJS.LTS`), then re-run the installer |
-| `Cannot find module 'playwright'` | Dependencies skipped or a partial `node_modules` | `sh install.sh` (or `npm --prefix packages/standard-chromium-local install`; root `npm install` after the packaging branch lands) |
+| `Cannot find module 'playwright'` | Dependencies skipped or a partial `node_modules` | `sh install.sh` (or `npm ci` at the root; the package-local `npm --prefix packages/standard-chromium-local install` also works) |
 | `EACCES: permission denied` under `node_modules` or the browser cache | Install was run with `sudo` or the cache is root-owned | Never `sudo npm`. Fix ownership (`sudo chown -R "$USER" ...`) or set a writable `PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright` |
 | `ENOSPC` / `no space left on device` | Browser download needs ~200–400 MB | Free disk space, then re-run; the download resumes from the Playwright cache |
 | `getaddrinfo ENOTFOUND` / `ETIMEDOUT` during install | Corporate proxy or no network | Configure npm and Playwright (`HTTPS_PROXY`, `npm config set proxy`, `npm config set https-proxy`), or pre-provision deps + Chromium and run the installer with `LC_AUTO_INSTALL=0` |
@@ -160,7 +184,7 @@ when state must survive a restart.
 ```json
 {
   "ok": true,
-  "layout": "prefix",
+  "layout": "root",
   "packageDir": "packages/standard-chromium-local",
   "steps": [
     {"name": "node", "ok": true, "skipped": false, "detail": "v22.12.0 (>= 20)"},
