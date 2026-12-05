@@ -120,7 +120,7 @@ describe("stealth option validation", () => {
     assert.equal(buildStealthScript(null), null);
   });
 
-  it("keeps launch options byte-identical when the layer is off", async () => {
+  it("keeps launch options unchanged when the layer is off, and carries only the UA switch when it is on", async () => {
     const captured = { launches: [], contexts: [] };
     mock.method(chromium, "launch", async options => {
       captured.launches.push(options);
@@ -143,8 +143,9 @@ describe("stealth option validation", () => {
 
     const [plainLaunch, stealthLaunch] = captured.launches.map(item => JSON.parse(JSON.stringify(item)));
     assert.deepEqual(plainLaunch.args, ["--no-proxy-server"]);
-    // The stealth layer never adds Chromium switches: it is an init script plus a UA default.
-    assert.deepEqual(stealthLaunch.args, plainLaunch.args);
+    // Stealth is an init script plus a UA default. The one switch it adds carries that same UA to
+    // ServiceWorker / SharedWorker scopes, which Playwright's per-context CDP override does not reach.
+    assert.deepEqual(stealthLaunch.args, ["--no-proxy-server", "--user-agent=" + captured.contexts[1].userAgent]);
     const [plainContextOptions, stealthContextOptions] = captured.contexts;
     // Without defaults the plain context is created with no options at all (unchanged behaviour).
     assert.equal(plainContextOptions, undefined);

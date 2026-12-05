@@ -171,6 +171,97 @@ export async function humanPause(rng = createRng(), { minMs = 400, maxMs = 1600 
   return duration;
 }
 
+/** Randomised press-and-hold duration (8-15s by default). Pure per rng. */
+export function holdDurationMs({ minMs = 8_000, maxMs = 15_000, rng = createRng() } = {}) {
+  const low = Math.max(0, Math.min(minMs, maxMs));
+  const high = Math.max(low, Math.max(minMs, maxMs));
+  return Math.round(low + rng() * (high - low));
+}
+
+/**
+ * Plan the small pointer moves emitted while a "press & hold" button is down.
+ *
+ * A real held mouse is never perfectly still: the hand trembles by a pixel or two and the finger/wrist
+ * settles in a slow breathing rhythm. A frozen cursor for the whole hold is one of the cheapest automation
+ * tells, so this produces a deterministic (per rng) stream of sub-second `pointermove`s whose gaps and
+ * radii pulse over a ~4.2s breath. Every offset is capped at `maxDrift` so the pointer stays on the
+ * control. Pure: the same rng sequence yields the same plan.
+ */
+export function microHoldPlan({
+  durationMs = 10_000,
+  rng = createRng(),
+  maxDrift = 2.4,
+  minGapMs = 220,
+  maxGapMs = 900,
+  breathPeriodMs = 4_200,
+} = {}) {
+  const plan = [];
+  const budget = Math.max(0, durationMs);
+  const driftCap = Math.max(0, maxDrift);
+  const low = Math.max(16, Math.min(minGapMs, maxGapMs));
+  const high = Math.max(low, Math.max(minGapMs, maxGapMs));
+  let elapsed = 0;
+  let phase = rng() * Math.PI * 2;
+  while (elapsed < budget && plan.length < 4096) {
+    // 0 at the bottom of the breath, 1 at the top: gaps stretch and drift widens at the top.
+    const breath = 0.5 + 0.5 * Math.sin(phase);
+    const gap = Math.round(low + rng() * (high - low) * (1.15 - breath * 0.6));
+    const angle = rng() * Math.PI * 2;
+    const radius = Math.min(driftCap, 0.35 + rng() * (0.4 + breath * 1.4));
+    plan.push({
+      dx: Number((Math.cos(angle) * radius).toFixed(3)),
+      dy: Number((Math.sin(angle) * radius).toFixed(3)),
+      delayMs: Math.max(16, gap),
+    });
+    elapsed += Math.max(16, gap);
+    phase += (Math.PI * 2 * Math.max(16, gap)) / Math.max(1, breathPeriodMs);
+  }
+  return plan;
+}
+
+/**
+ * Press and hold on `point` while streaming biological micro-movement, then release.
+ *
+ * The move onto the control is the usual Bezier approach; once the button is down, `microHoldPlan` is
+ * emitted through `page.mouse.move` (which keeps `buttons: 1`, i.e. a real drag-less hold) until
+ * `durationMs` elapses. `sleep`/`now` are injectable so the executor can be asserted with fake timers.
+ */
+export async function pressAndHoldSustain(page, point, {
+  durationMs = 10_000,
+  rng: rngSource,
+  maxDrift = 2.4,
+  minGapMs = 220,
+  maxGapMs = 900,
+  sleep: sleepFn = sleep,
+  now = Date.now,
+  approach = humanMouseMove,
+  onMove,
+} = {}) {
+  if (!page || typeof page.mouse !== "object" || typeof page.mouse.move !== "function") {
+    throw new TypeError("pressAndHoldSustain requires a Playwright Page");
+  }
+  const rng = createRng(rngSource);
+  const plan = microHoldPlan({ durationMs, rng, maxDrift, minGapMs, maxGapMs });
+  await approach(page, { x: point.x, y: point.y }, { rng });
+  const startedAt = now();
+  await page.mouse.down();
+  let moves = 0;
+  try {
+    for (const step of plan) {
+      await page.mouse.move(point.x + step.dx, point.y + step.dy);
+      moves += 1;
+      if (typeof onMove === "function") onMove(step, moves);
+      await sleepFn(step.delayMs);
+    }
+    const remaining = durationMs - (now() - startedAt);
+    if (remaining > 0) await sleepFn(remaining);
+  } finally {
+    // Never leave the button held down: a failed up() would poison every later click with drag state.
+    await page.mouse.up();
+  }
+  return { durationMs: now() - startedAt, plannedMs: plan.reduce((total, step) => total + step.delayMs, 0), moves };
+}
+
 async function readPageState(page, url) {
   let title = "";
   let html = "";
@@ -393,6 +484,11 @@ const TURNSTILE_IFRAME_SELECTORS = [
   'iframe[title*="Widget"]',
   'iframe[src*="turnstile"]',
 ];
+// The widget's frame is served from Cloudflare's challenge host. Turnstile mounts it inside a closed
+// shadow root, so a light-DOM `iframe` query cannot see it, but `page.frames()` still can.
+const TURNSTILE_FRAME_URL = /challenges\.cloudflare\.com|challenge-platform/i;
+// Inside the pierced document the widget iframe keeps Cloudflare's fixed id prefix.
+const CDP_WIDGET_SELECTOR = 'iframe[id^="cf-chl-widget-"]';
 
 async function firstVisibleBox(page, selectors, { minWidth = 4, minHeight = 4, requireVisible = true } = {}) {
   for (const selector of selectors) {
@@ -418,6 +514,234 @@ async function firstVisibleBox(page, selectors, { minWidth = 4, minHeight = 4, r
 }
 
 /**
+ * Turn a CDP `DOM.getBoxModel` quad into a Playwright-shaped box (viewport CSS pixels).
+ * The quad is `[x1, y1, x2, y2, x3, y3, x4, y4]`; the axis-aligned bounds are what a mouse click needs.
+ */
+function boxFromQuad(quad, model = null) {
+  if (!Array.isArray(quad) || quad.length < 8) return null;
+  const xs = [quad[0], quad[2], quad[4], quad[6]];
+  const ys = [quad[1], quad[3], quad[5], quad[7]];
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  const width = Math.max(...xs) - x;
+  const height = Math.max(...ys) - y;
+  if (![x, y, width, height].every(Number.isFinite)) return null;
+  // `model.width`/`height` are the border-box size; prefer them when the quad is degenerate.
+  const finalWidth = width >= 1 ? width : Number(model && model.width);
+  const finalHeight = height >= 1 ? height : Number(model && model.height);
+  if (!(finalWidth >= 4) || !(finalHeight >= 4)) return null;
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(finalWidth), height: Math.round(finalHeight) };
+}
+
+/**
+ * A Turnstile frame found through the Playwright frame tree.
+ *
+ * Turnstile mounts its iframe inside a **closed** shadow root, so `querySelectorAll('iframe')` returns
+ * nothing even though the widget is present and interactive. The frame tree is not affected by that, so
+ * every frame whose URL is served by Cloudflare's challenge host is a candidate; its on-screen geometry
+ * comes from `frame.frameElement().boundingBox()`. Only widget-sized frames are accepted, which keeps a
+ * full-page challenge orchestration frame from being mistaken for the checkbox.
+ */
+async function locateTurnstileInFrameTree(page) {
+  let frames = [];
+  try {
+    frames = typeof page.frames === "function" ? page.frames() : [];
+  } catch {
+    frames = [];
+  }
+  for (const frame of frames) {
+    let frameUrl = "";
+    try {
+      frameUrl = String(typeof frame.url === "function" ? frame.url() : "");
+    } catch {
+      frameUrl = "";
+    }
+    if (!TURNSTILE_FRAME_URL.test(frameUrl)) continue;
+    let element = null;
+    let box = null;
+    try {
+      element = typeof frame.frameElement === "function" ? await frame.frameElement() : null;
+      if (element && typeof element.boundingBox === "function") box = await element.boundingBox();
+    } catch {
+      box = null;
+    } finally {
+      try {
+        if (element && typeof element.dispose === "function") await element.dispose();
+      } catch {
+        /* handle already gone */
+      }
+    }
+    if (!box || box.width < 4 || box.height < 4) continue;
+    // A checkbox widget is at most ~400x100; a full challenge orchestration frame is viewport-sized.
+    if (box.width > 700 || box.height > 220) continue;
+    const insetX = Math.min(30, Math.max(12, box.width * 0.06));
+    return {
+      found: true,
+      kind: "iframe",
+      interactive: true,
+      // No light-DOM node backs this result; the frame URL is the identifying fact.
+      selector: null,
+      box,
+      point: { x: box.x + insetX, y: box.y + box.height / 2 },
+      via: "frame-tree",
+      frameUrl: frameUrl.slice(0, 200),
+    };
+  }
+  return null;
+}
+
+// One CDP session per page, reused across polls. `unavailable` is sticky so an attached browser that
+// refuses the session is not retried on every `waitForStableWidget` poll.
+const cdpSessions = new WeakMap();
+
+async function cdpSessionFor(page) {
+  if (!page || typeof page !== "object") return null;
+  const cached = cdpSessions.get(page);
+  if (cached) return cached.unavailable ? null : cached.session;
+  const entry = { session: null, unavailable: false };
+  cdpSessions.set(page, entry);
+  try {
+    const context = typeof page.context === "function" ? page.context() : null;
+    if (!context || typeof context.newCDPSession !== "function") {
+      entry.unavailable = true;
+      return null;
+    }
+    const session = await context.newCDPSession(page);
+    if (!session || typeof session.send !== "function") {
+      entry.unavailable = true;
+      return null;
+    }
+    entry.session = session;
+    return session;
+  } catch {
+    // Attached browsers (`connectOverCDP`) and non-Chromium browsers can refuse this; the frame-tree
+    // path still works, so a missing session is reported as "unavailable", never thrown.
+    entry.unavailable = true;
+    return null;
+  }
+}
+
+function markCdpUnavailable(page) {
+  if (!page || typeof page !== "object") return;
+  const entry = cdpSessions.get(page);
+  if (entry) {
+    entry.unavailable = true;
+    entry.session = null;
+  } else {
+    cdpSessions.set(page, { session: null, unavailable: true });
+  }
+}
+
+function attributeOf(attributes, name) {
+  if (!Array.isArray(attributes)) return null;
+  for (let index = 0; index + 1 < attributes.length; index += 2) {
+    if (attributes[index] === name) return attributes[index + 1];
+  }
+  return null;
+}
+
+/** Collect every shadow root node in a pierced CDP document tree. */
+function collectShadowRootNodeIds(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  if (typeof node.shadowRootType === "string" && Number.isFinite(node.nodeId) && node.nodeId > 0) {
+    out.push(node.nodeId);
+  }
+  for (const child of node.children || []) collectShadowRootNodeIds(child, out);
+  for (const shadow of node.shadowRoots || []) collectShadowRootNodeIds(shadow, out);
+  if (node.contentDocument) collectShadowRootNodeIds(node.contentDocument, out);
+  return out;
+}
+
+/** Collect `iframe#cf-chl-widget-*` nodes directly from a pierced tree (fallback for querySelectorAll). */
+function collectWidgetNodeIds(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  const id = attributeOf(node.attributes, "id");
+  if (id && /^cf-chl-widget-/.test(id) && Number.isFinite(node.nodeId) && node.nodeId > 0) {
+    out.push(node.nodeId);
+  }
+  for (const child of node.children || []) collectWidgetNodeIds(child, out);
+  for (const shadow of node.shadowRoots || []) collectWidgetNodeIds(shadow, out);
+  if (node.contentDocument) collectWidgetNodeIds(node.contentDocument, out);
+  return out;
+}
+
+/**
+ * Opt-in secondary discovery through a pierced CDP document.
+ *
+ * `querySelectorAll('iframe')` cannot see into a closed shadow root, and `page.frames()` does not expose
+ * the node either. CDP can: `DOM.getDocument {pierce:true}` returns the shadow roots, `DOM.querySelectorAll`
+ * run on each shadow root node finds `iframe#cf-chl-widget-*`, and `DOM.getBoxModel` gives its geometry.
+ *
+ * This is deliberately best-effort: a browser that refuses a CDP session (or a non-Chromium engine) yields
+ * `null` instead of an exception. It is never the only way to find the widget.
+ *
+ * @returns {Promise<object|null>} the same shape as `locateTurnstile`'s success record, with `via:"cdp-pierce"`.
+ */
+export async function locateTurnstileViaCdpPierce(page) {
+  const session = await cdpSessionFor(page);
+  if (!session) return null;
+  let documentTree = null;
+  try {
+    documentTree = await session.send("DOM.getDocument", { depth: -1, pierce: true });
+  } catch {
+    markCdpUnavailable(page);
+    return null;
+  }
+  const root = documentTree && documentTree.root;
+  if (!root) return null;
+
+  const nodeIds = [];
+  const remember = nodeId => {
+    if (Number.isFinite(nodeId) && nodeId > 0 && !nodeIds.includes(nodeId)) nodeIds.push(nodeId);
+  };
+  for (const shadowRootId of collectShadowRootNodeIds(root)) {
+    try {
+      const result = await session.send("DOM.querySelectorAll", { nodeId: shadowRootId, selector: CDP_WIDGET_SELECTOR });
+      for (const nodeId of (result && result.nodeIds) || []) remember(nodeId);
+    } catch {
+      /* this shadow root has no widget; try the next one */
+    }
+  }
+  // Belt and braces: the pierced tree already carries the widget node, so use it if querySelectorAll failed.
+  if (!nodeIds.length) for (const nodeId of collectWidgetNodeIds(root)) remember(nodeId);
+
+  for (const nodeId of nodeIds) {
+    let model = null;
+    try {
+      const boxModel = await session.send("DOM.getBoxModel", { nodeId });
+      model = boxModel && boxModel.model;
+    } catch {
+      model = null;
+    }
+    const box = boxFromQuad(model && model.content, model) || (model ? boxFromQuad(unflatten(model), model) : null);
+    if (!box) continue;
+    const insetX = Math.min(30, Math.max(12, box.width * 0.06));
+    return {
+      found: true,
+      kind: "iframe",
+      interactive: true,
+      selector: null,
+      box,
+      point: { x: box.x + insetX, y: box.y + box.height / 2 },
+      via: "cdp-pierce",
+      nodeId,
+    };
+  }
+  return null;
+}
+
+/** Some CDP builds report the quad as four {x,y} corner objects instead of a flat array. */
+function unflatten(model) {
+  const quad = model && model.content;
+  if (!Array.isArray(quad) || !quad.length || typeof quad[0] !== "object") return null;
+  const flat = [];
+  for (const corner of quad) {
+    flat.push(corner.x, corner.y);
+  }
+  return flat.length >= 8 ? flat : null;
+}
+
+/**
  * Locate the Turnstile control.
  *
  * `interactive` means "this is something a person can click": a real checkbox, or the widget iframe whose
@@ -425,8 +749,19 @@ async function firstVisibleBox(page, selectors, { minWidth = 4, minHeight = 4, r
  * reported as `kind: "container"` / `interactive: false` — during the non-interactive "Performing security
  * verification" stage that container is on screen but there is nothing to click, and clicking it is exactly
  * the blind interaction that cancels the challenge's own verification.
+ *
+ * Discovery order (the first hit wins):
+ *   1. `light-dom`   — the cheap `querySelectorAll` path that works on ordinary pages.
+ *   2. `frame-tree`  — `page.frames()` frames served by `challenges.cloudflare.com`, geometry from
+ *                      `frame.frameElement().boundingBox()`. This is what sees a widget mounted in a
+ *                      **closed** shadow root, where the light DOM is empty.
+ *   3. `cdp-pierce`  — opt-out-able (`{ cdpPierce: false }`) CDP `DOM.getDocument {pierce:true}` walk of
+ *                      closed shadow roots. Never throws; a browser without CDP simply skips it.
+ *
+ * The returned record keeps every field it had before and adds `via`
+ * (`"light-dom" | "frame-tree" | "cdp-pierce"`, or `null` when nothing was found).
  */
-export async function locateTurnstile(page) {
+export async function locateTurnstile(page, { cdpPierce = true } = {}) {
   if (!page || typeof page.$$ !== "function") throw new TypeError("locateTurnstile requires a Playwright Page");
 
   const checkbox = await firstVisibleBox(page, CHECKBOX_SELECTORS);
@@ -438,6 +773,7 @@ export async function locateTurnstile(page) {
       selector: checkbox.selector,
       box: checkbox.box,
       point: { x: checkbox.box.x + Math.min(14, checkbox.box.width / 2), y: checkbox.box.y + checkbox.box.height / 2 },
+      via: "light-dom",
     };
   }
 
@@ -452,11 +788,23 @@ export async function locateTurnstile(page) {
       selector: iframe.selector,
       box: iframe.box,
       point: { x: iframe.box.x + insetX, y: iframe.box.y + iframe.box.height / 2 },
+      via: "light-dom",
     };
   }
 
-  // A bare container is on screen during the non-interactive stage; it is reported but never clicked.
+  // A bare container is on screen during the non-interactive stage. Remember it, but prefer a real control
+  // discovered by the frame tree or CDP, because the widget may be mounted in a closed shadow root.
   const container = await firstVisibleBox(page, WIDGET_CONTAINER_SELECTORS, { minWidth: 20, minHeight: 12, requireVisible: false });
+
+  const viaFrameTree = await locateTurnstileInFrameTree(page);
+  if (viaFrameTree) return viaFrameTree;
+
+  if (cdpPierce) {
+    const viaCdp = await locateTurnstileViaCdpPierce(page);
+    if (viaCdp) return viaCdp;
+  }
+
+  // Never click a bare container: it may be wrapping a widget that is still verifying itself.
   if (container) {
     return {
       found: true,
@@ -466,10 +814,11 @@ export async function locateTurnstile(page) {
       box: container.box,
       point: null,
       reason: "the Turnstile container is on screen but holds no checkbox or widget iframe yet",
+      via: "light-dom",
     };
   }
 
-  return { found: false, kind: null, interactive: false, selector: null, box: null, point: null };
+  return { found: false, kind: null, interactive: false, selector: null, box: null, point: null, via: null };
 }
 
 function sameWidget(left, right) {
@@ -610,7 +959,7 @@ export async function solveTurnstile(page, {
     return { attempted: false, clicked: false, cleared: result.cleared, steps, waitedMs: Date.now() - startedAt, located, result };
   }
 
-  steps.push({ step: "located", kind: located.kind, selector: located.selector, point: located.point, stable: ready.stable, waitedMs: ready.waitedMs });
+  steps.push({ step: "located", kind: located.kind, selector: located.selector, point: located.point, via: located.via, stable: ready.stable, waitedMs: ready.waitedMs });
 
   const from = { x: Math.round(20 + rng() * 200), y: Math.round(20 + rng() * 160) };
   const move = await humanMouseMove(page, located.point, { from, rng });

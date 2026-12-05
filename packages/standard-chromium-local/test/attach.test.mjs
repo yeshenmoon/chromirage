@@ -334,6 +334,43 @@ describe("connectViaSsh", () => {
     );
   });
 
+  it("accepts a first-contact host key and pins the identity file", async () => {
+    const child = fakeChild();
+    const args = [];
+    const result = await connectViaSsh(
+      { host: "vm", user: "me", port: 2222, remotePort: 9222, identityFile: "/tmp/key" },
+      {
+        spawn: (command, spawnArgs) => {
+          args.push(...spawnArgs);
+          return child;
+        },
+        probe: async () => ({ webSocketDebuggerUrl: WS }),
+        connectContext: async () => fakeContext(),
+      }
+    );
+    assert.ok(args.includes("StrictHostKeyChecking=accept-new"));
+    assert.ok(args.includes("BatchMode=yes"));
+    assert.ok(args.includes("IdentitiesOnly=yes"));
+    assert.equal(args[args.indexOf("-i") + 1], "/tmp/key");
+    await result.close();
+  });
+
+  it("reports a host key verification failure instead of a generic exit", async () => {
+    const child = fakeChild();
+    const spawn = () => {
+      setTimeout(() => {
+        child.stderr.emit("data", "Host key verification failed.\n");
+        child.exitCode = 255;
+        child.emit("exit", 255, null);
+      }, 0);
+      return child;
+    };
+    await assert.rejects(
+      () => connectViaSsh({ host: "vm", user: "me", port: 2222, timeout: 5_000 }, { spawn, probe: async () => null }),
+      /host key verification failed for me@vm \(port 2222\)/
+    );
+  });
+
   it("reports an authentication failure from stderr instead of hanging", async () => {
     const child = fakeChild();
     const spawn = () => {
@@ -395,6 +432,27 @@ describe("connectViaSsh", () => {
       /remote browser at vm:9333 .* within 150ms/
     );
     assert.ok(child.killCalls.includes("SIGTERM"));
+  });
+
+  it("collapses repeated ssh stderr into one readiness message", async () => {
+    const child = fakeChild();
+    const spam = "channel 2: open failed: connect failed: Connection refused\n".repeat(6);
+    const spawn = () => {
+      setTimeout(() => child.stderr.emit("data", spam), 0);
+      return child;
+    };
+    await assert.rejects(
+      () =>
+        connectViaSsh(
+          { host: "vm", user: "me", remotePort: 9333, timeout: 300 },
+          { spawn, probe: async () => null }
+        ),
+      error => {
+        assert.equal((error.message.match(/Connection refused/g) || []).length, 1, error.message);
+        assert.match(error.message, /remote browser at vm:9333/);
+        return true;
+      }
+    );
   });
 });
 

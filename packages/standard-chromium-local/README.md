@@ -1,14 +1,41 @@
-# standard-chromium-local 1.1
+# standard-chromium-local 1.3
 
-用官方 Playwright 1.65.1 启动配套的 Chromium。需要 Node.js 22.12 或以上版本。
+用官方 Playwright 1.65.1 启动固定版本 Chromium（r1255 / 159.0.8154.6）。SDK 需要 Node.js 20
+或以上；安装包内的 `lc` 单文件产物自带 Node。
+
+## AI 代理协议（仅无界面）
+
+`agent.js` 是给 AI 代理驱动的机器接口，不是桌面应用：没有 Electron、托盘、窗口管理或安装向导。`createAgentSession({ headless: true })`（默认）返回一组方法，每个方法都解析为小的、可 JSON 序列化的对象：`open`、`snapshot`（短引用 `e1`/`e2`…，最多 200 节点 / 20000 字节，超限明确标记 `truncated`）、`click`、`fill`、`press`、`select`、`text`、`attr`、`eval`（默认关闭）、`screenshot`、`settle`、`close`、`capabilities`。
+
+```js
+import { createAgentSession } from "standard-chromium-local/agent";
+
+const session = createAgentSession(); // headless: true
+try {
+  console.log(await session.open("https://example.com/"));
+  const tree = await session.snapshot();
+  console.log(await session.text());
+} finally {
+  await session.close();
+}
+```
+
+导航后旧引用会以 `STALE_REF` 失败，绝不会误点新元素；需要重新 `snapshot()`。`headless: false` 在未设置 `LC_ALLOW_HEADFUL=1` 时抛出 `HEADFUL_REFUSED`（Linux 无 `DISPLAY` 时使用现有 Xvfb 助手）。脚本化驱动用 `lc agent`：stdin 每行一个 JSON 命令，stdout 每行恰好一个 JSON 响应，日志只走 stderr；`lc capabilities --json` 输出能力清单。`packages/standard-chromium-local/agent-cli.mjs` 是 `lc agent` 挂载的参考实现，仍可直接运行。完整协议、命令表、错误码与可运行模板见 `docs/AGENT.md` 和 `examples/agents/`。
 
 ## 安装和导入
 
-在独立项目中使用随附的本地 npm 包。桌面包的示例目录已经备好模块和浏览器，运行时沿用随包示例设置的 `PLAYWRIGHT_BROWSERS_PATH`。自己安装 SDK 时，可用以下命令下载 Chromium。
+最低摩擦的方式是直接用 CLI，它会自动下载并校验固定浏览器，不需要手动 `playwright install`：
 
 ```sh
-npm install ./standard-chromium-local-1.1.0.tgz
-npx playwright install --no-shell chromium
+npx standard-chromium-local@1.3.0 doctor
+npx standard-chromium-local@1.3.0 launch https://example.com
+```
+
+作为库安装：
+
+```sh
+npm install standard-chromium-local@1.3.0   # 或 npm install ./standard-chromium-local-1.3.0.tgz
+npx standard-chromium-local install-browser   # 固定 r1255；不要用 playwright install 代替
 ```
 
 ESM 可用 `import { launch, launchContext, launchPersistentContext } from "standard-chromium-local"`。CommonJS 可用 `const { launchContext } = require("standard-chromium-local")`。随附的本地 `cloakbrowser` 兼容包支持同样三个入口。
@@ -261,7 +288,7 @@ const result = await visitWithChallenge(page, targetUrl);
 ### 挑战页行为引擎与预设
 
 - humanMouseMove / humanHoverJitter：三次贝塞尔曲线轨迹 + 抖动 + Fitts 时长，落点带微小修正；humanScroll 是逐段递减的滚轮爆发与随机停顿；humanPause 提供思考停顿。
-- waitForClearance 轮询 cf_clearance 与页面状态；locateTurnstile 先找主文档复选框，再退到 challenges.cloudflare.com iframe，按左侧凹槽取点击点。
+- waitForClearance 轮询 cf_clearance 与页面状态；locateTurnstile 按 light-dom（主文档复选框 / widget iframe）→ frame-tree（`page.frames()` 里的 challenges.cloudflare.com iframe，能看见 closed shadow root 中的控件）→ cdp-pierce（`DOM.getDocument{pierce:true}` 找 `iframe#cf-chl-widget-*`，CDP 不可用时静默跳过）的顺序定位，结果里的 `via` 记录实际命中的路径；点击点取控件左侧凹槽。
 - solveTurnstile 只做一件事：移过去、悬停、点一下，然后继续等到放行或超时，全过程留 steps 轨迹。不接第三方求解服务。
 - challengePreset() 返回 { headless: false, xvfb: “auto”, stealth: true, fingerprint: true, webrtcLeakPrevention: true }；visitWithChallenge() 先在站点首页预热（滚动、停顿），再进目标页，遇挑战即按上述流程处理。
 - 拿到 clearance 后可用 rememberClearance(manager, name, { exitIp, userAgent }) 存进 profile；下次用 reuseClearance(manager, name, { exitIp }) 比对，出口变了自动 purge 失效（cf_clearance 与出口 IP 和 UA 绑定）。currentExitIp() 可经当前代理查出口 IP。
@@ -412,11 +439,47 @@ IMDb 已从 Imperva 移到 AWS WAF：它给 202 + `aws-waf-token`/`awswaf.com`�
 `egressChecked` 与 `lastChecked`。2026-12-05 的攻击复核把两个 Cloudflare 站分别在本机直连、美国住宅
 （208.53.22.21）和香港住宅（14.198.50.95）三个出口各测一次，结论一致；基准运行会区分"已记录的预期失败"
 与"新失败"：新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单
-缩短，清单因此不会腐烂。原因分类：`turnstile-verified-no-clearance`（Turnstile 实际挂在 closed shadow root
-里、并能点出 "Verification successful"，但 origin/clearance 始终不返回，如 nopecha、upwork）、
-`control-not-cleared`（`#px-captcha` 已渲染且 530x100 可见，3.2s 按住后仍不通过，如 Zillow）、
-`kasada-429-challenge`（429 是 Kasada 的挑战响应而不是限流，带 `x-kpsdk-ct`/`KP_UIDz` 与 `ips.js`，如 Chewy）。
+缩短，清单因此不会腐烂。四条原因按实测机制分类：
+`turnstile-verified-no-clearance`（Turnstile 实际挂在 closed shadow root 里，light-DOM 的
+`querySelectorAll('iframe')` 返回 0；但用 `page.frames()` + `frame.frameElement()` 可达，点击后页面报
+"Verification successful"，origin 却不返回。nopecha 全程没有 `cf_clearance`；upwork 的 warm persistent
+profile **确实拿到了** `cf_clearance`（807 字节）却仍被 403 hard block 拒绝。可见 clearance 是否签发
+并不是放行的充分条件，也不是唯一的阻塞层）、`control-not-cleared`（`#px-captcha` 已渲染且 530x100 可见，
+SDK 已能命中真正的按住面并用鼠标/pen/touch 各按住 14 秒左右、带 1-3px 呼吸式微动，页面仍是同一 403 与
+同一 Reference ID，如 Zillow；详见该站 evidence）、`kasada-429-challenge`（429 是 Kasada 的挑战响应而不是
+限流，带 `x-kpsdk-ct`/`KP_UIDz` 与 `ips.js`，如 Chewy）。
 
+## CDP 传输层收敛（`cdpGuard`，可选）
+
+`stealth` 解决的是页面表面；`cdpGuard` 解决的是“页面能不能看出 CDP 正在工作”。它默认关闭，打开后做两件事：
+
+1. **二进制级 `navigator.webdriver`**：向 Chromium 追加 `--disable-blink-features=AutomationControlled`，让原生 getter 直接返回 `false`。同时打开 `stealth` 时，guard 会关闭 `stealth` 的 JS `webdriver` 访问器——因为 CreepJS 的 `webDriverIsOn` 判据是 `!!navigator.webdriver || !!lieProps['Navigator.webdriver']`，JS 改写本身就会被记为 lie。实测这一步把 `webDriverIsOn` 从 true 变为 false。
+2. **压低 `Runtime.enable` 的可观测副作用**：用可调用 `Proxy` 包住 `console.*`，在 CDP 序列化之前滤掉页面传入的 `Error` 参数；`Function.prototype.toString` 未被改动，`console.debug.toString()` 仍是 `[native code]`。这挡的是公开的 `runtimeEnableLeak` 检测信号（Chrome 137+ 读 `Error.prepareStackTrace` 和 `error.name`），**不是**移除 `Runtime.enable` 命令本身。
+
+```js
+// 最“原生”的配置：不注入任何页面补丁，只用启动开关 + 一个去 Headless 的 UA
+import { launchContext } from "standard-chromium-local";
+const context = await launchContext({
+  cdpGuard: true,
+  headless: true,
+  userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+});
+
+// 与现有 stealth 组合；webdriver 仍由二进制开关负责
+await launchContext({ stealth: true, cdpGuard: true, headless: true });
+```
+
+- `cdpGuardInfo()` 返回 `{ enabled, consoleSanitizer, binaryWebdriver, launchArgs, runtimeEnableRemoved: false }`。`runtimeEnableRemoved` 永远是 `false`，因为真正的移除必须改 Playwright 驱动。
+- 解析出 User-Agent 时（`stealth` / `fingerprint` / 显式 `userAgent`），同一个 UA 会以 `--user-agent=` 传给 Chromium，从而覆盖 Playwright 的 CDP 覆盖到不了的 ServiceWorker / SharedWorker；这修掉了 CreepJS 的 `hasHeadlessWorkerUA`。
+- **仍然做不到**：`sourceURL` / `UtilityScript` 栈帧、main-world 执行、`--disable-popup-blocking`、`--disable-ipc-flooding-protection`、被关掉的第三方存储分区。这些都在 Playwright 驱动层，见 `docs/OSS-SURVEY.md`。
+
+自检脚本（手动、联网，不进入 `npm test`）：
+
+```sh
+node scripts/fingerprint-selfcheck.mjs --all --json   # stock / stealth / cdpGuard / cdpGuard+UA / stealth+cdpGuard
+```
+
+2026-12-05 实测（CreepJS 官方页，headless，Chromium 159.0.8154.6）：`cdpGuard + 去 Headless UA` 得分 83/100 且无关键红旗；`stealth+cdpGuard` 73 分（只剩 `hasToStringProxy`）；裸 `stealth` 33 分（`webDriverIsOn` + `hasToStringProxy`）。权重与判据写死在脚本里，可复算。
 ## 能力边界声明
 
-默认配置下本包仍是标准、未修改的官方 Playwright Chromium；开启上述开关后，改动全部发生在页面初始化脚本层（addInitScript），二进制、下载物与 Chromium 版本均未变。站点升级检测手段后仍可能识别出自动化，本包不宣称与打过二进制补丁的工具等价。
+默认配置下本包仍是标准、未修改的官方 Playwright Chromium；`stealth` / `fingerprint` 的改动在页面初始化脚本层（addInitScript），`cdpGuard` 额外传入的是 Chromium 公开启动开关与 `--user-agent`，二进制、下载物与 Chromium 版本均未变。站点升级检测手段后仍可能识别出自动化，本包不宣称与打过二进制补丁（Patchright / rebrowser-playwright 一类）的工具等价。

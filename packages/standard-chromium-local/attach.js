@@ -29,6 +29,7 @@ import { killProcessTree } from "./pool.js";
 import { mergeHeaders, resolveRegionSettings } from "./runtime.js";
 import { resolveFingerprintOption } from "./fingerprint.js";
 import { resolveStealthOption } from "./stealth.js";
+import { resolveCdpGuardOption } from "./cdp-guard.js";
 
 export const DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
 export const DEFAULT_STARTUP_TIMEOUT_MS = 15_000;
@@ -39,6 +40,7 @@ const CONNECT_KEYS = [
   "cdpEndpoint",
   "stealth",
   "fingerprint",
+  "cdpGuard",
   "profile",
   "region",
   "geoip",
@@ -66,6 +68,7 @@ const SSH_KEYS = [
   "timeout",
   "stealth",
   "fingerprint",
+  "cdpGuard",
   "profile",
   "region",
   "geoip",
@@ -195,7 +198,16 @@ export async function resolveCdpEndpoint(cdpEndpoint, { probe = defaultProbe, ti
 
 function stderrSuffix(stderrOf) {
   const text = typeof stderrOf === "function" ? stderrOf() : "";
-  return text ? ` — ${text}` : "";
+  if (!text) return "";
+  // ssh repeats per-channel errors once per probe attempt; collapse consecutive duplicates so a
+  // readiness timeout talks about the host and ports instead of 20 copies of "Connection refused".
+  const lines = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (lines[lines.length - 1] !== trimmed) lines.push(trimmed);
+  }
+  return lines.length > 0 ? ` — ${lines.join("; ")}` : "";
 }
 
 async function waitForVersion(baseUrl, { probe, timeoutMs, intervalMs = 100, child = null, stderrOf = null, what = "browser", path = "/json/version" }) {
@@ -390,6 +402,10 @@ export async function connectContext(options = {}, deps = {}) {
       userDataDir: options.profile || null,
       // An attached browser is usually a real desktop session; do not pretend it has a headless shell's gaps.
       headless: options.headless === true,
+      // Attach cannot pass launch switches, so only the page-side cdpGuard layer applies. The binary
+      // `--disable-blink-features=AutomationControlled` half would have to be on the browser's command
+      // line already; `prepared.launchArgs` is intentionally ignored here.
+      cdpGuardOption: resolveCdpGuardOption(options.cdpGuard),
     });
 
     await installInitScripts(context, prepared);
@@ -539,14 +555,24 @@ function sshSpawnError(error, sshBinary) {
 
 function sshExitError({ code, signal, stderr, user, host, port, localPort }) {
   const detail = stderr || "no stderr output";
+  const target = `${user}@${host} (port ${port})`;
+  if (/host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|no .* host key is known|failed to add the host/i.test(detail)) {
+    return new Error(
+      `ssh host key verification failed for ${target}: ${detail}. ` +
+        "A changed key in known_hosts is refused on purpose; verify the fingerprint and remove the stale " +
+        `entry with \`ssh-keygen -R [${host}]:${port}\`.`
+    );
+  }
   if (/permission denied|publickey|authentication failed|no supported authentication/i.test(detail)) {
-    return new Error(`ssh authentication failed for ${user}@${host} (port ${port}): ${detail}`);
+    return new Error(`ssh authentication failed for ${target}: ${detail}`);
   }
   if (/address already in use|cannot listen|bind.*(?:in use|failed)|forwarding failed/i.test(detail)) {
     return new Error(`ssh could not forward local port ${localPort} (already in use?): ${detail}`);
   }
   const status = code === null || code === undefined ? signal || "unknown" : code;
-  return new Error(`ssh exited (${status}) before the tunnel was ready: ${detail}`);
+  return new Error(
+    `ssh exited (${status}) before the tunnel to ${target} was ready (local port ${localPort}): ${detail}`
+  );
 }
 
 function normalizeCdpPath(cdpPath) {
@@ -566,6 +592,11 @@ function sshArgsFor({ user, host, port, localPort, remotePort, identityFile, tim
     "ExitOnForwardFailure=yes",
     "-o",
     "BatchMode=yes",
+    // BatchMode disables prompts, so an unknown host key would otherwise abort a first connection with
+    // "Host key verification failed". accept-new trusts the key on first contact and still refuses a
+    // changed key, which is the only behaviour that makes `lc connect --vm` usable against a fresh VM.
+    "-o",
+    "StrictHostKeyChecking=accept-new",
     "-o",
     `ConnectTimeout=${Math.max(1, Math.ceil(timeout / 1000))}`,
     "-o",
@@ -573,9 +604,29 @@ function sshArgsFor({ user, host, port, localPort, remotePort, identityFile, tim
     "-o",
     "ServerAliveCountMax=3",
   ];
-  if (identityFile) args.push("-i", identityFile);
+  if (identityFile) args.push("-i", identityFile, "-o", "IdentitiesOnly=yes");
   args.push(`${user}@${host}`);
   return args;
+}
+
+/** Parse `--vm user@host[:port]` into `connectViaSsh` options. Shared by the CLI and the benchmark. */
+export function parseVmTarget(spec) {
+  if (typeof spec !== "string" || !spec.trim()) throw new Error("--vm needs user@host[:port]");
+  const value = spec.trim();
+  const at = value.lastIndexOf("@");
+  if (at <= 0 || at === value.length - 1) throw new Error(`--vm must look like user@host[:port], got ${value}`);
+  const user = value.slice(0, at);
+  let host = value.slice(at + 1);
+  let port = 22;
+  // A trailing :port (IPv6 hosts are not supported here; use the JS API with explicit port instead).
+  const match = /^(.*):(\d+)$/.exec(host);
+  if (match && !match[1].includes(":")) {
+    host = match[1];
+    port = Number(match[2]);
+  }
+  if (!host) throw new Error(`--vm has no host in ${value}`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--vm has an invalid port in ${value}`);
+  return { user, host, port };
 }
 
 /**
@@ -645,6 +696,7 @@ export async function connectViaSsh(options = {}, deps = {}) {
         cdpEndpoint: endpoint,
         ...(options.stealth === undefined ? {} : { stealth: options.stealth }),
         ...(options.fingerprint === undefined ? {} : { fingerprint: options.fingerprint }),
+        ...(options.cdpGuard === undefined ? {} : { cdpGuard: options.cdpGuard }),
         ...(options.profile === undefined ? {} : { profile: options.profile }),
         ...(options.region === undefined ? {} : { region: options.region }),
         ...(options.geoip === undefined ? {} : { geoip: options.geoip }),

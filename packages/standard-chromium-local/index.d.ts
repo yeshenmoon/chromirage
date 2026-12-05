@@ -403,6 +403,36 @@ export interface LaunchOptions {
    * Persistent profiles keep the identity across restarts in `<userDataDir>/.local-chromium/fingerprint.json`.
    */
   fingerprint?: FingerprintOption;
+  /**
+   * Opt-in CDP / automation attack-surface reduction (default `false`). `true` enables both layers.
+   *
+   * - `binaryWebdriver` (default true): adds Chromium's `--disable-blink-features=AutomationControlled`
+   *   so `navigator.webdriver` is false in the binary; when `stealth` is also on, the page-side webdriver
+   *   accessor is not installed (the native getter is left alone).
+   * - `console` (default true): wraps console methods in callable Proxies that keep `Error` arguments out
+   *   of CDP's console serializer (the public `runtimeEnableLeak` signal), without patching
+   *   `Function.prototype.toString`.
+   *
+   * This does not remove CDP's `Runtime.enable` command (that is driver-level); see
+   * `cdpGuardInfo().runtimeEnableRemoved`.
+   */
+  cdpGuard?: boolean | CdpGuardOptions;
+}
+
+export interface CdpGuardOptions {
+  /** Keep page-supplied Error arguments out of CDP's serialization (default true). */
+  console?: boolean;
+  /** Add `--disable-blink-features=AutomationControlled` at launch (default true). */
+  binaryWebdriver?: boolean;
+}
+
+export interface CdpGuardInfo {
+  enabled: true;
+  consoleSanitizer: boolean;
+  binaryWebdriver: boolean;
+  launchArgs: string[];
+  /** Always false: removing Runtime.enable itself requires patching the Playwright driver. */
+  runtimeEnableRemoved: false;
 }
 
 type ContextSettings = Pick<
@@ -448,6 +478,8 @@ export type ManagedBrowser = Browser & {
   stealthInfo?(): { enabled: true; settings: StealthSettings; plugins: string[] };
   /** Present when the fingerprint layer is on: the summarized identity of this launch. */
   fingerprintInfo?(): Record<string, unknown>;
+  /** Present when the cdpGuard layer is on: which halves are active and what is still not fixed. */
+  cdpGuardInfo?(): CdpGuardInfo;
 };
 
 export type ManagedBrowserContext = BrowserContext & {
@@ -459,6 +491,8 @@ export type ManagedBrowserContext = BrowserContext & {
   stealthInfo?(): { enabled: true; settings: StealthSettings; plugins: string[] };
   /** Present when the fingerprint layer is on: the summarized identity of this launch. */
   fingerprintInfo?(): Record<string, unknown>;
+  /** Present when the cdpGuard layer is on: which halves are active and what is still not fixed. */
+  cdpGuardInfo?(): CdpGuardInfo;
   profileName?: string;
   profileDir?: string;
 };
@@ -874,7 +908,7 @@ export function settleShield(
     rng?: () => number;
     onObservation?: (observation: { phase: string } & Awaited<ReturnType<typeof readShieldObservation>>) => void;
   }
-): Promise<{ cleared: boolean; verdict: ShieldVerdict; waitedMs: number; actions: string[]; reason: "ok" | "hard-block" | "stalled" | "timeout" }>;
+): Promise<{ cleared: boolean; verdict: ShieldVerdict; waitedMs: number; actions: string[]; reason: "ok" | "hard-block" | "stalled" | "timeout"; via: "light-dom" | "frame-tree" | "cdp-pierce" | null }>;
 
 export function classifyPageObservation(input?: {
   httpStatus?: number | null;
@@ -1106,6 +1140,17 @@ export interface TurnstileLocation {
   point: MousePoint | null;
   /** False for a container that only wraps the widget: clicking it is not the challenge control. */
   interactive: boolean;
+  /**
+   * Which discovery path produced this record. `light-dom` is the cheap `querySelectorAll` path;
+   * `frame-tree` found the widget through `page.frames()` (a widget mounted in a closed shadow root);
+   * `cdp-pierce` found it through a pierced CDP document. `null` when nothing was found.
+   */
+  via: "light-dom" | "frame-tree" | "cdp-pierce" | null;
+  /** The frame URL, for a `frame-tree` hit. */
+  frameUrl?: string;
+  /** The CDP node id, for a `cdp-pierce` hit. */
+  nodeId?: number;
+  reason?: string;
 }
 export interface TurnstileState {
   located: TurnstileLocation;
@@ -1132,6 +1177,39 @@ export function humanMouseMove(page: Page, to: MousePoint, options?: { from?: Mo
 export function humanHoverJitter(page: Page, point: MousePoint, options?: { rng?: RngSource }): Promise<void>;
 export function humanScroll(page: Page, options?: { deltaY?: number; rng?: RngSource; steps?: number }): Promise<{ bursts: ScrollPlanEntry[]; scrolled: number }>;
 export function humanPause(rng?: RngSource, options?: { minMs?: number; maxMs?: number }): Promise<number>;
+/** Randomised press-and-hold duration (8-15s by default). Pure per rng. */
+export function holdDurationMs(options?: { minMs?: number; maxMs?: number; rng?: RngSource }): number;
+/** One planned micro-movement while the button is held: sub-pixel-relative drift plus the pause after it. */
+export interface MicroHoldStep {
+  dx: number;
+  dy: number;
+  delayMs: number;
+}
+/** Plan the `pointermove` stream emitted during a press-and-hold, with a breathing rhythm. Pure. */
+export function microHoldPlan(options?: {
+  durationMs?: number;
+  rng?: RngSource;
+  maxDrift?: number;
+  minGapMs?: number;
+  maxGapMs?: number;
+  breathPeriodMs?: number;
+}): MicroHoldStep[];
+/** Press and hold on `point` while streaming biological micro-movement, then release. */
+export function pressAndHoldSustain(
+  page: Page,
+  point: MousePoint,
+  options?: {
+    durationMs?: number;
+    rng?: RngSource;
+    maxDrift?: number;
+    minGapMs?: number;
+    maxGapMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+    approach?: (page: Page, point: MousePoint, options: { rng: RngSource }) => Promise<unknown>;
+    onMove?: (step: MicroHoldStep, index: number) => void;
+  }
+): Promise<{ durationMs: number; plannedMs: number; moves: number }>;
 export function isChallengeStatus(status: string): boolean;
 export function waitForClearance(page: Page, options?: {
   url?: string;
@@ -1145,7 +1223,12 @@ export function waitForClearance(page: Page, options?: {
   response?: { status?: number | null; headers?: Record<string, string>; cfMitigated?: string | null; cfRay?: string | null } | null;
   onObservation?: (observation: ClearanceObservation) => void;
 }): Promise<ClearanceWaitResult>;
-export function locateTurnstile(page: Page): Promise<TurnstileLocation>;
+export function locateTurnstile(page: Page, options?: { cdpPierce?: boolean }): Promise<TurnstileLocation>;
+/**
+ * Opt-in secondary discovery: walk a pierced CDP document for `iframe#cf-chl-widget-*` inside closed shadow
+ * roots and resolve its box. Returns `null` (never throws) when CDP is unavailable or no widget is found.
+ */
+export function locateTurnstileViaCdpPierce(page: Page): Promise<TurnstileLocation | null>;
 export function waitForStableWidget(page: Page, options?: { timeoutMs?: number; pollIntervalMs?: number; stableMs?: number }): Promise<TurnstileState>;
 export function solveTurnstile(page: Page, options?: {
   url?: string;
@@ -1388,3 +1471,6 @@ export interface ClearanceReuseResult {
 export function reuseClearance(manager: ProfileManager, profileName: string, options?: { exitIp?: string; userAgent?: string; autoPurge?: boolean }): ClearanceReuseResult;
 export function rememberClearance(manager: ProfileManager, profileName: string, options?: { exitIp?: string; userAgent?: string }): ClearanceBinding;
 export function currentExitIp(page: Page, options?: { geoip?: { ip?: string } | null; timeoutMs?: number }): Promise<string | null>;
+
+// Machine-facing agent protocol (headless-only).
+export * from "./agent.js";

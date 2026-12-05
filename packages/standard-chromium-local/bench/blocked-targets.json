@@ -70,19 +70,23 @@
       "vendor": "perimeterx",
       "url": "https://www.zillow.com/",
       "reason": "control-not-cleared",
-      "detail": "The PerimeterX press-and-hold control is rendered, not missing. Direct SDK probe: 403 `Access to this page has been denied`; `#px-captcha` is `display:block`, `visibility:visible`, `opacity:1`, `pointer-events:auto`, measuring 530x100 at (599,533) in a ~1440x900 viewport, with an iframe inside it. `#px-captcha-wrapper` reports height 0, but the `#px-captcha` host itself has the non-zero box. A single 3.2s mouse press-and-hold was delivered at the box center (864,583); the page still shows `Access to this page has been denied` + `Press & Hold to confirm you are a human (and not a bot)` with the same Reference ID `217cca36-...`, `#px-captcha` still present, `_px3`/`pxcts`/`_pxvid` unchanged, and the 403 persists. After ~6s the page replaces/patches enough that `Element.getBoundingClientRect()` observably returned undefined in the sampler. Conclusion: the control is present and held, but the challenge is not cleared (PX behavioral/automation rejection or a post-hold page transition), so the old `control-not-rendered` reason was wrong. This is the best candidate for another round with a different interaction technique.",
+      "detail": "The PerimeterX press-and-hold control is rendered and reachable, but holding it never clears the challenge. Direct headless SDK probe at 1440x900: 403 `Access to this page has been denied`; `#px-captcha` renders at 530x100 (455,481) and `document.elementFromPoint(720,531)` returns `DIV#px-captcha`, so the press lands on the real hold surface (the outer `.px-captcha-container` is 530x340 and its centre is the `.px-captcha-message`, which must not be pressed; an earlier locator that measured `#px-captcha-wrapper` or the container never touched the control and is not a valid attempt). Three verified holds were measured: a randomised 8-15s mouse hold with a breathing sub-second 1-3px micro-move stream (actual 14.7s, 28 moves), a CDP `Input.dispatchMouseEvent` hold with `pointerType:'pen'` (14.0s, 25 moves), and a CDP `Input.dispatchTouchEvent` touch hold (14.8s, 27 moves). Every one left the same 403, the same Reference ID `b95fda60-...`, `#px-captcha` present with the same `Press & Hold` text, and no navigation. `_px3` (631 chars) rotated by itself between observations (head 1d1e10 -> 6a59e4 after the touch hold); `pxcts` (237 chars, head vWiGzy) and `_pxvid` (36 chars, head bab4ec) were unchanged, i.e. no clearance transition. A pre-warmed persistent profile (robots.txt 200 + `/help/` 403 challenge before the target) changed nothing: the warm `_px3` was 651 chars and the target still answered 403 with its own rotating `_px3` (631). Nine page loads were spent in total (2 warm + 7 target); the three valid holds shared one target load, and the earlier loads were locator calibration that did not contact the control. Conclusion: the control is present, hit-tested and held with mouse, pen and touch pointer types plus biological micro-movement, yet PerimeterX still rejects this SDK's browser at its behavioural/automation layer before the hold can clear. This is dead for this SDK; another interaction technique is not worth a load.",
       "evidence": [
-        "direct SDK: 403 'Access to this page has been denied', 106 chars body text",
-        "#px-captcha display:block visibility:visible opacity:1 pointer-events:auto, box 530x100 at (599,533)",
-        "#px-captcha-wrapper height 0, but #px-captcha host box is non-zero (530x100)",
-        "3.2s mouse hold at (864,583) -> same 403, same Reference ID 217cca36-..., #px-captcha still present",
-        "_px3 (631 chars), pxcts (237), _pxvid (36) unchanged; no clearance",
-        "after ~6s PX patches/replaces the page such that getBoundingClientRect() returned undefined in-page",
+        "direct headless SDK 1440x900: 403 'Access to this page has been denied' (106-char body text)",
+        "#px-captcha 530x100 at (455,481); elementFromPoint(720,531) = DIV#px-captcha (verified hold surface)",
+        "outer .px-captcha-container 530x340 / .px-captcha-message is NOT the control; pressing it changes nothing",
+        "mouse hold 14.7s with 28 micro-moves (randomised 8-15s, 1-3px breathing stream) -> same 403, same Reference ID b95fda60-..., #px-captcha still present",
+        "CDP Input.dispatchMouseEvent pointerType:'pen' hold 14.0s / 25 moves -> identical 403 and Reference ID",
+        "CDP Input.dispatchTouchEvent hold 14.8s / 27 moves -> identical 403 and Reference ID",
+        "_px3 len 631 rotated by itself (head 1d1e10 -> 6a59e4 after touch); pxcts len 237 and _pxvid len 36 unchanged; no clearance cookie",
+        "warm persistent profile: robots.txt 200 + /help/ 403, warm _px3 len 651; target still 403 with its own rotated _px3 len 631",
+        "9 page loads spent (2 warm + 7 target); the 3 valid holds shared one target load; no navigation during any hold",
+        "earlier 3.2s dead-centre press (Reference ID 217cca36-...) also failed; no technique has ever cleared it",
         "baseline residential 17001: identical 403/106-char block"
       ],
       "egressChecked": "direct+residential",
       "lastChecked": "2026-12-05",
-      "recheck": true
+      "recheck": false
     }
   ]
 }

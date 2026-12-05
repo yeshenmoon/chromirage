@@ -1,11 +1,114 @@
 # Changelog
 
-## 1.2.0 (unreleased) — anti-detection layers on top of 1.1.0
+## 1.3.0 — installable CLI, one-command bootstrap, and AI agent layer
+
+The product is now installable without cloning the repo or running `npm install`: every release ships a
+Node SEA single-file `lc` for five targets, native installers around it, and a Chromium bootstrap that
+downloads and verifies the pinned r1255 build on first use. The same release also carries the source-checkout
+one-command installer, the AI agent line protocol (`lc agent`), and CDP/VM attach (`lc connect`), so the code
+path, the binary, and the model-facing surface are one product.
+
+### Added — installable CLI and single-file distributions
+
+- **`lc` CLI** (`bin`: `lc`, `chromium-local`) with `launch`, `bench`, `doctor`, `install-browser`,
+  `version` and `uninstall`; every command has `--help`, `--json`, non-zero exit codes and a
+  copy-pasteable `fix:` line. Global `--json`/`--help`/`--version` work before or after the command.
+  `lc bench` forwards to the existing `benchmark-cli.mjs` (child process for the npm channel, in-process
+  module for SEA) instead of reimplementing it.
+- **Single-file builds** via `scripts/build-dist.mjs`: esbuild bundle → Node v26.14.0 SEA blob → postject,
+  for `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64` (`.exe`), plus a portable
+  `lc-1.3.0.cjs` for Node >= 20. Playwright stays external next to the binary (`lib/lc/node_modules`,
+  `LC_LIB_DIR` override) with a clear `Playwright runtime not found` error.
+- **Installers**: macOS `.pkg` (pkgbuild/productbuild, `--prefix`, optional Developer ID signing via
+  `LC_CODESIGN_IDENTITY` / `LC_INSTALLER_IDENTITY`), Linux `.deb` + `install.sh` + `docker/Dockerfile`,
+  Windows `.zip` + `install.ps1`, and a root `package.json` with `bin` for `npx standard-chromium-local`.
+  Pure-JS ustar/ar writers make `.tar.gz` and `.deb` without requiring `dpkg-deb` or a Linux host.
+- **Chromium bootstrap**: pinned r1255 / 159.0.8154.6 is verified by executing `--version`; missing
+  browsers are downloaded on first `launch` after a `cdn.playwright.dev` reachability probe, gated by
+  `--yes` / `LC_AUTO_INSTALL=1` and cancellable with `--no-install` / `LC_AUTO_INSTALL=0`. `lc doctor`
+  stays read-only unless `--install` is passed. Cache lives under the standard `ms-playwright` root.
+- **Uninstall**: `lc uninstall --dry-run` lists only lc-owned paths (binary, r1255 browser directories,
+  config/profiles) with sizes; `--yes` removes them, with `--keep-browser` / `--keep-config` opt-outs.
+- **Verification and docs**: `scripts/verify-dist.mjs` checks archives, `SHA256SUMS` and `manifest.json`
+  (which records executed vs only-built targets); `docs/INSTALL.md`, `RELEASE.md` and the rewritten
+  README cover all five channels, proxy env vars, headless servers/containers, signing and troubleshooting.
+- **Tests**: 38 test files including CLI argument parsing, five-target artifact mapping, doctor PASS/FAIL
+  and fix text, consent-gate behaviour, stable `--json`, uninstall dry-run, and benchmark passthrough;
+  heavy operations are injected, so CI needs no network or browser.
+
+### Added — one-command bootstrap, agent protocol, and CDP/VM attach
+
+- **`install.sh` / `install.ps1`**: one command, no arguments, idempotent, re-runnable after a partial
+  failure. Layout-agnostic (`root` when a root `package.json` declares `bin`/`workspaces`, otherwise
+  `prefix` at `packages/standard-chromium-local`), `--check`, `LC_JSON=1`, `LC_AUTO_INSTALL=0`, respects
+  `PLAYWRIGHT_BROWSERS_PATH`.
+- **Bootstrap scripts**: `scripts/lib/bootstrap.mjs` (step orchestration + one-object JSON summary),
+  `scripts/lib/environment.mjs` (layout/Playwright/Chromium probes), `scripts/verify-install.mjs`
+  (five-check self-test), and `scripts/hello.mjs` (offline first command, also reachable as `lc hello`).
+- **Agent protocol**: `agent.js` / `agent.d.ts` / `agent-cli.mjs` (JS) and `local_chromium/agent.py`
+  (Python) with the same JSON shapes; `lc agent` runs the newline-delimited JSON line protocol, and
+  `lc capabilities --json` prints the same manifest. `docs/AGENT.md` and `examples/agents/` document it.
+- **CDP/VM attach**: `attach.js` exports `connect`, `connectViaSsh`, `launchDebugBrowser`, exposed as
+  `lc connect --cdp <url>` / `lc connect --vm user@host[:port]`; `lc bench` forwards both `--cdp` and `--vm`.
+- **Unified entry point**: `lc` now has `launch`, `bench`, `doctor`, `install-browser`, `uninstall`,
+  `version`, `agent`, `capabilities`, `connect`, and `hello`; `agent-cli.mjs` stays a thin wrapper for
+  callers that already invoke the file path.
+- **Tests**: the root `npm test` runs the union — integration's agent/attach/bootstrap suites, packaging's
+  CLI suites, and the shared package tests — with no network or browser required.
+
+### Changed
+
+- Version 1.3.0 in the root package, `packages/standard-chromium-local`, `cli/version.js` and
+  `python/pyproject.toml`; the build refuses to run when those disagree or when Playwright's bundled
+  `browsers.json` drifts from the r1255 pin.
+- Python remains SDK-only; the `lc` CLI ships with the JS package/release artifacts.
+
+## 1.2.0 — anti-detection layers on top of 1.1.0
 
 Everything below is **opt-in and off by default**; with every new option off the arguments passed to
 `chromium.launch` / `chromium.launchPersistentContext` are unchanged and `navigator.webdriver` stays `true`
 (asserted by tests). The binary stays the official, unmodified Playwright Chromium (chromium-1255, Chrome for
 Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a Node-side helper.
+
+### Agent protocol (machine-facing, headless-only)
+
+New `agent.js` / `agent.d.ts` / `agent-cli.mjs` (JS) and `local_chromium/agent.py` (Python) expose one
+small JSON protocol for AI-driven scripting, with identical shapes in both languages:
+
+- `open`, `snapshot`, `click`, `fill`, `press`, `select`, `text`, `attr`, `eval` (opt-in), `screenshot`,
+  `settle`, `capabilities`, `ping`, `close`.
+- Snapshot refs are short (`e1`, `e2`, …), stable inside one document, globally monotonic across
+  navigations, and validated by generation. A stale ref returns `STALE_REF` and never reaches the page.
+- Headless is the default and the only path unless `LC_ALLOW_HEADFUL=1`; `assertHeadlessSafe()` throws
+  `HEADFUL_REFUSED` before a browser is spawned. Linux without `DISPLAY` uses the existing Xvfb helper.
+- `snapshot` is capped at 200 nodes / 20,000 serialised bytes, with an explicit `truncated` marker;
+  `text` is capped at 8,000 chars and screenshots return a path, never inline bytes.
+- `agent-cli.mjs` reads newline-delimited JSON on stdin and writes exactly one JSON object per line on
+  stdout (logs on stderr only). `node agent-cli.mjs capabilities --json` prints the manifest, including
+  pinned Playwright/Chromium, platform/arch, supported vendors and `bench/blocked-targets.json`.
+- `examples/agents/` ships five runnable templates; `docs/AGENT.md` carries the schema, error codes and
+  supported platform matrix. No installer, Electron app, tray icon or window management is added.
+
+Verified end-to-end against a live local page with the real headless Chromium:
+
+```text
+> {"cmd":"open","url":"http://127.0.0.1:8731/"}
+< {"ok":true,"url":"http://127.0.0.1:8731/","status":200,"vendor":"none","challenge":{"kind":"ok","confidence":1,"embedded":false,"evidence":[]}}
+> {"cmd":"snapshot"}
+< {"ok":true,"url":"http://127.0.0.1:8731/","title":"Agent E2E","truncated":false,"nodes":[{"ref":"e1","role":"heading","name":"Agent E2E page","depth":1},{"ref":"e2","role":"textbox","name":"Your name","depth":1},{"ref":"e3","role":"button","name":"Greet","depth":1},{"ref":"e4","role":"link","name":"Go to second page","depth":1}]}
+> {"cmd":"fill","ref":"e2","text":"Ada Lovelace"}
+< {"ok":true,"changed":["e2"]}
+> {"cmd":"click","ref":"e3"}
+< {"ok":true,"changed":["e3"]}
+> {"cmd":"click","ref":"e4"}
+< {"ok":true,"changed":["e4"]}
+> {"cmd":"click","ref":"e3"}
+< {"ok":false,"error":"STALE_REF","hint":"That ref belonged to an earlier document. Run snapshot() again before acting on it."}
+> {"cmd":"snapshot"}
+< {"ok":true,"url":"http://127.0.0.1:8731/second.html","title":"Second","truncated":false,"nodes":[{"ref":"e5","role":"heading","name":"Second page","depth":1}]}
+> {"cmd":"close"}
+< {"ok":true}
+```
 
 ### Added
 

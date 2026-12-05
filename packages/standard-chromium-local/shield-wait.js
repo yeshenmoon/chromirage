@@ -17,7 +17,7 @@
 // gets a real verdict instead of spinning.
 
 import { classifyShield } from "./shields.js";
-import { createRng, humanHoverJitter, humanMouseMove, humanPause, humanScroll } from "./behavior.js";
+import { createRng, humanHoverJitter, humanMouseMove, humanPause, humanScroll, locateTurnstile } from "./behavior.js";
 
 export const DEFAULT_SHIELD_TIMEOUT_MS = 25_000;
 export const DEFAULT_SHIELD_POLL_MS = 1_000;
@@ -471,9 +471,13 @@ export function actionsForShield(verdict, { html = "" } = {}) {
 /**
  * Wait for a shield to clear, interacting only when the vendor shows a control.
  *
- * Returns `{ cleared, verdict, waitedMs, actions, reason }`. `cleared` means a later observation no longer
- * looks like a challenge or block. It stops early on a hard block (nothing to wait for) and once the page
- * has gone `stallMs * 2` without changing, so a stubborn page returns promptly with a clear verdict.
+ * Returns `{ cleared, verdict, waitedMs, actions, reason, via }`. `cleared` means a later observation no
+ * longer looks like a challenge or block. It stops early on a hard block (nothing to wait for) and once the
+ * page has gone `stallMs * 2` without changing, so a stubborn page returns promptly with a clear verdict.
+ * `via` is the discovery source that found the widget for the interaction that was actually attempted
+ * (`"light-dom" | "frame-tree" | "cdp-pierce"`), or `null` when no control was needed/found. It is the
+ * honest record of *how* the widget was located: on a Cloudflare page whose widget lives in a closed
+ * shadow root, `"frame-tree"` is the expected value where the light DOM finds nothing.
  */
 export async function settleShield(page, {
   status = null,
@@ -488,6 +492,9 @@ export async function settleShield(page, {
   const startedAt = Date.now();
   const deadline = startedAt + timeoutMs;
   const performed = [];
+  // Discovery source of the control that was actually used. Reported so a later run says which path found
+  // the widget instead of re-deriving "nothing was there".
+  let discoveryVia = null;
   let last = await readShieldObservation(page, { status });
   let lastSignature = signatureOf(last.verdict);
   let lastChangeAt = startedAt;
@@ -515,7 +522,8 @@ export async function settleShield(page, {
       const next = actionsForShield(last.verdict, { html: last.snapshot?.html }).find(action => !performed.includes(action));
       if (next) {
         performed.push(next);
-        await performAction(page, next, rng, last.verdict).catch(() => {});
+        const actionResult = await performAction(page, next, rng, last.verdict).catch(() => null);
+        if (actionResult && actionResult.via) discoveryVia = actionResult.via;
         last = await readShieldObservation(page, { status });
         report(`action:${next}`);
         lastSignature = signatureOf(last.verdict);
@@ -545,15 +553,40 @@ export async function settleShield(page, {
   return result(last.verdict.kind === "ok", "timeout");
 
   function result(cleared, reason) {
-    return { cleared, verdict: last.verdict, waitedMs: Date.now() - startedAt, actions: performed, reason };
+    return { cleared, verdict: last.verdict, waitedMs: Date.now() - startedAt, actions: performed, reason, via: discoveryVia };
   }
 }
 
+/**
+ * Run one planned action. Returns `{ via }` when the action located a control, so the settle result can say
+ * which discovery path found it.
+ */
 async function performAction(page, action, rng, verdict = null) {
   if (action === "click") {
+    // Prefer the locator: it keeps the cheap light-DOM query first and only escalates to the frame tree /
+    // pierced CDP when the DOM cannot see the widget (Cloudflare mounts Turnstile in a closed shadow root).
+    let located = null;
+    try {
+      located = await locateTurnstile(page);
+    } catch {
+      located = null;
+    }
+    if (located && located.found) {
+      // A found-but-not-interactive container is never clicked, exactly as before.
+      if (located.interactive && located.point) {
+        await clickPoint(page, located.point, { rng });
+        return { via: located.via || "light-dom" };
+      }
+      return { via: located.via || null };
+    }
+    // Legacy in-page finder as a last resort: the locator reports "not found" but the page may still carry a
+    // broad checkbox shape (`input[type=checkbox]`) that `locateTurnstile`'s narrower selectors reject.
     const point = await page.evaluate(findTurnstileTarget).catch(() => null);
-    if (point && typeof point.x === "number" && typeof point.y === "number") await clickPoint(page, point, { rng });
-    return;
+    if (point && typeof point.x === "number" && typeof point.y === "number") {
+      await clickPoint(page, point, { rng });
+      return { via: "light-dom" };
+    }
+    return { via: null };
   }
   if (action === "hold") {
     const point = await page.evaluate(findPressAndHoldTarget).catch(() => null);
