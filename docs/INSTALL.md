@@ -7,6 +7,9 @@
 - 固定浏览器：Chromium **r1255 / Chrome for Testing 159.0.8154.6**
 - 运行时：单文件产物内嵌 Node，**不需要预装 Node.js**；`npx` 渠道用 Node >= 20
 
+> 本页的 `lc <cmd>` 默认指已安装渠道（pkg / deb / tarball / npm-global）。源码 checkout 里
+> `lc` **不在 PATH**，规则见 §5.1：用 `npx lc <cmd>`（或 `npm run -s lc -- <cmd>`）。
+
 ## 1. 选渠道
 
 | 渠道 | 命令/文件 | 需要 root？ | 适合 |
