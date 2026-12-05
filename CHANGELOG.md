@@ -354,10 +354,15 @@ Environment: macOS arm64, Node v26.13.1, Playwright 1.65.1, Chromium 159.0.8154.
 - Canvas noise is ±1 on a few pixels; a hash-only detector still sees per-profile difference, a full pixel diff
   sees a near-identical image.
 - `cf_clearance` binding remains advisory: a matching IP/UA does not guarantee acceptance.
-- On the reported `nopecha.com/demo/cloudflare` case the remaining failure is the Turnstile widget not
-  producing a response token before the site reloads itself (`challenge-never-completed`). This build no longer
-  interferes with that exchange and reports it precisely, but it does not `eval()` challenge platform code,
-  install paid/alternate solvers or retry to force an unfinished token through.
+- On the reported `nopecha.com/demo/cloudflare` case the remaining failure is **not** the widget failing to
+  appear. Measured with the frame-tree locator: the widget is mounted inside a **closed shadow root**, is
+  reachable through `page.frames()`, is clicked successfully and reports `Verification successful. Waiting for
+  nopecha.com to respond` — and the origin still never answers. Clearance state is inconsistent between runs
+  (a frame-tree run did set `cf_clearance` and still ended on a 403), so obtaining a clearance cookie is not
+  the blocker. This build reports which discovery path found the widget (`via: light-dom | frame-tree |
+  cdp-pierce`), but it does not `eval()` challenge platform code, install paid/alternate solvers or retry to
+  force an unfinished token through. Earlier entries in this file that describe this target as
+  `challenge-never-completes` / "no interactive control" are superseded by this measurement.
 - The 12-site residential-exit benchmark was **not** re-run here (no US residential exit in this environment);
   the local Turnstile-shaped page, the live `nowsecure.nl` baseline and the unit/behaviour suites stand in for
   it. Re-run it on the acceptance box before shipping, twice in a row.
