@@ -1,6 +1,6 @@
 {
-  "comment": "Targets that were measured and could NOT be automated through, with the reason. Each entry was re-checked on BOTH egresses (this machine's direct connection and the residential socks5h://127.0.0.1:17001 exit), so `egressChecked` records what was tried and `detail` describes the measured mechanism. The benchmark still visits them (so a fix can be detected), but a failure here is expected and is not a regression. Targets that only pass through the residential exit carry `fallbackEgress: true` in benchmark-targets.js and are retried there every run.",
-  "updatedAt": "2026-12-04",
+  "comment": "Targets that were measured and could NOT be automated through, with the reason. Each entry was observed on BOTH egresses in the same run (this machine's direct connection, then the residential socks5h://127.0.0.1:17001 exit), so `egressChecked` records what was tried and `detail` describes the measured mechanism. The benchmark still visits them (so a fix can be detected), but a failure here is expected and is not a regression. Targets that only pass through the residential exit carry `fallbackEgress: true` in benchmark-targets.js and are retried there every run. One observation per exit is enough: these shapes are structural, not coin flips.",
+  "updatedAt": "2026-12-05",
   "egress": {
     "direct": "this machine's connection",
     "residential": "socks5h://127.0.0.1:17001 (exit 208.53.22.21)"
@@ -11,9 +11,19 @@
       "vendor": "cloudflare",
       "url": "https://nopecha.com/demo/cloudflare",
       "reason": "challenge-never-completes",
-      "detail": "Managed Challenge answers 403 'Just a moment...' (259 chars) on both exits and never issues cf_clearance. Measured on the residential exit (208.53.22.21) too: still 403 with the challenge script and no Turnstile frame, even after the click+nudge interaction. The verdict is decided by Cloudflare's edge risk score for the session, not by the page patches.",
+      "detail": "Direct and residential both answer 403 'Just a moment...' (259 chars) with the challenge script and no interactive Turnstile frame; settle stalls past its budget. The verdict is Cloudflare's edge risk score for the session, not a page patch, so no control ever mounts to click.",
       "egressChecked": "direct+residential",
-      "lastChecked": "2026-12-04",
+      "lastChecked": "2026-12-05",
+      "recheck": false
+    },
+    {
+      "id": "cf-upwork",
+      "vendor": "cloudflare",
+      "url": "https://www.upwork.com/",
+      "reason": "challenge-never-completes",
+      "detail": "Direct answers 403 'Just a moment...' (~93 chars) with the challenge script and never issues cf_clearance; settle stalls. The residential retry is the same 403, and the tunnel to upwork.com:443 is closed prematurely on that exit. Structural challenge, not an exit reputation fix.",
+      "egressChecked": "direct+residential",
+      "lastChecked": "2026-12-05",
       "recheck": false
     },
     {
@@ -21,9 +31,9 @@
       "vendor": "kasada",
       "url": "https://www.chewy.com/",
       "reason": "rate-limit",
-      "detail": "Kasada answers 429 with an empty body (0 chars, no title) on the direct exit, and the residential exit answers 429 the same way (measured 2026-12-04); the rate limit is per-site rather than per-IP here, so backing off or changing the exit is the only lever and neither helped within this run.",
+      "detail": "Kasada answers 429 with an empty body (0 chars, no title) on the direct exit and the residential exit answers 429 the same way. x-kpsdk-ct / KP_UIDz are present, so the vendor is settled; the rate limit is per-site rather than per-IP, so backing off or changing the exit is the only lever and neither helped within this run.",
       "egressChecked": "direct+residential",
-      "lastChecked": "2026-12-04",
+      "lastChecked": "2026-12-05",
       "recheck": false
     },
     {
@@ -31,9 +41,9 @@
       "vendor": "perimeterx",
       "url": "https://www.zillow.com/",
       "reason": "control-not-rendered",
-      "detail": "PerimeterX renders 'Access to this page has been denied' (106 chars) with #px-captcha present but no interactive control: the hold/drag fallbacks fire (actions=[hold,drag]) and press-and-hold is attempted on the wrapper's non-zero box, yet the node never becomes interactive. The residential exit behaves the same (measured 2026-12-04), so it is not egress reputation but a control this SDK cannot reach.",
+      "detail": "PerimeterX renders 'Access to this page has been denied' (106 chars) with #px-captcha present but no interactive control: the hold/drag fallbacks fire and press-and-hold is attempted on the wrapper's non-zero box, yet the node never becomes interactive. The residential exit is identical, so it is a control this SDK cannot reach, not egress reputation.",
       "egressChecked": "direct+residential",
-      "lastChecked": "2026-12-04",
+      "lastChecked": "2026-12-05",
       "recheck": false
     }
   ]

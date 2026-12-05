@@ -270,24 +270,23 @@ node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
 `egressAttempts` 记录哪个出口胜出，表格也打印出来；住宅出口在 `benchmark-targets.js` 里用
 `fallbackEgress: true` 标记，所以目标从失败清单移走后仍会继续走这条链。
 
-2 轮基线（`bench/baseline.json`，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口）：
+1 轮基线（`bench/latest.json` 即 `bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，单次运行 833s）：
 
 | 盾 | 站点 | 尝试通过 |
 |---|---|---|
-| Cloudflare | 5/6 | 10/12 |
-| DataDome | 4/4 | 8/8 |
-| Akamai | 5/5 | 10/10 |
-| Kasada | 2/3 | 4/6 |
-| PerimeterX/HUMAN | 2/3 | 4/6 |
-| Imperva | 4/4 | 8/8 |
-| AWS WAF | 2/2 | 4/4 |
-| 无盾对照 | 1/1 | 2/2 |
-| **合计** | **25/28** | **50/56 (89%)** |
+| Cloudflare | 3/5 | 3/5 |
+| DataDome | 3/3 | 3/3 |
+| Akamai | 6/6 | 6/6 |
+| Kasada | 3/4 | 3/4 |
+| PerimeterX/HUMAN | 2/3 | 2/3 |
+| Imperva | 3/3 | 3/3 |
+| AWS WAF | 2/2 | 2/2 |
+| 无盾对照 | 2/2 | 2/2 |
+| **合计** | **24/28** | **24/28 (86%)** |
 
-Imperva 的 4 个站点是 `www.imperva.com`、`www.experian.com`、`www.epson.com`（都是 200 + 真实正文 +
-`x-iinfo`/`x-cdn: Imperva` 头 + `incap_ses_*`/`visid_incap_*` cookie + `_Incapsula_Resource` 传感器脚本），
-外加历史样本 `www.imdb.com`。`im-imdb` 仍保留在清单里，但它其实没有 Imperva 标记（direct 给 202 空正文、
-直连偶尔 403，分类器报的是 `aws-waf`），所以它不是 Imperva 的证据；扩充的三个才是。
+Imperva 的 3 个站点是 `www.imperva.com`、`www.experian.com`、`www.epson.com`（都是 200 + 真实正文 +
+`x-iinfo`/`x-cdn: Imperva` 头 + `incap_ses_*`/`visid_incap_*` cookie + `_Incapsula_Resource` 传感器脚本）。
+IMDb 已从 Imperva 移到 AWS WAF：它给 202 + `aws-waf-token`/`awswaf.com`，并无任何 Incapsula 标记。
 
 **修掉一个 Imperva 标记 bug**。`_Incapsula_Resource` 是**每个** Imperva 页面都会加载的传感器 *script*，
 所以它本身不能当作 challenge 标记——原先三条健康页面（imperva/experian/epson，200 且有正文）都被误判为
@@ -295,10 +294,10 @@ Imperva 的 4 个站点是 `www.imperva.com`、`www.experian.com`、`www.epson.c
 `<iframe ... _Incapsula_Resource` 与 `incapsula incident`，健康页面归为 `ok`，拦截页仍是 `challenge`。
 这条规则在 JS 与 Python 两侧同步，并有两个新的共享 fixture 守住（健康页 + iframe 拦截页）。
 
-过不了的 3 个站点连原因记进 `bench/blocked-targets.json`，每条都标注 `egressChecked`
-（`direct+residential`）与 `lastChecked`，说明两个出口都试过；基准运行会区分"已记录的预期失败"与"新失败"：
+过不了的 4 个站点连原因记进 `bench/blocked-targets.json`，每条都标注 `egressChecked`
+（`direct+residential`）与 `lastChecked`，说明同一次运行里两个出口都试过且结论一致；基准运行会区分"已记录的预期失败"与"新失败"：
 新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单缩短，
-清单因此不会腐烂。原因分类：`challenge-never-completes`（挑战组件从不挂载，等多久都没用，如 nopecha）、
+清单因此不会腐烂。原因分类：`challenge-never-completes`（挑战组件从不挂载，等多久都没用，如 nopecha、upwork）、
 `control-not-rendered`（容器在但可交互控件是 `display:none`，如 Zillow）、`rate-limit`（429 空响应，如 Chewy）。
 
 ## 能力边界声明

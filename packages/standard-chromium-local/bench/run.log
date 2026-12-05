@@ -1,0 +1,3 @@
+[local-chromium proxy] TUNNEL static.cloudflareinsights.com:443 via http://127.0.0.1:7897 failed: upstream closed the tunnel before returning any data (premature EOF)
+[ 1/28 14s] cf-nowsecure r1 PASS vendor=cloudflare kind=ok status=200 chars=43
+[local-chromium proxy] TUNNEL brunhild.challenges.cloudflare.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
