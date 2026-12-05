@@ -282,7 +282,7 @@ export function getCapabilities({ env = process.env, platform = process.platform
     commands: AGENT_COMMANDS,
     blockedTargets,
     limitations: [
-      "Cloudflare Turnstile targets in blockedTargets mount inside a closed shadow root (light-DOM iframe queries see 0) and never issue cf_clearance; the verdict is the edge risk score.",
+      "Cloudflare Turnstile targets in blockedTargets mount inside a closed shadow root (light-DOM iframe queries see 0); the frame tree reaches and clicks the widget, but the origin still answers 403. cf_clearance is not the blocker: a warm profile received it and was still hard-blocked.",
       "Image-grid CAPTCHAs, reCAPTCHA audio challenges and e-mail/SMS verification are never solved.",
       "The session is one page in one context; there are no tabs, no downloads UI and no PDF viewer.",
       "Refs die on navigation (including same-document navigations that fire framenavigated). Re-run snapshot.",

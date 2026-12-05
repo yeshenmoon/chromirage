@@ -264,9 +264,10 @@ All five use the default headless session and close in `finally`.
 ## What an AI still cannot do through this layer
 
 - Pass the blocked Cloudflare Turnstile targets in `bench/blocked-targets.json`. The Turnstile widget
-  **does** mount, but inside a **closed shadow root**, so a light-DOM `querySelectorAll('iframe')`
-  returns 0 and there is no reachable control to click; the edge still issues no `cf_clearance`, so
-  the verdict stays the edge's risk score.
+  **does** mount inside a **closed shadow root**, so a light-DOM `querySelectorAll('iframe')` returns 0;
+  `page.frames()` + `frame.frameElement()` reaches and clicks it and the page reports "Verification
+  successful", but the origin still answers 403. `cf_clearance` is not the blocker: a warm persistent
+  profile received the cookie and was still hard-blocked.
 - Solve image-grid/reCAPTCHA/audio CAPTCHAs, e-mail/SMS verification, or account logins that require
   a human secret.
 - Keep multiple tabs, handle download prompts, print to PDF, or expose a browser UI.

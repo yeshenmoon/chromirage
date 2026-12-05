@@ -288,7 +288,7 @@ const result = await visitWithChallenge(page, targetUrl);
 ### 挑战页行为引擎与预设
 
 - humanMouseMove / humanHoverJitter：三次贝塞尔曲线轨迹 + 抖动 + Fitts 时长，落点带微小修正；humanScroll 是逐段递减的滚轮爆发与随机停顿；humanPause 提供思考停顿。
-- waitForClearance 轮询 cf_clearance 与页面状态；locateTurnstile 先找主文档复选框，再退到 challenges.cloudflare.com iframe，按左侧凹槽取点击点。
+- waitForClearance 轮询 cf_clearance 与页面状态；locateTurnstile 按 light-dom（主文档复选框 / widget iframe）→ frame-tree（`page.frames()` 里的 challenges.cloudflare.com iframe，能看见 closed shadow root 中的控件）→ cdp-pierce（`DOM.getDocument{pierce:true}` 找 `iframe#cf-chl-widget-*`，CDP 不可用时静默跳过）的顺序定位，结果里的 `via` 记录实际命中的路径；点击点取控件左侧凹槽。
 - solveTurnstile 只做一件事：移过去、悬停、点一下，然后继续等到放行或超时，全过程留 steps 轨迹。不接第三方求解服务。
 - challengePreset() 返回 { headless: false, xvfb: “auto”, stealth: true, fingerprint: true, webrtcLeakPrevention: true }；visitWithChallenge() 先在站点首页预热（滚动、停顿），再进目标页，遇挑战即按上述流程处理。
 - 拿到 clearance 后可用 rememberClearance(manager, name, { exitIp, userAgent }) 存进 profile；下次用 reuseClearance(manager, name, { exitIp }) 比对，出口变了自动 purge 失效（cf_clearance 与出口 IP 和 UA 绑定）。currentExitIp() 可经当前代理查出口 IP。
