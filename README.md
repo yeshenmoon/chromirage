@@ -24,6 +24,8 @@ node scripts\hello.mjs
 
 安装脚本会自动判断仓库布局（根目录有 `bin`/`workspaces` 就在根目录装，否则 `npm --prefix packages/standard-chromium-local install`）、安装与 1.65.1 锁定的 Playwright、用 Playwright 自带的安装器下载对应 Chromium 修订号（尊重 `PLAYWRIGHT_BROWSERS_PATH`），最后跑一次无头自检。重复执行是幂等的；`sh install.sh --check` 只检查不修改，`LC_JSON=1` 输出机器可解析的 JSON，`LC_AUTO_INSTALL=0` 禁止下载并给出可复制的手动命令。安装后的第一条命令 `node scripts/hello.mjs` 会在无头模式下打开 `about:blank`，输出 Chromium 路径与版本。给 AI 的完整安装契约见 [AGENTS.md](AGENTS.md)，人类快速上手见 [docs/QUICKSTART.md](docs/QUICKSTART.md)。
 
+给 AI 代理的机器协议单独成层：JS 的 `createAgentSession()`（`standard-chromium-local/agent`）和 Python 的 `create_agent_session()`（`local_chromium.agent`）返回同一套 JSON 形状（`open`/`snapshot`/`click`/`fill`/`press`/`select`/`text`/`attr`/`eval`/`screenshot`/`settle`/`capabilities`/`close`），短引用 `e1`…、导航后 `STALE_REF`、默认 headless。它只服务脚本和模型，不是桌面应用，没有 Electron、托盘或安装向导。协议表、错误码、平台矩阵见 [docs/AGENT.md](docs/AGENT.md)，可直接复制的模板见 [examples/agents](examples/agents/README.md)。
+
 ## 为 Muse 云端电脑打包
 
 在源码仓库根目录执行以下命令。构建机需要 Python 3.9 或更高版本，以及 Node.js 22.12 或更高版本和 npm。

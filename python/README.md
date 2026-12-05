@@ -9,6 +9,25 @@ python -m playwright install --no-shell chromium
 
 使用附带浏览器的 macOS 交付包时，可把 `PLAYWRIGHT_BROWSERS_PATH` 指向 App 内的 `Contents/Resources/browsers`。Python Playwright 固定为 1.65.2，对应 Chromium 修订号 1255。
 
+## AI 代理协议（仅无界面）
+
+`local_chromium.agent` 与 JavaScript 版 `agent.js` 是同一套机器协议：方法名、JSON 键、引用失效规则和 headless 规则完全一致。`create_agent_session()` 默认 `headless=True`；构造时可注入 `launch=`（页/上下文工厂）供测试使用。
+
+```python
+from local_chromium import create_agent_session
+
+session = create_agent_session()
+try:
+    print(session.open("https://example.com/"))
+    tree = session.snapshot()          # 最多 200 节点 / 20000 字节，超限 truncated=True
+    print(session.click(tree["nodes"][0]["ref"]))
+    print(session.text())
+finally:
+    session.close()
+```
+
+`headless=False` 在未设置 `LC_ALLOW_HEADFUL=1` 时抛出 `AgentError("HEADFUL_REFUSED", ...)`。Linux 无 `DISPLAY` 且已显式允许 headful 时使用 `xvfb="auto"`。导航后旧 ref 返回 `STALE_REF`（Python 同步 API 通过页面文档令牌检测，不依赖事件时机）。`settle()` 复用 `settle_shield`。协议表与错误码见仓库 `docs/AGENT.md`。
+
 ## 新建浏览器和临时上下文
 
 ```python

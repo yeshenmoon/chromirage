@@ -9,6 +9,10 @@
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
+    },
+    "./agent": {
+      "types": "./agent.d.ts",
+      "default": "./agent.js"
     }
   },
   "files": [
@@ -18,6 +22,9 @@
     "attach.js",
     "identity.js",
     "cdp-guard.js",
+    "agent.js",
+    "agent.d.ts",
+    "agent-cli.mjs",
     "proxy.js",
     "runtime.js",
     "diagnostics.js",
@@ -37,6 +44,7 @@
     "shield-wait.js",
     "benchmark.js",
     "benchmark-targets.js",
+    "bench/blocked-targets.json",
     "npm-shrinkwrap.json"
   ],
   "scripts": {

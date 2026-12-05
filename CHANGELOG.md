@@ -35,6 +35,46 @@ Everything below is **opt-in and off by default**; with every new option off the
 (asserted by tests). The binary stays the official, unmodified Playwright Chromium (chromium-1255, Chrome for
 Testing 159.0.8154.6); every change is a page init script (`addInitScript`) or a Node-side helper.
 
+### Agent protocol (machine-facing, headless-only)
+
+New `agent.js` / `agent.d.ts` / `agent-cli.mjs` (JS) and `local_chromium/agent.py` (Python) expose one
+small JSON protocol for AI-driven scripting, with identical shapes in both languages:
+
+- `open`, `snapshot`, `click`, `fill`, `press`, `select`, `text`, `attr`, `eval` (opt-in), `screenshot`,
+  `settle`, `capabilities`, `ping`, `close`.
+- Snapshot refs are short (`e1`, `e2`, …), stable inside one document, globally monotonic across
+  navigations, and validated by generation. A stale ref returns `STALE_REF` and never reaches the page.
+- Headless is the default and the only path unless `LC_ALLOW_HEADFUL=1`; `assertHeadlessSafe()` throws
+  `HEADFUL_REFUSED` before a browser is spawned. Linux without `DISPLAY` uses the existing Xvfb helper.
+- `snapshot` is capped at 200 nodes / 20,000 serialised bytes, with an explicit `truncated` marker;
+  `text` is capped at 8,000 chars and screenshots return a path, never inline bytes.
+- `agent-cli.mjs` reads newline-delimited JSON on stdin and writes exactly one JSON object per line on
+  stdout (logs on stderr only). `node agent-cli.mjs capabilities --json` prints the manifest, including
+  pinned Playwright/Chromium, platform/arch, supported vendors and `bench/blocked-targets.json`.
+- `examples/agents/` ships five runnable templates; `docs/AGENT.md` carries the schema, error codes and
+  supported platform matrix. No installer, Electron app, tray icon or window management is added.
+
+Verified end-to-end against a live local page with the real headless Chromium:
+
+```text
+> {"cmd":"open","url":"http://127.0.0.1:8731/"}
+< {"ok":true,"url":"http://127.0.0.1:8731/","status":200,"vendor":"none","challenge":{"kind":"ok","confidence":1,"embedded":false,"evidence":[]}}
+> {"cmd":"snapshot"}
+< {"ok":true,"url":"http://127.0.0.1:8731/","title":"Agent E2E","truncated":false,"nodes":[{"ref":"e1","role":"heading","name":"Agent E2E page","depth":1},{"ref":"e2","role":"textbox","name":"Your name","depth":1},{"ref":"e3","role":"button","name":"Greet","depth":1},{"ref":"e4","role":"link","name":"Go to second page","depth":1}]}
+> {"cmd":"fill","ref":"e2","text":"Ada Lovelace"}
+< {"ok":true,"changed":["e2"]}
+> {"cmd":"click","ref":"e3"}
+< {"ok":true,"changed":["e3"]}
+> {"cmd":"click","ref":"e4"}
+< {"ok":true,"changed":["e4"]}
+> {"cmd":"click","ref":"e3"}
+< {"ok":false,"error":"STALE_REF","hint":"That ref belonged to an earlier document. Run snapshot() again before acting on it."}
+> {"cmd":"snapshot"}
+< {"ok":true,"url":"http://127.0.0.1:8731/second.html","title":"Second","truncated":false,"nodes":[{"ref":"e5","role":"heading","name":"Second page","depth":1}]}
+> {"cmd":"close"}
+< {"ok":true}
+```
+
 ### Added
 
 1. **Automation-signal concealment (`stealth`)** — `launch`, `launchContext`, `launchPersistentContext` accept
