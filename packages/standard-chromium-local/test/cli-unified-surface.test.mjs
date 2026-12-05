@@ -39,4 +39,18 @@ describe("unified lc command surface", () => {
     assert.equal(await run(["connect", "--cdp", "http://127.0.0.1:1", "--vm", "me@host"], both.deps), 2);
     assert.match(both.err(), /exactly one of --cdp|--vm/);
   });
+
+  it("lc connect --vm accepts --remote-port and validates it", async () => {
+    const help = baseDeps();
+    assert.equal(await run(["connect", "--help"], help.deps), 0);
+    assert.match(help.out(), /--remote-port/);
+
+    const bad = baseDeps();
+    assert.equal(await run(["connect", "--vm", "me@host", "--remote-port", "0"], bad.deps), 2);
+    assert.match(bad.err(), /--remote-port must be an integer between 1 and 65535/);
+
+    const cdp = baseDeps();
+    assert.equal(await run(["connect", "--cdp", "http://127.0.0.1:1", "--remote-port", "9333"], cdp.deps), 2);
+    assert.match(cdp.err(), /--remote-port only applies with --vm/);
+  });
 });

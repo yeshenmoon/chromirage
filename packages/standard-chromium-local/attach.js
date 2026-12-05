@@ -198,7 +198,16 @@ export async function resolveCdpEndpoint(cdpEndpoint, { probe = defaultProbe, ti
 
 function stderrSuffix(stderrOf) {
   const text = typeof stderrOf === "function" ? stderrOf() : "";
-  return text ? ` — ${text}` : "";
+  if (!text) return "";
+  // ssh repeats per-channel errors once per probe attempt; collapse consecutive duplicates so a
+  // readiness timeout talks about the host and ports instead of 20 copies of "Connection refused".
+  const lines = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (lines[lines.length - 1] !== trimmed) lines.push(trimmed);
+  }
+  return lines.length > 0 ? ` — ${lines.join("; ")}` : "";
 }
 
 async function waitForVersion(baseUrl, { probe, timeoutMs, intervalMs = 100, child = null, stderrOf = null, what = "browser", path = "/json/version" }) {
@@ -546,14 +555,24 @@ function sshSpawnError(error, sshBinary) {
 
 function sshExitError({ code, signal, stderr, user, host, port, localPort }) {
   const detail = stderr || "no stderr output";
+  const target = `${user}@${host} (port ${port})`;
+  if (/host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|no .* host key is known|failed to add the host/i.test(detail)) {
+    return new Error(
+      `ssh host key verification failed for ${target}: ${detail}. ` +
+        "A changed key in known_hosts is refused on purpose; verify the fingerprint and remove the stale " +
+        `entry with \`ssh-keygen -R [${host}]:${port}\`.`
+    );
+  }
   if (/permission denied|publickey|authentication failed|no supported authentication/i.test(detail)) {
-    return new Error(`ssh authentication failed for ${user}@${host} (port ${port}): ${detail}`);
+    return new Error(`ssh authentication failed for ${target}: ${detail}`);
   }
   if (/address already in use|cannot listen|bind.*(?:in use|failed)|forwarding failed/i.test(detail)) {
     return new Error(`ssh could not forward local port ${localPort} (already in use?): ${detail}`);
   }
   const status = code === null || code === undefined ? signal || "unknown" : code;
-  return new Error(`ssh exited (${status}) before the tunnel was ready: ${detail}`);
+  return new Error(
+    `ssh exited (${status}) before the tunnel to ${target} was ready (local port ${localPort}): ${detail}`
+  );
 }
 
 function normalizeCdpPath(cdpPath) {
@@ -573,6 +592,11 @@ function sshArgsFor({ user, host, port, localPort, remotePort, identityFile, tim
     "ExitOnForwardFailure=yes",
     "-o",
     "BatchMode=yes",
+    // BatchMode disables prompts, so an unknown host key would otherwise abort a first connection with
+    // "Host key verification failed". accept-new trusts the key on first contact and still refuses a
+    // changed key, which is the only behaviour that makes `lc connect --vm` usable against a fresh VM.
+    "-o",
+    "StrictHostKeyChecking=accept-new",
     "-o",
     `ConnectTimeout=${Math.max(1, Math.ceil(timeout / 1000))}`,
     "-o",
@@ -580,7 +604,7 @@ function sshArgsFor({ user, host, port, localPort, remotePort, identityFile, tim
     "-o",
     "ServerAliveCountMax=3",
   ];
-  if (identityFile) args.push("-i", identityFile);
+  if (identityFile) args.push("-i", identityFile, "-o", "IdentitiesOnly=yes");
   args.push(`${user}@${host}`);
   return args;
 }
