@@ -21,6 +21,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { VERSION } from "./cli/version.js";
+import { PINNED_CHROMIUM } from "./cli/paths.js";
 import { classifyShield, SHIELD_VENDORS } from "./shields.js";
 import { settleShield } from "./shield-wait.js";
 
@@ -43,9 +44,12 @@ const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 // Versions this package pins. `readPinnedVersions()` prefers a resolved Playwright install, but a
 // checkout without `node_modules` must still be able to tell an agent which browser it would use.
+// Reuse the one pinned-browser definition instead of restating it: a Playwright bump changes
+// `PINNED_CHROMIUM` and this fallback follows automatically, so the two cannot drift apart.
 const PINNED_FALLBACK = Object.freeze({
-  browserVersion: "159.0.8154.6",
-  revision: "1255",
+  playwright: PINNED_CHROMIUM.playwright,
+  browserVersion: PINNED_CHROMIUM.version,
+  revision: PINNED_CHROMIUM.revision,
 });
 
 // The dist build replaces `__LC_BLOCKED_TARGETS__` with the JSON text of bench/blocked-targets.json.
@@ -194,14 +198,14 @@ function isNavigationRace(error) {
  *
  * @returns {{playwright:string|null, chromium:string|null, revision:string|null}}
  */
-export function readPinnedVersions() {
+export function readPinnedVersions({ resolvePlaywright = playwrightPackagePath, declaredPlaywright = readDeclaredPlaywrightVersion } = {}) {
   const fallback = {
-    playwright: readDeclaredPlaywrightVersion(),
+    playwright: declaredPlaywright(),
     chromium: PINNED_FALLBACK.browserVersion,
     revision: PINNED_FALLBACK.revision,
   };
   try {
-    const playwrightPkg = playwrightPackagePath();
+    const playwrightPkg = resolvePlaywright();
     if (!playwrightPkg) return fallback;
     const version = JSON.parse(readFileSync(playwrightPkg, "utf8")).version;
     const browsersPath = path.join(path.dirname(playwrightPkg), "..", "playwright-core", "browsers.json");
@@ -217,13 +221,15 @@ export function readPinnedVersions() {
   }
 }
 
-function readDeclaredPlaywrightVersion() {
+export function readDeclaredPlaywrightVersion({ readManifest = () => readFileSync(path.join(PACKAGE_DIR, "package.json"), "utf8") } = {}) {
   try {
-    const pkg = JSON.parse(readFileSync(path.join(PACKAGE_DIR, "package.json"), "utf8"));
-    return pkg.dependencies?.playwright ?? null;
+    const pkg = JSON.parse(readManifest());
+    if (pkg.dependencies?.playwright) return pkg.dependencies.playwright;
   } catch {
-    return null;
+    /* a bare SEA binary has no package.json staged next to it */
   }
+  // No manifest to read (single-file binary): report the version this build pins rather than null.
+  return PINNED_FALLBACK.playwright;
 }
 
 function normalizeBlockedTargets(parsed) {

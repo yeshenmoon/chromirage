@@ -12,9 +12,12 @@ import {
   dispatchCommand,
   getCapabilities,
   resolveBlockedTargets,
+  readDeclaredPlaywrightVersion,
+  readPinnedVersions,
   resolveHeadlessLaunch,
   runLineProtocol,
 } from "../agent.js";
+import { PINNED_CHROMIUM } from "../cli/paths.js";
 
 function makePage({ nodes = [], document = {}, status = 200, actStatus = "ok", text = "page text", headers = {} } = {}) {
   const listeners = new Map();
@@ -405,5 +408,37 @@ describe("line protocol", () => {
     assert.equal(bad.error, "BAD_MESSAGE");
     const missing = await dispatchCommand(session, {});
     assert.equal(missing.error, "UNKNOWN_COMMAND");
+  });
+});
+
+describe("pinned versions without a resolved Playwright install", () => {
+  // A bare checkout, a docs build, or a single-file SEA binary has no `node_modules` and no staged
+  // package.json. `pinned` must still name the browser that would be used; reporting null there
+  // tells an agent nothing about the browser it is about to drive.
+  it("falls back to the pinned browser instead of null when Playwright cannot be resolved", () => {
+    const pinned = readPinnedVersions({ resolvePlaywright: () => null });
+    assert.match(pinned.playwright, /^\d+\.\d+\.\d+/);
+    assert.match(pinned.chromium, /^\d+\.\d+\.\d+/);
+    assert.match(pinned.revision, /^\d+$/);
+  });
+
+  it("reports the pinned Playwright version when no manifest can be read", () => {
+    const declared = readDeclaredPlaywrightVersion({
+      readManifest: () => {
+        throw new Error("ENOENT: no package.json next to a bare binary");
+      },
+    });
+    assert.equal(declared, PINNED_CHROMIUM.playwright);
+  });
+
+  it("prefers the manifest's declared range over the pinned value", () => {
+    const declared = readDeclaredPlaywrightVersion({ readManifest: () => JSON.stringify({ dependencies: { playwright: "^1.70.0" } }) });
+    assert.equal(declared, "^1.70.0");
+  });
+
+  it("derives the fallback from PINNED_CHROMIUM rather than restating the version", () => {
+    const pinned = readPinnedVersions({ resolvePlaywright: () => null });
+    assert.equal(pinned.chromium, PINNED_CHROMIUM.version);
+    assert.equal(pinned.revision, PINNED_CHROMIUM.revision);
   });
 });
