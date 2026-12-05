@@ -109,9 +109,10 @@ lc version --json                                    # 版本与固定 revision
 ## 接管已开的浏览器（CDP / VM）
 
 `lc connect --cdp http://127.0.0.1:9222` 接管一个已有 `--remote-debugging-port` 的 Chrome；
-`lc connect --vm user@host[:port]` 通过 SSH 本地端口转发接管 VM 里的 Chromium。凭据、SSH
-细节与 `attach.js` 的能力边界见 [JS SDK 说明](packages/standard-chromium-local/README.md)。
-`lc bench` 同样支持 `--cdp` / `--vm`。
+`lc connect --vm user@host[:port] [--remote-port 9222]` 通过 SSH 本地端口转发接管 VM 里的
+Chromium。凭据、SSH 细节与 `attach.js` 的能力边界见
+[JS SDK 说明](packages/standard-chromium-local/README.md)，隧道语义与真实 sshd 的验证记录见
+[docs/VM.md](docs/VM.md)。`lc bench` 同样支持 `--cdp` / `--vm`。
 
 ## 固定版本与自动下载
 

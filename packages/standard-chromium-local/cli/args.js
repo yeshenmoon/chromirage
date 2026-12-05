@@ -150,6 +150,7 @@ export const COMMAND_SPECS = Object.freeze({
     options: [
       { name: "--cdp", type: "string", valueName: "URL", description: "Attach to an already-running --remote-debugging-port browser." },
       { name: "--vm", type: "string", valueName: "SPEC", description: "Attach through SSH to user@host[:port] (remote CDP port 9222)." },
+      { name: "--remote-port", type: "string", valueName: "PORT", description: "Remote Chrome debugging port behind the SSH tunnel (default: 9222)." },
       { name: "--url", type: "string", valueName: "URL", description: "URL to open (same as the positional)." },
       HELP_OPTION,
       JSON_OPTION,

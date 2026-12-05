@@ -169,7 +169,7 @@ spawn，改为在进程内调用同一个模块。
 | `lc version` | lc / Playwright / Chromium 版本。 |
 | `lc agent` | stdin/stdout 上的 NDJSON 机器协议，契约见 [docs/AGENT.md](AGENT.md)。 |
 | `lc capabilities` | 与 agent 的 `capabilities` 同一份能力清单（JSON）。 |
-| `lc connect --cdp <url>` / `--vm user@host[:port]` | 接管你启动的 Chrome 或 VM 里的 Chromium。 |
+| `lc connect --cdp <url>` / `--vm user@host[:port] [--remote-port 9222]` | 接管你启动的 Chrome 或 VM 里的 Chromium。 |
 | `lc hello` | 离线首检，等价于 `node scripts/hello.mjs`。 |
 
 **默认无头是硬性要求。** 无人值守的自动化不能弹窗抢桌面焦点、打断机器前的人。`lc launch` /
@@ -180,8 +180,10 @@ spawn，改为在进程内调用同一个模块。
 `lc agent` 与 `node packages/standard-chromium-local/agent-cli.mjs` 是同一个循环（CLI 挂载后者
 导出的 `runAgentCli`），不是两套协议。`lc connect` 只做 attach：`--cdp` 接
 `http://host:port` 或 `ws://…/devtools/browser/…`，`--vm` 通过 SSH 本地端口转发连到远端
-（默认远端 9222），打开 URL、打印解析后的 endpoint 后断开，**不会关闭不是它启动的浏览器**。
-`lc bench` 复用同一套 `attach.js`，所以 `--cdp` / `--vm` 与 `--proxy` / `--retry-via` 互斥。
+（默认远端 9222，可用 `--remote-port` 改），打开 URL、打印解析后的 endpoint 后断开，**不会关闭
+不是它启动的浏览器**。`lc bench` 复用同一套 `attach.js`，所以 `--cdp` / `--vm` 与 `--proxy` /
+`--retry-via` 互斥。VM 场景的隧道语义、三种失败模式（均已对真实 sshd 验证）见
+[docs/VM.md](VM.md)。
 
 ## 6. 浏览器下载与缓存
 
@@ -259,10 +261,12 @@ lc doctor --proxy http://127.0.0.1:8080
 lc bench --cdp http://127.0.0.1:9222 --vendor cloudflare --rounds 1
 lc bench --vm me@vm.example:2222 --vendor cloudflare --rounds 1
 lc connect --cdp http://127.0.0.1:9222 about:blank      # 只接管并打开一页
+lc connect --vm me@vm.example:2222 --remote-port 9222 about:blank
 ```
 
 `--cdp` / `--vm` 与 `--proxy` / `--retry-via` 互斥：代理由那个外部浏览器决定，lc 无法逐次替换
-出口。`--vm` 走 SSH 本地端口转发（默认远端 9222），需要本机有 `ssh`。
+出口。`--vm` 走 SSH 本地端口转发（默认远端 9222，`--remote-port` 可改），需要本机有 `ssh`；
+完整步骤与失败模式见 [docs/VM.md](VM.md)。
 
 ## 8. 故障排查
 

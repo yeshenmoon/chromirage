@@ -13,8 +13,17 @@ function usageError(message) {
   return new CliError(message, {
     code: "LC_USAGE",
     exitCode: 2,
-    fix: "lc connect --cdp http://127.0.0.1:9222 [url] | lc connect --vm user@host[:port] [url]",
+    fix: "lc connect --cdp http://127.0.0.1:9222 [url] | lc connect --vm user@host[:port] [--remote-port 9222] [url]",
   });
+}
+
+function parseRemotePort(value) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw usageError(`--remote-port must be an integer between 1 and 65535, got ${value}`);
+  }
+  return port;
 }
 
 /**
@@ -34,8 +43,12 @@ export async function runConnect({ values, positionals, json, deps }) {
   if (cdp && (values.proxy || values["retry-via"])) {
     throw usageError("--cdp attaches to an existing browser; configure the proxy on that browser instead");
   }
+  if (cdp && values.remotePort !== undefined) {
+    throw usageError("--remote-port only applies with --vm; a --cdp endpoint already includes its port");
+  }
 
   const url = normalizeUrl(positionals[0] || values.url || "about:blank");
+  const remotePort = parseRemotePort(values.remotePort);
   const attach = await import("../attach.js");
 
   let context = null;
@@ -46,8 +59,13 @@ export async function runConnect({ values, positionals, json, deps }) {
       context = await attach.connect({ cdpEndpoint: cdp, stealth: true, fingerprint: true });
     } else {
       const parsed = attach.parseVmTarget(vm);
-      target = { kind: "vm", ...parsed };
-      context = await attach.connectViaSsh({ ...parsed, stealth: true, fingerprint: true });
+      target = { kind: "vm", ...parsed, remotePort: remotePort ?? 9222 };
+      context = await attach.connectViaSsh({
+        ...parsed,
+        ...(remotePort === undefined ? {} : { remotePort }),
+        stealth: true,
+        fingerprint: true,
+      });
     }
 
     const page = await context.newPage();
