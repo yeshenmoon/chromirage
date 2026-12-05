@@ -4,9 +4,11 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { runBootstrap } from "../scripts/lib/bootstrap.mjs";
 import { detectLayout, resolveFirstCommand } from "../scripts/lib/environment.mjs";
@@ -225,4 +227,28 @@ test("first command prefers an installed lc binary when the packaging branch pro
   writeFileSync(join(binDir, "lc"), "#!/bin/sh\n");
   const layout = detectLayout(rootDir);
   assert.equal(resolveFirstCommand(layout), "./node_modules/.bin/lc");
+});
+
+// `install.sh` execs this file as `node <repo>/scripts/lib/bootstrap.mjs`. If the checkout path is a
+// symlink (macOS `/tmp` -> `/private/tmp`, or a symlinked project dir) Node real-resolves
+// `import.meta.url` but not `process.argv[1]`, so a naive string compare decides the module was
+// imported and never calls main(). The install then prints nothing and exits 0 — a silent no-op that
+// reports success. Probe with `--help`, which prints usage and exits without touching anything.
+test("the CLI still runs when the checkout path is reached through a symlink", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const script = join(here, "..", "scripts", "lib", "bootstrap.mjs");
+  const linkParent = mkdtempSync(join(tmpdir(), "lc-bootstrap-link-"));
+  const linkedRepo = join(linkParent, "repo");
+  symlinkSync(join(here, ".."), linkedRepo);
+
+  try {
+    const run = spawnSync(process.execPath, [join(linkedRepo, "scripts", "lib", "bootstrap.mjs"), "--help"], {
+      encoding: "utf8",
+      env: { ...process.env, LC_JSON: "0" },
+    });
+    assert.equal(run.status, 0);
+    assert.match(run.stdout, /usage: sh install\.sh/);
+  } finally {
+    rmSync(linkParent, { recursive: true, force: true });
+  }
 });
