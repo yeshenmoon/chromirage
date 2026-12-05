@@ -23,18 +23,31 @@ import { BENCHMARK_TARGETS } from "./benchmark-targets.js";
 import { auditAgainstBlockedList, diffSnapshots, formatSnapshotTable, permanentlyBlocked, runBenchmark } from "./benchmark.js";
 
 async function readBlockedList() {
+  // The bundled single executable has no module URL pointing at the checkout, so allow the
+  // staged install to point at its copied bench/ directory, then fall back to cwd.
+  const candidates = [];
+  if (process.env.LC_BENCH_DIR) candidates.push(resolve(process.env.LC_BENCH_DIR, "blocked-targets.json"));
   try {
-    const text = await readFile(new URL("./bench/blocked-targets.json", import.meta.url), "utf8");
-    return JSON.parse(text).blocked || [];
+    candidates.push(new URL("./bench/blocked-targets.json", import.meta.url));
   } catch {
-    return [];
+    /* import.meta.url is unavailable in some bundled builds */
   }
+  candidates.push(resolve("bench/blocked-targets.json"));
+  for (const candidate of candidates) {
+    try {
+      const text = await readFile(candidate, "utf8");
+      return JSON.parse(text).blocked || [];
+    } catch {
+      /* try the next location */
+    }
+  }
+  return [];
 }
 
 export function parseArgs(argv) {
   // Headless by default: a benchmark run opens one browser per attempt, and a visible window steals focus
   // from whatever else is on screen. Pass --headful when a site must be watched (or behaves differently).
-  const out = { mode: "sdk", rounds: 1, headless: true, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true };
+  const out = { mode: "sdk", rounds: 1, headless: true, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, cdp: null, autoSettle: true };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -54,16 +67,20 @@ export function parseArgs(argv) {
       case "--retry-via": out.retryVia = next(); break;
       case "--vendor": out.vendor = next().split(",").map(item => item.trim()).filter(Boolean); break;
       case "--egress": out.egress = next(); break;
+      case "--cdp": out.cdp = next(); break;
       case "--no-settle": out.autoSettle = false; break;
       case "--help":
       case "-h":
-        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--retry-via URL] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headful]");
+        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--cdp URL] [--retry-via URL] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headful]");
         process.exit(0);
       default:
         throw new Error(`unknown argument ${arg}`);
     }
   }
   if (!["sdk", "stock"].includes(out.mode)) throw new Error(`--mode must be sdk or stock, got ${out.mode}`);
+  if (out.cdp && (out.proxy || out.retryVia)) {
+    throw new Error("--cdp attaches to an existing browser; --proxy/--retry-via cannot be applied. Drop them or use --proxy for a managed browser.");
+  }
   return out;
 }
 
@@ -86,6 +103,22 @@ export async function makeSdkFactory(options, deps = {}) {
   return { primary: factoryFor(options.proxy), retry: options.retryVia ? factoryFor(options.retryVia) : null };
 }
 
+// Attach to an already running Chromium over CDP. Each attempt gets its own context, and the
+// connection is closed (never the remote browser process) when the page is done.
+export async function makeCdpFactory(options, deps = {}) {
+  const browserType = deps.chromium || chromium;
+  const connect = deps.connectOverCDP || browserType.connectOverCDP.bind(browserType);
+  const factory = async () => {
+    const browser = await connect(options.cdp);
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.__cdpBrowser = browser;
+    page.__context = context;
+    return page;
+  };
+  return { primary: factory, retry: null };
+}
+
 export async function makeStockFactory(options, deps = {}) {
   const browserType = deps.chromium || chromium;
   const factoryFor = proxy => async () => {
@@ -104,7 +137,10 @@ export async function makeStockFactory(options, deps = {}) {
 
 async function closePage(page) {
   try {
-    if (page.__context) await page.__context.close();
+    if (page.__cdpBrowser) {
+      await page.__context?.close();
+      await page.__cdpBrowser.close();
+    } else if (page.__context) await page.__context.close();
     else if (page.__browser) await page.__browser.close();
     else if (page.context) await page.context().close();
   } catch {
@@ -127,12 +163,16 @@ function egressLabel(url) {
   }
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
+export async function main(argv = process.argv.slice(2)) {
+  const options = parseArgs(argv);
   const targets = selectTargets(options.vendor);
   if (targets.length === 0) throw new Error(`no targets for vendor(s) ${options.vendor.join(",")}`);
 
-  const factories = options.mode === "sdk" ? await makeSdkFactory(options) : await makeStockFactory(options);
+  const factories = options.cdp
+    ? await makeCdpFactory(options)
+    : options.mode === "sdk"
+      ? await makeSdkFactory(options)
+      : await makeStockFactory(options);
   const known = await readBlockedList();
 
   let done = 0;
@@ -147,7 +187,7 @@ async function main() {
     settleMs: options.settleMs,
     autoSettle: options.autoSettle,
     mode: options.mode,
-    egress: options.egress || options.proxy || process.env.BENCHMARK_EGRESS || "direct",
+    egress: options.egress || options.proxy || options.cdp || process.env.BENCHMARK_EGRESS || "direct",
     retryEgress: options.retryVia ? egressLabel(options.retryVia) : null,
     blockedIds: new Set(known.map(item => item.id)),
     onResult: ({ target, round, record }) => {

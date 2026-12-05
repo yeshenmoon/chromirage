@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.3.0 — installable CLI and single-file distributions
+
+The product is now installable without cloning the repo or running `npm install`: every release ships a
+Node SEA single-file `lc` for five targets, native installers around it, and a Chromium bootstrap that
+downloads and verifies the pinned r1255 build on first use.
+
+### Added
+
+- **`lc` CLI** (`bin`: `lc`, `chromium-local`) with `launch`, `bench`, `doctor`, `install-browser`,
+  `version` and `uninstall`; every command has `--help`, `--json`, non-zero exit codes and a
+  copy-pasteable `fix:` line. Global `--json`/`--help`/`--version` work before or after the command.
+  `lc bench` forwards to the existing `benchmark-cli.mjs` (child process for the npm channel, in-process
+  module for SEA) instead of reimplementing it.
+- **Single-file builds** via `scripts/build-dist.mjs`: esbuild bundle → Node v26.14.0 SEA blob → postject,
+  for `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64` (`.exe`), plus a portable
+  `lc-1.3.0.cjs` for Node >= 20. Playwright stays external next to the binary (`lib/lc/node_modules`,
+  `LC_LIB_DIR` override) with a clear `Playwright runtime not found` error.
+- **Installers**: macOS `.pkg` (pkgbuild/productbuild, `--prefix`, optional Developer ID signing via
+  `LC_CODESIGN_IDENTITY` / `LC_INSTALLER_IDENTITY`), Linux `.deb` + `install.sh` + `docker/Dockerfile`,
+  Windows `.zip` + `install.ps1`, and a root `package.json` with `bin` for `npx standard-chromium-local`.
+  Pure-JS ustar/ar writers make `.tar.gz` and `.deb` without requiring `dpkg-deb` or a Linux host.
+- **Chromium bootstrap**: pinned r1255 / 159.0.8154.6 is verified by executing `--version`; missing
+  browsers are downloaded on first `launch` after a `cdn.playwright.dev` reachability probe, gated by
+  `--yes` / `LC_AUTO_INSTALL=1` and cancellable with `--no-install` / `LC_AUTO_INSTALL=0`. `lc doctor`
+  stays read-only unless `--install` is passed. Cache lives under the standard `ms-playwright` root.
+- **Uninstall**: `lc uninstall --dry-run` lists only lc-owned paths (binary, r1255 browser directories,
+  config/profiles) with sizes; `--yes` removes them, with `--keep-browser` / `--keep-config` opt-outs.
+- **Verification and docs**: `scripts/verify-dist.mjs` checks archives, `SHA256SUMS` and `manifest.json`
+  (which records executed vs only-built targets); `docs/INSTALL.md`, `RELEASE.md` and the rewritten
+  README cover all five channels, proxy env vars, headless servers/containers, signing and troubleshooting.
+- **Tests**: 32 test files including CLI argument parsing, five-target artifact mapping, doctor PASS/FAIL
+  and fix text, consent-gate behaviour, stable `--json`, uninstall dry-run, and benchmark passthrough;
+  heavy operations are injected, so CI needs no network or browser.
+
+### Changed
+
+- Version 1.3.0 in the root package, `packages/standard-chromium-local`, `cli/version.js` and
+  `python/pyproject.toml`; the build refuses to run when those disagree or when Playwright's bundled
+  `browsers.json` drifts from the r1255 pin.
+- Python remains SDK-only; the `lc` CLI ships with the JS package/release artifacts.
+
 ## 1.2.0 (unreleased) — anti-detection layers on top of 1.1.0
 
 Everything below is **opt-in and off by default**; with every new option off the arguments passed to

@@ -1,14 +1,22 @@
-# standard-chromium-local 1.1
+# standard-chromium-local 1.3
 
-用官方 Playwright 1.65.1 启动配套的 Chromium。需要 Node.js 22.12 或以上版本。
+用官方 Playwright 1.65.1 启动固定版本 Chromium（r1255 / 159.0.8154.6）。SDK 需要 Node.js 20
+或以上；安装包内的 `lc` 单文件产物自带 Node。
 
 ## 安装和导入
 
-在独立项目中使用随附的本地 npm 包。桌面包的示例目录已经备好模块和浏览器，运行时沿用随包示例设置的 `PLAYWRIGHT_BROWSERS_PATH`。自己安装 SDK 时，可用以下命令下载 Chromium。
+最低摩擦的方式是直接用 CLI，它会自动下载并校验固定浏览器，不需要手动 `playwright install`：
 
 ```sh
-npm install ./standard-chromium-local-1.1.0.tgz
-npx playwright install --no-shell chromium
+npx standard-chromium-local@1.3.0 doctor
+npx standard-chromium-local@1.3.0 launch https://example.com
+```
+
+作为库安装：
+
+```sh
+npm install standard-chromium-local@1.3.0   # 或 npm install ./standard-chromium-local-1.3.0.tgz
+npx standard-chromium-local install-browser   # 固定 r1255；不要用 playwright install 代替
 ```
 
 ESM 可用 `import { launch, launchContext, launchPersistentContext } from "standard-chromium-local"`。CommonJS 可用 `const { launchContext } = require("standard-chromium-local")`。随附的本地 `cloakbrowser` 兼容包支持同样三个入口。

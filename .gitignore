@@ -17,3 +17,5 @@ storage-state.json
 profiles/
 task-profile/
 Local Chromium Profile/
+.cache/
+*.tgz
