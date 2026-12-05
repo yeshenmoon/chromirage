@@ -1,10 +1,9 @@
 // Cross-shield benchmark runner.
 //
 // One target per attempt: navigate, settle, observe, classify the shield, judge whether the page is
-// usable. The default is a single round (`DEFAULT_ROUNDS = 1`): one visit per target is enough to record
-// the measured shield and a pass/fail verdict. `--rounds N` still repeats a target N times for callers who
-// want to see the swing (the `nopecha` runs in this repo move from 0/5 to 3/3 within minutes), and every
-// pass rate is expressed against the rounds actually run.
+// usable. Each target is repeated `rounds` times because shield verdicts swing with exit reputation and
+// timing (the `nopecha` runs in this repo swing from 0/5 to 3/3 within minutes), so a single run must
+// never be read as a pass rate; the default is 2. Every pass rate is expressed against the rounds run.
 //
 // `runBenchmark()` is pure orchestration: the caller passes a `createPage` factory, so the same code
 // drives the SDK, stock Playwright (a control), or a mock in tests.
@@ -14,7 +13,7 @@
 
 import { classifyShield, isShielded } from "./shields.js";
 
-export const DEFAULT_ROUNDS = 1;
+export const DEFAULT_ROUNDS = 2;
 export const DEFAULT_SETTLE_MS = 12_000;
 export const DEFAULT_NAV_TIMEOUT_MS = 45_000;
 

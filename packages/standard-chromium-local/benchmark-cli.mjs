@@ -34,7 +34,7 @@ async function readBlockedList() {
 export function parseArgs(argv) {
   // Headless by default: a benchmark run opens one browser per attempt, and a visible window steals focus
   // from whatever else is on screen. Pass --headful when a site must be watched (or behaves differently).
-  const out = { mode: "sdk", rounds: 1, headless: true, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true };
+  const out = { mode: "sdk", rounds: 2, headless: true, settleMs: 12000, out: null, baseline: null, proxy: null, retryVia: null, vendor: null, egress: null, autoSettle: true };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {

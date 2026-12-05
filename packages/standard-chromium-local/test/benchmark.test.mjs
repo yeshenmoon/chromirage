@@ -506,8 +506,8 @@ describe("benchmark targets", () => {
     assert.equal(BENCHMARK_TARGETS.length, 28);
   });
 
-  it("defaults to a single round so one observation settles the verdict", () => {
-    assert.equal(DEFAULT_ROUNDS, 1);
+  it("defaults to two rounds so a flaky site is not judged on one observation", () => {
+    assert.equal(DEFAULT_ROUNDS, 2);
   });
 });
 

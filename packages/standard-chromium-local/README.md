@@ -250,12 +250,13 @@ actionsForShield({ vendor: "datadome", kind: "challenge" }, { html });
 perimeterx → `["hold","drag"]`，datadome → 有滑块时 `["drag","scroll"]` 否则 `["scroll"]`，
 imperva → `["scroll"]`，其余 → `["nudge"]`）。动作找不到控件是无害的空操作。
 
-**基准**。`benchmark-cli.mjs` 覆盖 9 家厂商的 28 个落地页，默认每站跑 1 轮（单次观测即定论），用
-`classifyShield` 加"页面是否有真实内容"双重判定。**默认 headless**：每次尝试都在后台静默跑，不弹窗口、
-不抢焦点；只有某个站点在 headless 下行为确实不同时才用 `--headful` 单独跑，并在报告里注明。
+**基准**。`benchmark-cli.mjs` 覆盖 8 类盾 + 2 个无盾对照的 28 个落地页，默认每站跑 2 轮（单轮波动大：
+`nopecha` 曾在几分钟内从 0/5 变 3/3），用 `classifyShield` 加"页面是否有真实内容"双重判定。**默认 headless**：
+每次尝试都在后台静默跑，不弹窗口、不抢焦点；只有某个站点在 headless 下行为确实不同时才用 `--headful`
+单独跑，并在报告里注明。
 
 ```sh
-node benchmark-cli.mjs                                   # SDK 模式，1 轮，headless
+node benchmark-cli.mjs                                   # SDK 模式，2 轮，headless
 node benchmark-cli.mjs --mode stock                      # 原版 Playwright 作对照
 node benchmark-cli.mjs --headful                         # 需要看窗口时才开（默认 headless）
 node benchmark-cli.mjs --no-settle                       # 只看第一眼，不做处置
@@ -265,24 +266,51 @@ node benchmark-cli.mjs --retry-via socks5h://127.0.0.1:17001  # 失败时换住�
 node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
 ```
 
+表格新增 `seen` 列：它是该站各轮里主导的分类器判定（`observedVendor`），若与手写 `vendor` 标签不一致会加 `!`
+并在表格下方打印 `WARNING: label/observation drift`。这样上游换盾、或标签写错，都会在输出里显形而不是静默通过。
+
+**重标定（2026-12-05）**。原先按手写 `vendor` 分桶，但分类器只做一次观测，两者对 `bench/baseline.json` 有 5 处
+不一致。现在每个目标都以 3 次加载的**结构性证据**（请求路径、全局对象、vendor cookie/header）为准重标：
+
+| 目标 | 旧标签 | 实测真值 | 决定性证据 |
+|---|---|---|---|
+| `ak-asos`（asos.com，原 `ks-etsy-adjacent`） | kasada | **akamai** | `x-akamai-transformed` + `_abck`/`ak_bmsc`/`bm_sz`，3 次加载均无 Kasada 痕迹 |
+| `ks-footlocker`（原 `dd-footlocker`） | datadome | **kasada** | 加载 `/149e9513-01fa-4fb0-aad4-566afd725d1b/.../p.js`、`window.KPSDK` 存在 |
+| `ks-twitch`（原 `aws-twitch`） | aws-waf | **kasada** | 请求 `k.twitchcdn.net/149e9513-.../p.js`、`window.KPSDK`、`KP_UIDz-ssn` |
+| `aws-imdb`（原 `im-imdb`） | imperva | **aws-waf** | `aws-waf-token` cookie + `awswaf.com` 挑战主机，无任何 Incapsula 痕迹 |
+| `none-discord-status`（原 `cf-discord-status`） | cloudflare | **none** | 3 次加载 200、`server: AtlassianEdge`，无 Cloudflare/Kasada/其它盾标记 |
+
+另有 `ak-nike`：同时有 Akamai cookie 与 `api.nike.com` 上的 Kasada 脚本，分类器判为 akamai，故留在 Akamai 组
+（不再当作 Kasada 样本）；`ak-adobe` 只发 `akamai-*` 响应头、不设 `_abck`，分类器现在靠 `akamai-grn` /
+`akamai-cache-status` 头也能认出 Akamai。
+
+**Kasada 标记收紧**。原先「单个 `KP_UIDz` cookie」即可给 0.7 置信度、`html: /kpsdk/i` 也过宽。现在 Kasada 的
+**强证据**必须是结构性的：`x-kpsdk`/`x-kasada`（含 `x-kpsdk-ct`/`x-kpsdk-cd`）响应头、`x-kpsdk-ct`/`x-kpsdk-cd`
+HTML 标记、Kasada 脚本路径 `149e9513-01fa-4fb0-aad4-566afd725d1b` 或 `kasada-config.js`（含子资源请求 URL，
+所以 Twitch 那种"只在请求里出现"的证据也能认出）。裸 `KP_UIDz` cookie 权重降为 1（单凭它只有 0.55 置信度，
+低于竞争的 Akamai 组合），裸 `kpsdk` 子串降为 weak（只能算"嵌入了某厂商"）。`ks-ticketmaster`/`ks-chewy`/
+`ks-footlocker`/`ks-twitch` 仍判 kasada，`aws-hypebeast`/`aws-imdb` 仍判 aws-waf。
+
 **出口救援**。`--retry-via <proxy-url>` 让每个「像是出口问题」的尝试换一个出口再跑一次：`kind: "rate-limit"`、
 导航报错/连接被关、以及已记录目标的 `block`（403/429）或未消解的 `challenge`。每次尝试的 `egressUsed` /
 `egressAttempts` 记录哪个出口胜出，表格也打印出来；住宅出口在 `benchmark-targets.js` 里用
 `fallbackEgress: true` 标记，所以目标从失败清单移走后仍会继续走这条链。
 
-1 轮基线（`bench/latest.json` 即 `bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，单次运行 909s）：
+2 轮基线（`bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，56 次尝试）：
 
-| 盾 | 站点 | 尝试通过 |
+| 盾（按重标后的真值分组） | 站点 | 尝试通过 |
 |---|---|---|
-| Cloudflare | 3/5 | 3/5 |
-| DataDome | 3/3 | 3/3 |
-| Akamai | 6/6 | 6/6 |
-| Kasada | 3/4 | 3/4 |
-| PerimeterX/HUMAN | 2/3 | 2/3 |
-| Imperva | 3/3 | 3/3 |
-| AWS WAF | 2/2 | 2/2 |
-| 无盾对照 | 2/2 | 2/2 |
-| **合计** | **24/28** | **24/28 (86%)** |
+| Cloudflare | 3/5 | 6/10 |
+| DataDome | 3/3 | 6/6 |
+| Akamai | 6/6 | 12/12 |
+| Kasada | 3/4 | 6/8 |
+| PerimeterX/HUMAN | 2/3 | 4/6 |
+| Imperva | 3/3 | 6/6 |
+| AWS WAF | 2/2 | 4/4 |
+| 无盾对照 | 2/2 | 4/4 |
+| **合计** | **24/28** | **48/56 (86%)** |
+
+过不了的是 4 个站点，原因记进 `bench/blocked-targets.json`（见下）。`vendorDrift` 为空，说明 28 个标签都与实测一致。
 
 Imperva 的 3 个站点是 `www.imperva.com`、`www.experian.com`、`www.epson.com`（都是 200 + 真实正文 +
 `x-iinfo`/`x-cdn: Imperva` 头 + `incap_ses_*`/`visid_incap_*` cookie + `_Incapsula_Resource` 传感器脚本）。
