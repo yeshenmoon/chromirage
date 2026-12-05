@@ -1,3 +1,51 @@
+[ 1/32 18s] cf-nowsecure r1 PASS vendor=cloudflare kind=ok status=200 chars=43
+[local-chromium proxy] TUNNEL brunhild.challenges.cloudflare.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
+[ 2/32 93s] cf-nopecha r1 fail vendor=cloudflare kind=challenge status=403 chars=259 egress=socks 127.0.0.1:17001
+[local-chromium proxy] TUNNEL fonts.googleapis.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[ 3/32 147s] cf-sneakernews r1 PASS vendor=cloudflare kind=ok status=200 chars=3384 egress=socks 127.0.0.1:17001
+[ 4/32 163s] cf-fanatical r1 PASS vendor=cloudflare kind=ok status=200 chars=3650
+[local-chromium proxy] TUNNEL brunhild.challenges.cloudflare.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
+[local-chromium proxy] TUNNEL upwork.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[ 5/32 238s] cf-upwork r1 fail vendor=cloudflare kind=challenge status=403 chars=93 egress=socks 127.0.0.1:17001
+[local-chromium proxy] TUNNEL www.gstatic.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
+[local-chromium proxy] TUNNEL www.googletagservices.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[ 6/32 292s] ks-ticketmaster r1 PASS vendor=kasada kind=ok status=200 chars=4000 egress=socks 127.0.0.1:17001
+[local-chromium proxy] TUNNEL cloudflare.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[ 7/32 364s] ks-chewy r1 fail vendor=kasada kind=rate-limit status=429 chars=0 egress=socks 127.0.0.1:17001
+[local-chromium proxy] TUNNEL ad.doubleclick.net:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
+[local-chromium proxy] TUNNEL ad.doubleclick.net:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[ 8/32 396s] ks-footlocker r1 PASS vendor=kasada kind=ok status=200 chars=4000 egress=socks 127.0.0.1:17001
+[ 9/32 412s] ks-twitch r1 PASS vendor=kasada kind=ok status=200 chars=1986
+[10/32 428s] dd-hermes r1 PASS vendor=datadome kind=ok status=200 chars=3263
+[11/32 445s] dd-vinted r1 PASS vendor=datadome kind=ok status=200 chars=2181
+[local-chromium proxy] TUNNEL accounts.google.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[12/32 502s] dd-etsy r1 PASS vendor=datadome kind=ok status=200 chars=1922 egress=socks 127.0.0.1:17001
+[13/32 518s] ak-aircanada r1 PASS vendor=akamai kind=ok status=200 chars=1680
+[14/32 534s] ak-bestbuy r1 PASS vendor=akamai kind=ok status=200 chars=222
+[15/32 549s] ak-adobe r1 PASS vendor=akamai kind=ok status=200 chars=4000
+[16/32 567s] ak-asos r1 PASS vendor=akamai kind=ok status=200 chars=1195
+[17/32 584s] ak-nike r1 PASS vendor=akamai kind=ok status=200 chars=4000
+[local-chromium proxy] TUNNEL portal.brandlock.io:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
+[local-chromium proxy] TUNNEL rlftd.staples.com:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[18/32 618s] ak-staples r1 PASS vendor=akamai kind=ok status=200 chars=2160 egress=socks 127.0.0.1:17001
+[19/32 635s] px-walmart r1 PASS vendor=perimeterx kind=ok status=200 chars=2213
+[local-chromium proxy] TUNNEL dvp.px-cloud.net:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
+[local-chromium proxy] TUNNEL collector-pxhyx10rg3.px-cloud.net:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel before returning any data (premature EOF)
+[local-chromium proxy] TUNNEL collector-pxhyx10rg3.px-client.net:443 via socks5h://127.0.0.1:17001 failed: upstream closed the tunnel while a client request was awaiting a response (premature EOF)
+[20/32 703s] px-zillow r1 fail vendor=perimeterx kind=challenge status=403 chars=106 egress=socks 127.0.0.1:17001
+[21/32 719s] px-fiverr r1 PASS vendor=perimeterx kind=ok status=200 chars=3999
+[22/32 735s] im-imperva r1 PASS vendor=imperva kind=ok status=200 chars=4000
+[23/32 754s] im-experian r1 PASS vendor=imperva kind=ok status=200 chars=2980
+[24/32 775s] im-epson r1 PASS vendor=imperva kind=ok status=200 chars=1290
+[25/32 791s] aws-hypebeast r1 PASS vendor=aws-waf kind=ok status=202 chars=4000
+[26/32 807s] aws-imdb r1 PASS vendor=aws-waf kind=ok status=202 chars=2312
+[27/32 823s] su-sucuri r1 PASS vendor=sucuri kind=ok status=200 chars=4000
+[28/32 841s] su-themehigh r1 PASS vendor=sucuri kind=ok status=200 chars=4000
+[29/32 864s] f5-purdue r1 PASS vendor=bigip kind=ok status=200 chars=3809
+[30/32 883s] f5-census r1 PASS vendor=bigip kind=ok status=200 chars=4000
+[31/32 902s] none-discord-status r1 PASS vendor=none kind=ok status=200 chars=1436
+[32/32 928s] none-scratch r1 PASS vendor=none kind=ok status=200 chars=2012
+
 target                 vendor       seen         pass     egress         kinds                          title
 cf-nowsecure           cloudflare   cloudflare   1/1      direct         ok                             nowsecure.nl
 cf-nopecha             cloudflare   cloudflare   0/1      socks 127.0.0.1:17001 challenge                      Just a moment...
@@ -8,7 +56,7 @@ ks-ticketmaster        kasada       kasada       1/1      socks 127.0.0.1:17001 
 ks-chewy               kasada       kasada       0/1      socks 127.0.0.1:17001 rate-limit                     
 ks-footlocker          kasada       kasada       1/1      socks 127.0.0.1:17001 ok                             Sneakers, Apparel & More | Foot Locker
 ks-twitch              kasada       kasada       1/1      direct         ok                             Twitch
-dd-hermes              datadome     datadome     1/1      socks 127.0.0.1:17001 ok                             The official Hermes online store | Hermès USA
+dd-hermes              datadome     datadome     1/1      direct         ok                             The official Hermes online store | Hermès USA
 dd-vinted              datadome     datadome     1/1      direct         ok                             Vinted | Sell and buy clothes, shoes and accessories
 dd-etsy                datadome     datadome     1/1      socks 127.0.0.1:17001 ok                             Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone
 ak-aircanada           akamai       akamai       1/1      direct         ok                             Edition
@@ -43,3 +91,13 @@ overall: 28/32 targets solved, 28/32 attempts (88%)
   sucuri       2/2 targets, 2/2 attempts
   bigip        2/2 targets, 2/2 attempts
   none         2/2 targets, 2/2 attempts
+
+expected failures (documented in bench/blocked-targets.json):
+  cf-nopecha (cloudflare) turnstile-verified-no-clearance :: Just a moment...
+  cf-upwork (cloudflare) turnstile-verified-no-clearance :: Just a moment...
+  ks-chewy (kasada) kasada-429-challenge :: 
+  px-zillow (perimeterx) control-not-cleared :: Access to this page has been denied
+
+wrote /Users/yelaifengyusheng/Documents/local-chromium/local-chromium/packages/standard-chromium-local/bench/latest.json
+
+no per-target change vs bench/baseline.json

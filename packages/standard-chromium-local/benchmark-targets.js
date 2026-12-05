@@ -23,6 +23,11 @@ export const BENCHMARK_TARGETS = Object.freeze([
   { id: "cf-upwork", vendor: "cloudflare", url: "https://www.upwork.com/", expect: "status", fallbackEgress: true },
 
   // --- Kasada (all four load the /149e9513-.../p.js script and expose window.KPSDK) ---
+  // Chewy is dual-layer: Akamai serves the edge and the branded 403 error page (`server: AkamaiNetStorage`,
+  // Akamai reference id), while Kasada issues the actual 429 challenge (`x-kpsdk-ct`, `KP_UIDz`, ips.js).
+  // The label is Kasada because that is the challenge the SDK must clear; a stock Playwright browser is
+  // stopped at Akamai's edge before Kasada ever runs, which is why a stock-mode control can classify the
+  // same target as Akamai. Re-verified 2026-12-05 on direct + residential with raw headers.
   { id: "ks-ticketmaster", vendor: "kasada", url: "https://www.ticketmaster.com/", expect: "status", fallbackEgress: true },
   { id: "ks-chewy", vendor: "kasada", url: "https://www.chewy.com/", expect: "status", fallbackEgress: true },
   { id: "ks-footlocker", vendor: "kasada", url: "https://www.footlocker.com/", expect: "status", fallbackEgress: true },

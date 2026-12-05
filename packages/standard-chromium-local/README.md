@@ -389,6 +389,10 @@ HTML 标记、Kasada 脚本路径 `149e9513-01fa-4fb0-aad4-566afd725d1b` 或 `ka
 | **合计** | **28/32** | **28/32 (88%)** |
 
 过不了的是 4 个站点，原因记进 `bench/blocked-targets.json`（见下）。`vendorDrift` 为空，说明 32 个标签都与实测一致。
+`ks-chewy` 的 stock 对照会被判成 `akamai`：stock 浏览器先被 Akamai 边缘用 `server: AkamaiNetStorage`
+的 403 错误页挡住（分类器只看到这一个 header，置信度 0.7），而 SDK 路径拿到的是 Kasada 的 429 挑战
+（`x-kpsdk-ct`、`KP_UIDz`、`149e9513-.../ips.js`）。Akamai 是 CDN/边缘，Kasada 才是决定放行的机器人
+管理厂商，所以目标标签保持 `kasada`；两条路径的原始证据见 `bench/blocked-targets.json`。
 十家厂商现在每家都有真实站点而不是只有合成 fixture：Sucuri 是 `sucuri.net`、`themehigh.com`（200 +
 `x-sucuri-id`/`x-sucuri-cache` + `server: Sucuri/Cloudproxy`），F5 BIG-IP 是 `purdue.edu`、`census.gov`
 （`TS01*` + `BIGipServer`/`TSPD_101` 传感器对）。F5 的两个不只是负载均衡持久化 cookie：给这两个站加
@@ -404,11 +408,14 @@ IMDb 已从 Imperva 移到 AWS WAF：它给 202 + `aws-waf-token`/`awswaf.com`�
 `<iframe ... _Incapsula_Resource` 与 `incapsula incident`，健康页面归为 `ok`，拦截页仍是 `challenge`。
 这条规则在 JS 与 Python 两侧同步，并有两个新的共享 fixture 守住（健康页 + iframe 拦截页）。
 
-过不了的 4 个站点连原因记进 `bench/blocked-targets.json`，每条都标注 `egressChecked`
-（`direct+residential`）与 `lastChecked`，说明同一次运行里两个出口都试过且结论一致；基准运行会区分"已记录的预期失败"与"新失败"：
-新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单缩短，
-清单因此不会腐烂。原因分类：`challenge-never-completes`（挑战组件从不挂载，等多久都没用，如 nopecha、upwork）、
-`control-not-rendered`（容器在但可交互控件是 `display:none`，如 Zillow）、`rate-limit`（429 空响应，如 Chewy）。
+过不了的 4 个站点连原因记进 `bench/blocked-targets.json`，每条都带 `evidence`（具体状态码/响应头/DOM 观测）、
+`egressChecked` 与 `lastChecked`。2026-12-05 的攻击复核把两个 Cloudflare 站分别在本机直连、美国住宅
+（208.53.22.21）和香港住宅（14.198.50.95）三个出口各测一次，结论一致；基准运行会区分"已记录的预期失败"
+与"新失败"：新失败让 `--baseline` 以退出码 1 失败，已记录的失败不算回归；若某站开始通过，也会提示把清单
+缩短，清单因此不会腐烂。原因分类：`turnstile-verified-no-clearance`（Turnstile 实际挂在 closed shadow root
+里、并能点出 "Verification successful"，但 origin/clearance 始终不返回，如 nopecha、upwork）、
+`control-not-cleared`（`#px-captcha` 已渲染且 530x100 可见，3.2s 按住后仍不通过，如 Zillow）、
+`kasada-429-challenge`（429 是 Kasada 的挑战响应而不是限流，带 `x-kpsdk-ct`/`KP_UIDz` 与 `ips.js`，如 Chewy）。
 
 ## 能力边界声明
 
