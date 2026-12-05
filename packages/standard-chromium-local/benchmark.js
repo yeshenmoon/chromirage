@@ -199,13 +199,6 @@ export function judgeObservation(observation, target) {
  * Does this outcome look like the *exit* is the problem rather than the page?
  *
  * These are the shapes a different egress can fix: a rate limit, a transport failure (the origin closed or
- * refused the connection), or an edge block with 403/429 where the site never even offered a challenge. A
- * block *with* a challenge script is a page problem, so it is not re-tried on another exit.
- */
-/**
- * Does this outcome look like the *exit* is the problem rather than the page?
- *
- * These are the shapes a different egress can fix: a rate limit, a transport failure (the origin closed or
  * refused the connection), an edge block with 403/429 where the site never even offered a challenge, or a
  * challenge that ran out of time without clearing. Measured on this repo, the same Cloudflare/Kasada/
  * DataDome interstitials clear immediately from a residential exit.

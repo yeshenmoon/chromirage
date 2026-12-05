@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-05T10:04:37.463Z",
-  "startedAt": "2026-12-05T09:49:32.019Z",
+  "generatedAt": "2026-12-05T10:20:03.928Z",
+  "startedAt": "2026-12-05T10:04:54.553Z",
   "mode": "sdk",
   "rounds": 1,
   "egress": "direct",
@@ -172,7 +172,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 21453
+            "waitedMs": 20360
           },
           "observable": {
             "status": 403,
@@ -334,7 +334,7 @@
               "click",
               "nudge"
             ],
-            "waitedMs": 22274
+            "waitedMs": 21234
           },
           "observable": {
             "status": 403,
@@ -449,7 +449,7 @@
             "cleared": false,
             "reason": "stalled",
             "actions": [],
-            "waitedMs": 16054
+            "waitedMs": 16127
           },
           "observable": {
             "status": 429,
@@ -550,7 +550,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2087,
+            "chars": 1984,
             "title": "Twitch",
             "finalUrl": "https://www.twitch.tv/",
             "navigationError": null,
@@ -581,9 +581,7 @@
           "confidence": 1,
           "evidence": [
             "header x-datadome",
-            "cookie datadome",
-            "html /captcha-delivery\\.com/i",
-            "html /geo\\.captcha-delivery\\.com/i"
+            "cookie datadome"
           ],
           "egressUsed": "direct",
           "egressAttempts": [
@@ -598,7 +596,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3263,
+            "chars": 3273,
             "title": "The official Hermes online store | Hermès USA",
             "finalUrl": "https://www.hermes.com/us/en/",
             "navigationError": null,
@@ -643,7 +641,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3112,
+            "chars": 3103,
             "title": "Vinted | Sell and buy clothes, shoes and accessories",
             "finalUrl": "https://www.vinted.com/",
             "navigationError": null,
@@ -696,7 +694,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1934,
+            "chars": 1948,
             "title": "Etsy - Shop for handmade, vintage, custom, and unique gifts for everyone",
             "finalUrl": "https://www.etsy.com/",
             "navigationError": null,
@@ -729,8 +727,8 @@
             "header x-akamai-transformed",
             "header akamai-grn",
             "header server ~ /akamai/i",
-            "cookie bm_sz",
-            "cookie _abck"
+            "cookie _abck",
+            "cookie bm_sz"
           ],
           "egressUsed": "direct",
           "egressAttempts": [
@@ -745,11 +743,11 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 40,
-            "title": "Book Flights Online | Air Canada",
-            "finalUrl": "https://www.aircanada.com/home/jp/ja/aco/flights",
+            "chars": 1680,
+            "title": "Edition",
+            "finalUrl": "https://www.aircanada.com/#/",
             "navigationError": null,
-            "contentOk": false,
+            "contentOk": true,
             "httpOk": true,
             "shielded": false
           }
@@ -839,7 +837,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 4000,
+            "chars": 3999,
             "title": "Adobe: Creative, marketing and document management solutions",
             "finalUrl": "https://www.adobe.com/",
             "navigationError": null,
@@ -995,7 +993,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2160,
+            "chars": 1973,
             "title": "Staples® Official Online Store",
             "finalUrl": "https://www.staples.com/",
             "navigationError": null,
@@ -1025,9 +1023,9 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [
-            "cookie _pxhd",
             "cookie _px3",
             "cookie pxcts",
+            "cookie _pxhd",
             "html /perimeterx/i",
             "html /_pxAppId/i"
           ],
@@ -1044,7 +1042,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 2197,
+            "chars": 1974,
             "title": "Walmart | Save Money. Live better.",
             "finalUrl": "https://www.walmart.com/",
             "navigationError": null,
@@ -1104,7 +1102,7 @@
               "hold",
               "drag"
             ],
-            "waitedMs": 19110
+            "waitedMs": 19179
           },
           "observable": {
             "status": 403,
@@ -1162,7 +1160,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 3999,
+            "chars": 4000,
             "title": "Fiverr | Freelance services marketplace | Find top global talent",
             "finalUrl": "https://www.fiverr.com/",
             "navigationError": null,
@@ -1408,11 +1406,11 @@
           "settled": null,
           "observable": {
             "status": 202,
-            "chars": 2180,
+            "chars": 0,
             "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
             "finalUrl": "https://www.imdb.com/",
             "navigationError": null,
-            "contentOk": true,
+            "contentOk": false,
             "httpOk": true,
             "shielded": false
           }
@@ -1438,17 +1436,10 @@
           "vendorMatched": true,
           "confidence": 1,
           "evidence": [],
-          "egressUsed": "socks 127.0.0.1:17001",
+          "egressUsed": "direct",
           "egressAttempts": [
             {
               "egress": "direct",
-              "passed": false,
-              "kind": "ok",
-              "status": null,
-              "navigationError": "page.goto: net::ERR_CONNECTION_CLOSED at https://discordstatus.com/\nCall log:\n  - navigating to \"https://discordstatus.com/\", waiting until \"domcontentloaded\"\n"
-            },
-            {
-              "egress": "socks 127.0.0.1:17001",
               "passed": true,
               "kind": "ok",
               "status": 200,
@@ -1501,7 +1492,7 @@
           "settled": null,
           "observable": {
             "status": 200,
-            "chars": 1906,
+            "chars": 1922,
             "title": "Scratch - Imagine, Program, Share",
             "finalUrl": "https://scratch.mit.edu/",
             "navigationError": null,

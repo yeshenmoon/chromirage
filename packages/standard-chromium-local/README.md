@@ -270,7 +270,7 @@ node benchmark-cli.mjs --out bench/latest.json --baseline bench/baseline.json
 `egressAttempts` 记录哪个出口胜出，表格也打印出来；住宅出口在 `benchmark-targets.js` 里用
 `fallbackEgress: true` 标记，所以目标从失败清单移走后仍会继续走这条链。
 
-1 轮基线（`bench/latest.json` 即 `bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，单次运行 833s）：
+1 轮基线（`bench/latest.json` 即 `bench/baseline.json`，headless，macOS 本机直连 + `--retry-via socks5h://127.0.0.1:17001` 住宅出口，单次运行 909s）：
 
 | 盾 | 站点 | 尝试通过 |
 |---|---|---|
