@@ -172,6 +172,64 @@ describe("proxy bridge error tracking and upstream state", () => {
       target.server.close();
     }
   });
+
+  it("does not record bridge-teardown or client-abort closes as upstream tunnel failures", async () => {
+    // Regression: every benchmark attempt used to end with a burst of "premature EOF" TUNNEL errors
+    // produced by closing the bridge (browser already dead) while tunnels were mid-exchange. Those
+    // closes are ours; only an upstream that dies while the client is alive is a failure.
+    const relayProxy = await startSocks5();
+    // Accepts TCP and never answers, so the client stays "awaiting a response". Accepted sockets
+    // are tracked and destroyed on close(): the toy SOCKS relay in the harness does not always
+    // propagate a destroyed upstream side, and server.close() would otherwise wait forever.
+    const silentSockets = new Set();
+    const silent = await new Promise(resolve => {
+      const server = net.createServer(sock => {
+        silentSockets.add(sock);
+        sock.on("close", () => silentSockets.delete(sock));
+      });
+      server.listen(0, "127.0.0.1", () => resolve(server));
+    });
+    const silentPort = silent.address().port;
+    const bridge = await bridgeFor(relayProxy.url);
+    const client = net.connect(bridge.port, "127.0.0.1");
+    client.on("error", () => {});
+    const openTunnel = sock => new Promise(resolve => {
+      sock.on("data", chunk => {
+        if (/^HTTP\/1\.1 200/.test(chunk.toString("latin1"))) {
+          sock.write("hello");
+          resolve();
+        }
+      });
+      sock.write(`CONNECT 127.0.0.1:${silentPort} HTTP/1.1\r\nHost: x\r\n\r\n`);
+    });
+    let second = null;
+    try {
+      await openTunnel(client);
+      await new Promise(resolve => setTimeout(resolve, 150));
+
+      // (a) the client aborts mid-request (Chromium cancelled it / the browser died): not a failure
+      client.resetAndDestroy();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      assert.equal(bridge.getDiagnostics().errorCount, 0, "a client-side reset is not an upstream tunnel failure");
+
+      // (b) bridge.close() while another tunnel is mid-exchange: our own teardown, not a failure
+      second = net.connect(bridge.port, "127.0.0.1");
+      second.on("error", () => {});
+      await openTunnel(second);
+      await bridge.close();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const diag = bridge.getDiagnostics();
+      assert.equal(diag.errorCount, 0, "closing the bridge must not fabricate premature-EOF tunnel errors");
+      assert.equal(diag.recentErrors.length, 0);
+    } finally {
+      client.destroy();
+      if (second) second.destroy();
+      await bridge.close();
+      for (const sock of silentSockets) sock.destroy();
+      await new Promise(resolve => silent.close(resolve));
+      await relayProxy.close();
+    }
+  });
   it("records a proxy that dies while a tunnel is idle once a live probe confirms it is gone", async () => {
     const socks = await startSocks5();
     const target = await startEchoTarget();

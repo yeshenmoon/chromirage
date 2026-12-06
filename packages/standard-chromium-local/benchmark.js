@@ -42,11 +42,32 @@ export async function observeTarget(page, {
   // twitch loads /149e9513-.../p.js from k.twitchcdn.net while the page body carries no marker. Watch
   // request URLs so the classifier sees the same structural evidence a human in DevTools would.
   const subresourceUrls = [];
+  // #region agent log
+  const dbgNet = [];
+  const dbgReq = [];
+  const dbgNav = [];
+  const dbgCookieT = [];
+  let dbgDocGen = 0;
+  let dbgStop = false;
+  // #endregion
   if (page && typeof page.on === "function") {
     try {
       page.on("request", request => {
         try {
           const href = request.url();
+          // #region agent log
+          if (dbgReq.length < 60) {
+            // Headers are the only place a Kasada solution (x-kpsdk-cd) or a PX beacon payload shows up;
+            // a URL-only record cannot distinguish "collector never ran" from "collector ran but was ignored".
+            const rq = typeof request.headers === "function" ? request.headers() : {};
+            dbgReq.push({
+              m: request.method(), u: href.slice(0, 220), t: Date.now(),
+              rt: typeof request.resourceType === "function" ? request.resourceType() : "",
+              pd: typeof request.postData === "function" && request.postData() ? String(request.postData()).length : 0,
+              kct: rq["x-kpsdk-ct"] ? 1 : 0, kcd: rq["x-kpsdk-cd"] ? 1 : 0,
+            });
+          }
+          // #endregion
           if (subresourceUrls.length < 200 && !href.startsWith("data:") && !href.startsWith("blob:")) {
             subresourceUrls.push(href.slice(0, 300));
           }
@@ -57,7 +78,88 @@ export async function observeTarget(page, {
     } catch {
       /* page double without events */
     }
+    // #region agent log
+    try {
+      page.on("response", res => {
+        try {
+          const req = res.request();
+          const u = String(res.url()).slice(0, 220);
+          const st = res.status();
+          const rt = typeof req.resourceType === "function" ? req.resourceType() : "";
+          // #region agent log
+          // Record EVERY document navigation regardless of status: a successful 200 reload after a
+          // challenge is the whole point of the exercise and must not be invisible.
+          if (rt === "document" && dbgNav.length < 30) dbgNav.push({ u, st, t: Date.now() });
+          // #endregion
+          const interesting = /chl|kpsdk|ips\.js|px-captcha|px-client|px-cloud|collector|challenge|clearance|cdn-cgi/i.test(u);
+          if (dbgNet.length < 60 && (st >= 400 || interesting)) {
+            const h = typeof res.headers === "function" ? res.headers() : {};
+            dbgNet.push({
+              m: req.method(), u, st,
+              mit: h["cf-mitigated"] || null, srv: h["server"] || null,
+              kct: h["x-kpsdk-ct"] || null, kcd: h["x-kpsdk-cd"] || null, kr: h["x-kpsdk-r"] || null,
+            });
+          }
+        } catch {
+          /* response object may be gone */
+        }
+      });
+    } catch {
+      /* page double without events */
+    }
+    // #region agent log
+    try {
+      // Counts main-document replacements: if the pointer probe saw 0 events but the document was
+      // replaced, the events landed on the PREVIOUS document and the empty result means nothing.
+      page.on("framenavigated", frame => {
+        try {
+          if (frame === page.mainFrame()) dbgDocGen += 1;
+        } catch {
+          /* frame may be gone */
+        }
+      });
+    } catch {
+      /* page double without events */
+    }
+    try {
+      // A shield cannot clear if its telemetry POST never lands. Failures here (premature EOF from the
+      // tunnel) are invisible in the response log because no response is ever produced.
+      page.on("requestfailed", req => {
+        try {
+          const u = String(req.url()).slice(0, 200);
+          if (dbgNet.length < 60 && /collector|px-client|px-cloud|cdndex|kpsdk|challenges\.cloudflare/i.test(u)) {
+            const err = typeof req.failure === "function" ? req.failure() : null;
+            dbgNet.push({ m: req.method(), u, st: "FAILED", mit: null, srv: null, kct: null, kcd: null, kr: (err && err.errorText) || "unknown" });
+          }
+        } catch {
+          /* request object may be gone */
+        }
+      });
+    } catch {
+      /* page double without events */
+    }
+    // #endregion
   }
+  // #region agent log
+  // Sample the cookie jar for the whole attempt: WHEN a clearance token appears is the difference
+  // between "challenge never resolved" and "resolved but we stopped looking too early".
+  const dbgSampler = (async () => {
+    while (!dbgStop && dbgCookieT.length < 40) {
+      try {
+        const list = await page.context().cookies();
+        dbgCookieT.push({
+          t: Date.now(),
+          names: list
+            .filter(c => /^(cf_|__cf|_px|px|KP_|bm_|akaalb)/i.test(c.name))
+            .map(c => `${c.name}:${String(c.value || "").length}`),
+        });
+      } catch {
+        /* page/context may be gone */
+      }
+      await new Promise(resolve => setTimeout(resolve, 1_500));
+    }
+  })();
+  // #endregion
   try {
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: navTimeoutMs });
     if (response && typeof response.status === "function") {
@@ -67,6 +169,39 @@ export async function observeTarget(page, {
   } catch (error) {
     navigationError = String((error && error.message) || error).slice(0, 300);
   }
+  // #region agent log
+  const dbgPtr = [];
+  if (page && typeof page.evaluate === "function") {
+    try {
+      await page.evaluate(() => {
+        if (window.__lcDbgPtr) return;
+        const cap = [];
+        window.__lcDbgPtr = cap;
+        const pick = t => {
+          const id = t && t.id ? "#" + t.id : "";
+          const cls = t && t.className && typeof t.className === "string" ? "." + t.className.split(/\s+/).filter(Boolean).slice(0, 2).join(".") : "";
+          return ((t && t.tagName ? t.tagName.toLowerCase() : "?") + id + cls).slice(0, 80);
+        };
+        for (const ev of ["pointerdown", "pointermove", "pointerup", "mousedown", "touchstart", "touchmove", "touchend"]) {
+          window.addEventListener(ev, e => {
+            // Moves matter only in aggregate. The discrete press/release events are what prove a hold
+            // actually happened and where it landed, so keep every one of those and count the moves.
+            if (ev === "pointermove" || ev === "touchmove") {
+              cap.moves = (cap.moves || 0) + 1;
+              return;
+            }
+            if (cap.length >= 60) return;
+            const tgt = e.target;
+            cap.push({ ev, tgt: pick(tgt), px: e.pointerType || "", b: e.buttons, x: Math.round(e.clientX), y: Math.round(e.clientY), t: Date.now() });
+          }, true);
+        }
+        cap.moves = 0;
+      });
+    } catch {
+      /* page may have closed */
+    }
+  }
+  // #endregion
   if (settleMs > 0) {
     try {
       await page.waitForTimeout(settleMs);
@@ -103,6 +238,54 @@ export async function observeTarget(page, {
   }
 
   const cookies = await readCookieNames(page, snapshot.url || url);
+  // #region agent log
+  const dbg = (hypothesisId, location, message, data) => {
+    fetch("http://127.0.0.1:7431/ingest/ec018c0a-aa2b-467c-a56a-eda3b923d2f3", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "ba69ac" },
+      body: JSON.stringify({ sessionId: "ba69ac", runId: "attack-2", hypothesisId, location, message, data, timestamp: Date.now() }),
+    }).catch(() => {});
+  };
+  try {
+    dbgStop = true;
+    await dbgSampler.catch(() => {});
+    let dbgPtrData = null;
+    if (page && typeof page.evaluate === "function") {
+      try {
+        dbgPtrData = await page.evaluate(() => {
+          const cap = window.__lcDbgPtr;
+          if (!cap) return null;
+          return { moves: cap.moves || 0, events: cap.slice(0, 60) };
+        });
+      } catch {
+        dbgPtrData = null;
+      }
+    }
+    let dbgKas = null;
+    if (page && typeof page.evaluate === "function") {
+      try {
+        dbgKas = await page.evaluate(() => ({
+          KPSDK: typeof window.KPSDK,
+          ips: typeof window.__ipsLoaded !== "undefined" ? String(window.__ipsLoaded) : "n/a",
+          keys: Object.keys(window).filter(k => /^kpsdk|^px|^_px/i.test(k)).slice(0, 12),
+        }));
+      } catch {
+        dbgKas = null;
+      }
+    }
+    const tail = (s) => String(s || "").slice(0, 200);
+    // #region agent log
+    dbg("A|B", "benchmark.js:observeTarget/net", "challenge-related + >=400 responses", { n: dbgNet.length, dbgNet });
+    dbg("A|B", "benchmark.js:observeTarget/nav", "ALL document navigations (status + order)", { n: dbgNav.length, dbgNav });
+    dbg("A|B", "benchmark.js:observeTarget/head", "final status + deny-layer headers", { status, cfMitigated: headers["cf-mitigated"] || null, server: headers["server"] || null, finalUrl: tail(snapshot.url), title: tail(snapshot.title), navErr: tail(navigationError) });
+    dbg("D", "benchmark.js:observeTarget/cookie", "clearance-cookie timeline (1.5s samples)", { samples: dbgCookieT.length, first: dbgCookieT[0] || null, last: dbgCookieT[dbgCookieT.length - 1] || null, dbgCookieT: dbgCookieT.slice(0, 12) });
+    dbg("C", "benchmark.js:observeTarget/ptr", "discrete press/release events + move count", { events: dbgPtrData ? dbgPtrData.events.length : 0, moves: dbgPtrData ? dbgPtrData.moves : 0, docGen: dbgDocGen, dbgPtrData: dbgPtrData ? dbgPtrData.events : null, text: tail(snapshot.text) });
+    dbg("E", "benchmark.js:observeTarget/kas", "Kasada collector state + x-kpsdk-cd request", { kas: dbgKas, ipsRequested: (subresourceUrls || []).some(u => /ips\.js/i.test(u)), kpsdkReqs: dbgReq.filter(r => r.kct || r.kcd || /ips\.js/i.test(r.u)).map(r => ({ m: r.m, u: r.u.slice(-70), st: r.rt, pd: r.pd, kct: r.kct, kcd: r.kcd })) });
+    // #endregion
+  } catch {
+    /* instrumentation must never break a run */
+  }
+  // #endregion
   return { status, headers, cookies, snapshot, navigationError, settled, resources };
 }
 

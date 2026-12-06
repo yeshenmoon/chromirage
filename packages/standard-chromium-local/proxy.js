@@ -1133,9 +1133,16 @@ function bridgeSockets(clientSocket, upstreamSocket, clientHead, upstreamExtra, 
     if (!clientSocket.destroyed) clientSocket.destroy();
     if (!upstreamSocket.destroyed) upstreamSocket.destroy();
   };
-  clientSocket.on("close", () => {
+  // A FIN or a reset from the client (Chromium cancelled the request, the browser died) is a
+  // client-initiated teardown: whatever the upstream does afterwards is expected, never a failure.
+  // Marking this on `end`/`error` too matters because the upstream's close event can race (and win
+  // against) the client socket's own close during teardown.
+  const markClientGone = () => {
     clientClosed = true;
-  });
+  };
+  clientSocket.on("close", markClientGone);
+  clientSocket.on("end", markClientGone);
+  clientSocket.on("error", markClientGone);
   clientSocket.on("data", chunk => {
     clientBytes += chunk.length;
     awaitingResponse = true;
@@ -1146,8 +1153,17 @@ function bridgeSockets(clientSocket, upstreamSocket, clientHead, upstreamExtra, 
   });
   clientSocket.on("error", tearDown);
   upstreamSocket.on("error", err => {
-    report(new Error(`upstream connection reset mid-tunnel: ${err?.code || err?.message || err}`));
+    // A write into an upstream that already finished (trailing TLS close_notify after a complete
+    // exchange surfaces as EPIPE / ERR_STREAM_WRITE_AFTER_END) is tunnel end-of-life, not a reset
+    // mid-exchange. Only report failures that actually interrupted pending or unanswered work.
+    if (awaitingResponse || upstreamBytes === 0) {
+      report(new Error(`upstream connection reset mid-tunnel: ${err?.code || err?.message || err}`));
+    }
     tearDown();
+  });
+  upstreamSocket.on("end", () => {
+    // The upstream half-closed: stop forwarding client bytes into it (they would only EPIPE).
+    clientSocket.unpipe(upstreamSocket);
   });
   upstreamSocket.on("close", () => {
     if (clientBytes > 0 && upstreamBytes === 0) {
@@ -1210,6 +1226,7 @@ export async function startProxyBridge({
   let activeHttpIndex = 0;
   let activeHttpsIndex = 0;
   let failovers = 0;
+  let bridgeClosing = false;
   const recentErrors = [];
   let lastError = null;
   let errorCount = 0;
@@ -1240,6 +1257,11 @@ export async function startProxyBridge({
   };
 
   const recordProxyError = ({ kind, target, upstream, err, failedOverTo = null, upstreamCount = 0 }) => {
+    // Closing the bridge tears down every live tunnel by destroying its sockets. Those closes are
+    // our own doing (typically right after the browser they served has exited) and must not be
+    // reported as upstream failures: doing so makes every attempt look like its telemetry tunnels
+    // dropped mid-flight when nothing did.
+    if (bridgeClosing) return;
     const upstreamLabel = describeUpstream(upstream);
     const message = err?.message || String(err);
     const event = {
@@ -1710,6 +1732,7 @@ export async function startProxyBridge({
     },
     close() {
       closing ??= new Promise(resolve => {
+        bridgeClosing = true;
         for (const socket of sockets) {
           socket.destroy();
         }

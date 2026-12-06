@@ -75,11 +75,12 @@ export function parseArgs(argv) {
       case "--cdp": out.cdp = next(); break;
       case "--vm": out.vm = next(); break;
       case "--vendor": out.vendor = next().split(",").map(item => item.trim()).filter(Boolean); break;
+      case "--only": out.only = next().split(",").map(item => item.trim()).filter(Boolean); break;
       case "--egress": out.egress = next(); break;
       case "--no-settle": out.autoSettle = false; break;
       case "--help":
       case "-h":
-        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--proxy URL] [--retry-via URL] [--cdp URL] [--vm user@host[:port]] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headful]");
+        console.log("usage: node benchmark-cli.mjs [--mode sdk|stock] [--rounds N] [--vendor a,b] [--only id,id] [--proxy URL] [--retry-via URL] [--cdp URL] [--vm user@host[:port]] [--out FILE] [--baseline FILE] [--settle MS] [--no-settle] [--headful]");
         process.exit(0);
       default:
         throw new Error(`unknown argument ${arg}`);
@@ -190,9 +191,19 @@ async function closePage(page) {
   }
 }
 
-function selectTargets(vendors) {
-  if (!vendors || vendors.length === 0) return [...BENCHMARK_TARGETS];
-  return BENCHMARK_TARGETS.filter(target => vendors.includes(target.vendor));
+function selectTargets(vendors, only) {
+  let list = [...BENCHMARK_TARGETS];
+  // `--only` wins over `--vendor`: it names exact target ids, so an attack run can spend its budget on
+  // the few sites under investigation instead of re-testing every page that shares a vendor.
+  if (only && only.length > 0) {
+    const wanted = new Set(only);
+    list = list.filter(target => wanted.has(target.id));
+    const missing = only.filter(id => !list.some(target => target.id === id));
+    if (missing.length > 0) throw new Error(`--only: unknown target id(s): ${missing.join(", ")}`);
+    return list;
+  }
+  if (!vendors || vendors.length === 0) return list;
+  return list.filter(target => vendors.includes(target.vendor));
 }
 
 function egressLabel(url) {
@@ -208,7 +219,7 @@ function egressLabel(url) {
 export async function main(argv = process.argv.slice(2), { env = process.env, platform = process.platform } = {}) {
   const options = parseArgs(argv);
   assertHeadlessSafe({ headless: options.headless, env, platform });
-  const targets = selectTargets(options.vendor);
+  const targets = selectTargets(options.vendor, options.only);
   if (targets.length === 0) throw new Error(`no targets for vendor(s) ${options.vendor.join(",")}`);
 
   const factories = options.cdp || options.vm

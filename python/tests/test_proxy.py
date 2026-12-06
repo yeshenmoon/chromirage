@@ -4,6 +4,7 @@ import os
 import socket
 import struct
 import threading
+import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import urlsplit
@@ -686,6 +687,111 @@ class ProxyResilienceTests(unittest.TestCase):
                 backup_srv.close()
                 echo_srv.close()
         finally:
+            if old_silent is None:
+                os.environ.pop("LOCAL_CHROMIUM_SILENT_PROXY_ERRORS", None)
+            else:
+                os.environ["LOCAL_CHROMIUM_SILENT_PROXY_ERRORS"] = old_silent
+
+    def test_teardown_and_client_abort_are_not_upstream_failures(self):
+        # Regression (mirror of test/proxy-diagnostics.test.mjs): closing the bridge while tunnels
+        # are mid-exchange is our own teardown (the browser they served is already gone) and must
+        # not fabricate "premature EOF" upstream failures; a client-side reset is a client-initiated
+        # close, not an upstream drop.
+        old_silent = os.environ.get("LOCAL_CHROMIUM_SILENT_PROXY_ERRORS")
+        os.environ["LOCAL_CHROMIUM_SILENT_PROXY_ERRORS"] = "1"
+        try:
+            stop = threading.Event()
+
+            # Silent target: accepts TCP and never answers, so the client stays awaiting a response.
+            silent_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            silent_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            silent_srv.bind(("127.0.0.1", 0))
+            silent_srv.listen(8)
+            silent_port = silent_srv.getsockname()[1]
+            held: list[socket.socket] = []
+
+            def accept_silent():
+                while not stop.is_set():
+                    try:
+                        conn, _ = silent_srv.accept()
+                    except OSError:
+                        break
+                    held.append(conn)
+
+            threading.Thread(target=accept_silent, daemon=True).start()
+
+            # Minimal upstream HTTP proxy: CONNECT dials the silent target and relays bytes.
+            proxy_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            proxy_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            proxy_srv.bind(("127.0.0.1", 0))
+            proxy_srv.listen(8)
+            proxy_port = proxy_srv.getsockname()[1]
+
+            def handle_proxy(conn: socket.socket):
+                with conn:
+                    data = b""
+                    while b"\r\n\r\n" not in data:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            return
+                        data += chunk
+                    conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    with socket.create_connection(("127.0.0.1", silent_port), timeout=5) as up:
+                        t1 = threading.Thread(target=_pump, args=(conn, up), daemon=True)
+                        t2 = threading.Thread(target=_pump, args=(up, conn), daemon=True)
+                        t1.start()
+                        t2.start()
+                        t1.join()
+                        t2.join()
+
+            def accept_proxy():
+                while not stop.is_set():
+                    try:
+                        conn, _ = proxy_srv.accept()
+                    except OSError:
+                        break
+                    threading.Thread(target=handle_proxy, args=(conn,), daemon=True).start()
+
+            threading.Thread(target=accept_proxy, daemon=True).start()
+
+            events: list[dict] = []
+            plan = resolve_proxy_plan([f"http://127.0.0.1:{proxy_port}"], allow_env=False)
+            bridge = LocalProxyBridge(plan, on_proxy_error=events.append)
+
+            def open_tunnel() -> socket.socket:
+                sock = socket.create_connection(("127.0.0.1", bridge.port), timeout=5)
+                sock.sendall(f"CONNECT 127.0.0.1:{silent_port} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+                resp = sock.recv(4096)
+                self.assertTrue(resp.startswith(b"HTTP/1.1 200 "))
+                sock.sendall(b"hello")
+                return sock
+
+            try:
+                # (a) the client aborts mid-request with a RST (browser died / request cancelled)
+                first = open_tunnel()
+                time.sleep(0.15)
+                first.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                first.close()
+                time.sleep(0.25)
+                self.assertEqual(events, [], "a client-side reset is not an upstream tunnel failure")
+
+                # (b) bridge.close() while another tunnel is mid-exchange: our own teardown
+                second = open_tunnel()
+                bridge.close()
+                time.sleep(0.25)
+                self.assertEqual(events, [], "closing the bridge must not fabricate premature-EOF errors")
+                second.close()
+            finally:
+                bridge.close()
+        finally:
+            stop.set()
+            for conn in held:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+            silent_srv.close()
+            proxy_srv.close()
             if old_silent is None:
                 os.environ.pop("LOCAL_CHROMIUM_SILENT_PROXY_ERRORS", None)
             else:

@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { PINNED_CHROMIUM } from "./cli/paths.js";
 import { REGION_TIMEZONES } from "./consistency.js";
 
 export const FINGERPRINT_VERSION = 1;
@@ -32,6 +33,57 @@ const UA_TEMPLATES = Object.freeze({
 
 const NAVIGATOR_PLATFORM = Object.freeze({ darwin: "MacIntel", win32: "Win32", linux: "Linux x86_64" });
 const UA_CH_PLATFORM = Object.freeze({ darwin: "macOS", win32: "Windows", linux: "Linux" });
+
+// The GREASE brand pairing this pinned binary puts on the wire, measured with bench/cf-probe.mjs
+// ("native" run against the r1255 Chrome for Testing): `sec-ch-ua` carries "Not/A)Brand";v="8" and
+// the full-version list carries "Not/A)Brand";v="8.0.0.0". Claiming the spec's *example* string
+// ("Not_A Brand";v="99") instead is what makes an automated profile trivially greppable.
+const UA_GREASE = Object.freeze({ brand: "Not/A)Brand", shortVersion: "8", fullVersion: "8.0.0.0" });
+
+/** The full (four-part) Chromium version for the major being claimed, or a reduced fallback. */
+function fullVersionFor(major, fullVersion) {
+  const pinned = PINNED_CHROMIUM.version;
+  const pinnedMajor = pinned.split(".")[0];
+  // `Chrome/159.0.0.0` (the reduced UA form) is not a real build version; treat it as "unspecified".
+  const usable = typeof fullVersion === "string" && fullVersion.trim() && !/\.0\.0\.0$/.test(fullVersion.trim());
+  if (usable) return fullVersion.trim();
+  return String(major) === pinnedMajor ? pinned : `${major}.0.0.0`;
+}
+
+/**
+ * The one User-Agent / Client-Hints claim every layer shares.
+ *
+ * `navigator.userAgentData` (page side) and the `Sec-CH-UA*` request headers (network side, via
+ * `Network.setUserAgentOverride` in identity.js) MUST be built from this same object: the pinned
+ * browser reports `Chrome/<major>.0.0.0` in the reduced UA but the real four-part version in the
+ * high-entropy hints, and any layer that disagrees with the others is a fingerprinting signal.
+ */
+export function uaDataFor({ host, majorVersion, fullVersion } = {}) {
+  const hostKey = normalizePlatform(host) || normalizePlatform(process.platform) || "linux";
+  const major = String(majorVersion != null ? majorVersion : PINNED_CHROMIUM.version.split(".")[0]);
+  const full = fullVersionFor(major, fullVersion);
+  return {
+    brands: [
+      ["Chromium", major],
+      ["Google Chrome", major],
+      [UA_GREASE.brand, UA_GREASE.shortVersion],
+    ],
+    fullVersionList: [
+      ["Chromium", full],
+      ["Google Chrome", full],
+      [UA_GREASE.brand, UA_GREASE.fullVersion],
+    ],
+    platform: UA_CH_PLATFORM[hostKey],
+    platformVersion: hostKey === "darwin" ? "14.5.0" : hostKey === "win32" ? "10.0.0" : "6.5.0",
+    mobile: false,
+    architecture: hostKey === "darwin" ? "arm" : "x86",
+    bitness: "64",
+    model: "",
+    wow64: false,
+    formFactors: ["Desktop"],
+    uaFullVersion: full,
+  };
+}
 
 // A small, plausible hardware catalogue per host platform.
 const HARDWARE = Object.freeze({
@@ -256,7 +308,7 @@ export function deriveFingerprint({
   timezoneId,
   acceptLanguage,
   userAgent,
-  chromeVersion = "159.0.0.0",
+  chromeVersion = PINNED_CHROMIUM.version,
   overrides = {},
 } = {}) {
   if (typeof seed !== "string" || !seed) throw new TypeError("deriveFingerprint requires a seed string");
@@ -275,12 +327,19 @@ export function deriveFingerprint({
   const viewportHeight = Math.max(480, availHeight - 87);
   const viewportWidth = Math.min(screenEntry.width, 1920);
 
-  const resolvedUserAgent = userAgent && userAgent.trim()
-    ? userAgent.trim()
-    : UA_TEMPLATES[host].replace("{version}", chromeVersion);
-  const versionMatch = /Chrome\/(\d+)/.exec(resolvedUserAgent);
-  const majorVersion = versionMatch ? versionMatch[1] : chromeVersion.split(".")[0];
-  const brandBrand = host === "darwin" ? "Google Chrome" : "Google Chrome";
+  // The wire UA is the REDUCED form (`Chrome/<major>.0.0.0`) even though the hints below carry the
+  // real four-part version — that is exactly what the pinned binary does (measured with
+  // bench/cf-probe.mjs: `Chrome/159.0.0.0` on the wire, `159.0.8154.6` in fullVersionList).
+  const explicitUserAgent = userAgent && userAgent.trim() ? userAgent.trim() : "";
+  const versionMatch = /Chrome\/(\d+)/.exec(explicitUserAgent || chromeVersion);
+  const majorVersion = versionMatch ? versionMatch[1] : String(chromeVersion).split(".")[0];
+  const resolvedUserAgent = explicitUserAgent
+    ? explicitUserAgent
+    : UA_TEMPLATES[host].replace("{version}", majorVersion + ".0.0.0");
+  // A caller-supplied UA that carries a four-part version overrides the pinned one in the hints too,
+  // so the claim never contradicts the UA it ships with.
+  const explicitFullVersion = /Chrome\/(\d+\.\d+\.\d+\.\d+)/.exec(explicitUserAgent);
+  const claimFullVersion = explicitFullVersion ? explicitFullVersion[1] : chromeVersion;
 
   const languages = languagesFromAcceptLanguage(acceptLanguage, locale);
   // Pin the time zone to the language region so locale, time zone, languages and User-Agent describe one
@@ -320,19 +379,7 @@ export function deriveFingerprint({
     audioSeed: seedInt(seed, "audio"),
     fonts: [...baseFonts],
     speechVoices: voicesFor(locale, host, random),
-    uaData: {
-      brands: [
-        ["Chromium", majorVersion],
-        [brandBrand, majorVersion],
-        ["Not_A Brand", "99"],
-      ],
-      platform: UA_CH_PLATFORM[host],
-      platformVersion: host === "darwin" ? "14.5.0" : host === "win32" ? "10.0.0" : "6.5.0",
-      mobile: false,
-      architecture: host === "darwin" ? "arm" : "x86",
-      bitness: "64",
-      uaFullVersion: majorVersion + ".0.0.0",
-    },
+    uaData: uaDataFor({ host, majorVersion, fullVersion: claimFullVersion }),
   };
 }
 
@@ -582,6 +629,12 @@ function fingerprintInit(config) {
       merged.platform = String(meta.platform || (values && values.platform) || "");
       if (meta.platformVersion) merged.platformVersion = meta.platformVersion;
       if (meta.uaFullVersion) merged.uaFullVersion = meta.uaFullVersion;
+      // Real Chrome fills fullVersionList and formFactors here; leaving them empty next to a claimed
+      // full version is itself a detectable contradiction.
+      if (Array.isArray(meta.fullVersionList) && meta.fullVersionList.length > 0) {
+        merged.fullVersionList = meta.fullVersionList.map(entry => ({ brand: entry[0], version: entry[1] }));
+      }
+      if (Array.isArray(meta.formFactors)) merged.formFactors = meta.formFactors.slice();
       merged.mobile = Boolean(meta.mobile);
       merged.architecture = meta.architecture || (values && values.architecture) || "x86";
       merged.bitness = meta.bitness || (values && values.bitness) || "64";

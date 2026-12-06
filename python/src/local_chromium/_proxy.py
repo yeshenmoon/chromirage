@@ -859,6 +859,12 @@ class LocalProxyBridge:
         failed_over_to: ProxyEndpoint | None = None,
         upstream_count: int = 0,
     ) -> None:
+        # Closing the bridge tears down every live tunnel by shutting its sockets down. Those closes
+        # are our own doing (typically right after the browser they served has exited) and must not
+        # be recorded as upstream failures — mirror of the `bridgeClosing` gate in proxy.js.
+        with self._lock:
+            if self._closed:
+                return
         event: dict[str, Any] = {
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "kind": kind,
@@ -1212,6 +1218,7 @@ class LocalProxyBridge:
             "upstream_bytes": len(upstream_extra),
             "client_closed": False,
             "reported": False,
+            "upstream_done": False,
             "awaiting_response": len(client_head) > 0 and len(upstream_extra) == 0,
         }
 
@@ -1246,12 +1253,18 @@ class LocalProxyBridge:
                         data = src.recv(_COPY_BUF_SIZE)
                     except OSError as exc:
                         if from_upstream:
-                            report(f"upstream connection reset mid-tunnel: {exc}")
+                            state["upstream_done"] = True
+                            # Trailing client bytes written into a finished upstream (TLS
+                            # close_notify after a complete exchange) surface as EPIPE; only report
+                            # failures that interrupted pending or unanswered work.
+                            if state["awaiting_response"] or state["upstream_bytes"] == 0:
+                                report(f"upstream connection reset mid-tunnel: {exc}")
                         else:
                             state["client_closed"] = True
                         break
                     if not data:
                         if from_upstream:
+                            state["upstream_done"] = True
                             if state["client_bytes"] > 0 and state["upstream_bytes"] == 0:
                                 report("upstream closed the tunnel before returning any data (premature EOF)")
                             elif state["awaiting_response"]:
@@ -1268,10 +1281,16 @@ class LocalProxyBridge:
                         break
                     state["upstream_bytes" if from_upstream else "client_bytes"] += len(data)
                     state["awaiting_response"] = not from_upstream
+                    if state["upstream_done"] and not from_upstream:
+                        # The upstream finished mid-forward; stop feeding it (mirror of the Node
+                        # `clientSocket.unpipe(upstreamSocket)` on upstream end).
+                        break
                     try:
                         dst.sendall(data)
                     except OSError as exc:
-                        if not from_upstream:
+                        if not from_upstream and not state["upstream_done"] and (
+                            state["awaiting_response"] or state["upstream_bytes"] == 0
+                        ):
                             report(f"upstream connection broke while forwarding: {exc}")
                         break
             finally:

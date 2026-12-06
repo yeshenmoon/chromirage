@@ -17,7 +17,7 @@
 // gets a real verdict instead of spinning.
 
 import { classifyShield } from "./shields.js";
-import { createRng, humanHoverJitter, humanMouseMove, humanPause, humanScroll, locateTurnstile } from "./behavior.js";
+import { createRng, holdDurationMs, humanHoverJitter, humanMouseMove, humanPause, humanScroll, locateTurnstile, pressAndHoldSustain } from "./behavior.js";
 
 export const DEFAULT_SHIELD_TIMEOUT_MS = 25_000;
 export const DEFAULT_SHIELD_POLL_MS = 1_000;
@@ -63,20 +63,30 @@ export async function readShieldObservation(page, { status = null } = {}) {
  * resort instead of giving up.
  */
 function findPressAndHoldTarget() {
-  const boxOf = element => {
+  // `getBoundingClientRect()` is NOT guaranteed to return a box on this page: at least one node returns
+  // `undefined` from it, which threw `TypeError ... reading 'width'` inside `visible()` and aborted the
+  // whole search. Treat a missing box as "not laid out" instead of throwing, so one exotic node cannot
+  // take the entire control search down with it.
+  const rectOf = element => {
+    if (!element || typeof element.getBoundingClientRect !== "function") return null;
     const rect = element.getBoundingClientRect();
+    return rect && typeof rect === "object" ? rect : null;
+  };
+  const boxOf = element => {
+    const rect = rectOf(element);
+    if (!rect) return null;
     return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom };
   };
-  const clickableBox = box => box.width >= 20 && box.height >= 10;
+  const clickableBox = box => Boolean(box) && box.width >= 20 && box.height >= 10;
   const visible = element => {
     if (!element) return false;
     const style = getComputedStyle(element);
     if (style.display === "none" || style.visibility === "hidden") return false;
-    const rect = element.getBoundingClientRect();
-    return rect.width >= 20 && rect.height >= 10;
+    const rect = rectOf(element);
+    return Boolean(rect) && rect.width >= 20 && rect.height >= 10;
   };
   const pointOf = element => {
-    const rect = element.getBoundingClientRect();
+    const rect = rectOf(element) || { x: 0, y: 0, width: 0, height: 0 };
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   };
   const fromBox = (box, label, extra = {}) => ({
@@ -85,20 +95,50 @@ function findPressAndHoldTarget() {
     label,
     ...extra,
   });
-
-  // 1. The dedicated hold surface, then its inner iframe (a real button when it is visible).
+  // 1. The dedicated hold surface.
+  // Measured on the real page: `elementFromPoint` at the centre of the hold surface returns
+  // `DIV#px-captcha` itself, so that exact id IS the control. Everything else matching `*px-captcha*`
+  // is either the outer `.px-captcha-container` (its centre lands on `.px-captcha-message`) or pure
+  // decoration such as `img.px-captcha-logo` — pressing either does nothing (`_px3` never changes).
+  // Prefer the exact id before any class-based guessing.
+  const isDecorNode = node => {
+    if (!node) return true;
+    const tag = String(node.tagName || "").toLowerCase();
+    if (tag === "img" || tag === "svg" || tag === "picture" || tag === "canvas") return true;
+    return /refid|message|logo/i.test(`${String(node.className || "")} ${String(node.id || "")}`);
+  };
+  const exact = document.getElementById("px-captcha");
+  if (exact) {
+    const rect = rectOf(exact);
+    if (rect && rect.width >= 120 && rect.height >= 40) {
+      return { ...pointOf(exact), label: "px-captcha", iframe: false };
+    }
+  }
   const dedicated = Array.from(
     document.querySelectorAll(
       "#px-captcha, [id*='px-captcha'], [class~='px-captcha'], [class^='px-captcha-'], [class*='px-captcha']"
     )
   );
+  const holdCandidates = [];
   for (const host of dedicated) {
-    if (/refid|message/i.test(String(host.className || ""))) continue;
-    const frame = host.querySelector("iframe");
-    if (visible(frame)) return { ...pointOf(frame), label: "px-captcha-iframe", iframe: true };
-    if (visible(host)) {
-      return { ...pointOf(host), label: String(host.className || host.id || "px-captcha").slice(0, 40), iframe: false };
+    if (isDecorNode(host)) continue;
+    for (const node of [host, host.querySelector("iframe")]) {
+      const rect = rectOf(node);
+      // A real control is a substantial surface; the ~20x20 placeholder iframe is not.
+      if (!rect || rect.width < 120 || rect.height < 40) continue;
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      if (!hit || isDecorNode(hit)) continue;
+      holdCandidates.push({ node, area: rect.width * rect.height, iframe: node !== host });
     }
+  }
+  if (holdCandidates.length > 0) {
+    holdCandidates.sort((a, b) => a.area - b.area);
+    const best = holdCandidates[0];
+    return {
+      ...pointOf(best.node),
+      label: String(best.node.className || best.node.id || "px-captcha").slice(0, 40),
+      iframe: best.iframe,
+    };
   }
   // 1b. A non-zero box on the dedicated host is still a clickable target even when it reads as hidden.
   for (const host of dedicated) {
@@ -340,12 +380,33 @@ function findTurnstileTarget() {
 /**
  * Perform a user-like press-and-hold at `point`. PerimeterX releases on pointer-down plus a sustained hold,
  * so the hold duration is the signal and the preceding move is what makes the press look human.
+ *
+ * This delegates to `pressAndHoldSustain` — the 8-15s hold with a breathing micro-drift stream — which
+ * is what a human actually does. A short static press is its own bot signal: measured on the real
+ * widget, the target is correct and both the press and the telemetry reach PerimeterX (collector POSTs
+ * return 200), yet `_px3` never changes when the hold is only ~1.2s and perfectly still.
  */
-export async function pressAndHold(page, point, { holdMs = 1_200, rng = createRng() } = {}) {
-  await humanMouseMove(page, { x: point.x, y: point.y }, { rng });
-  await page.mouse.down();
-  await humanPause(rng, { minMs: holdMs, maxMs: holdMs + 400 });
-  await page.mouse.up();
+export async function pressAndHold(page, point, { holdMs = null, rng = createRng() } = {}) {
+  // #region agent log
+  const dbgPress = (stage, d) => {
+    fetch("http://127.0.0.1:7431/ingest/ec018c0a-aa2b-467c-a56a-eda3b923d2f3", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "ba69ac" },
+      body: JSON.stringify({ sessionId: "ba69ac", runId: "press-exec", hypothesisId: "N", location: "shield-wait.js:pressAndHold", message: stage, data: d, timestamp: Date.now() }),
+    }).catch(() => {});
+  };
+  // #endregion
+  const durationMs = Number.isFinite(holdMs) && holdMs > 0 ? holdMs : holdDurationMs({ rng: createRng(rng) });
+  const result = await pressAndHoldSustain(page, point, { durationMs, rng });
+  // #region agent log
+  dbgPress("sustained hold complete", {
+    durationMs: result.durationMs,
+    moves: result.moves,
+    x: Math.round(point.x),
+    y: Math.round(point.y),
+  });
+  // #endregion
+  return result;
 }
 
 /** Move to `point`, hover-correct, and click once. */
@@ -589,7 +650,47 @@ async function performAction(page, action, rng, verdict = null) {
     return { via: null };
   }
   if (action === "hold") {
-    const point = await page.evaluate(findPressAndHoldTarget).catch(() => null);
+    // #region agent log
+    let findErr = null;
+    // #endregion
+    const point = await page.evaluate(findPressAndHoldTarget).catch(e => {
+      // #region agent log
+      findErr = String(e && e.message ? e.message : e).slice(0, 200);
+      // #endregion
+      return null;
+    });
+    // #region agent log
+    const dbgHold = (m, d) => {
+      fetch("http://127.0.0.1:7431/ingest/ec018c0a-aa2b-467c-a56a-eda3b923d2f3", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "ba69ac" },
+        body: JSON.stringify({ sessionId: "ba69ac", runId: "hold-probe", hypothesisId: "H|C", location: "shield-wait.js:hold", message: m, data: d, timestamp: Date.now() }),
+      }).catch(() => {});
+    };
+    // `settled.actions` only records the PLAN. This is the only place that can prove whether the
+    // hold was actually dispatched, at what point, into which document, and for how long.
+    let hitAt = null;
+    if (point && typeof point.x === "number") {
+      hitAt = await page
+        .evaluate(({ x, y }) => {
+          const el = document.elementFromPoint(x, y);
+          if (!el) return null;
+          const cn = el.className && typeof el.className === "string" ? el.className : "";
+          return (el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cn ? "." + cn.split(/\s+/).filter(Boolean).join(".") : "")).slice(0, 80);
+        }, { x: point.x, y: point.y })
+        .catch(() => null);
+    }
+    dbgHold("px hold target resolution", {
+      found: Boolean(point && typeof point.x === "number"),
+      findErr,
+      label: point && point.label ? String(point.label).slice(0, 40) : null,
+      iframe: point ? Boolean(point.iframe) : null,
+      x: point ? Math.round(point.x) : null,
+      y: point ? Math.round(point.y) : null,
+      hitAt,
+      holdMsDefault: 1200,
+    });
+    // #endregion
     if (point && typeof point.x === "number" && typeof point.y === "number") await pressAndHold(page, point, { rng });
     return;
   }

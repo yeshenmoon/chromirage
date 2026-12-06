@@ -8,7 +8,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { buildCdpGuardScript, describeCdpGuard } from "./cdp-guard.js";
-import { buildFingerprintScript, resolveFingerprint, summarizeFingerprint, userAgentFor } from "./fingerprint.js";
+import { buildFingerprintScript, resolveFingerprint, summarizeFingerprint, uaDataFor, userAgentFor } from "./fingerprint.js";
 import { buildStealthScript } from "./stealth.js";
 import { mergeHeaders } from "./runtime.js";
 
@@ -18,6 +18,21 @@ function acceptLanguageOf(headers) {
     if (key.toLowerCase() === "accept-language") return String(value);
   }
   return undefined;
+}
+
+/**
+ * Chromium re-serialises the CDP accept-language override with its own per-tag `;q=` suffixes, so
+ * the override must carry the RAW tag list: feeding it an already q-suffixed header doubles every
+ * quality value on the wire (measured: `en-SG,en;q=0.9;q=0.9,...`).
+ */
+function rawAcceptLanguageOf(headers) {
+  const header = acceptLanguageOf(headers);
+  if (!header) return undefined;
+  const tags = header
+    .split(",")
+    .map(part => part.split(";")[0].trim())
+    .filter(Boolean);
+  return tags.length ? tags.join(",") : undefined;
 }
 
 function deHeadlessUserAgent(userAgent) {
@@ -30,19 +45,30 @@ function hostOf(platform) {
 }
 
 function userAgentMetadataFor(userAgent, host) {
-  const major = (/Chrome\/(\d+)/.exec(String(userAgent || "")) || [null, "159"])[1];
+  const major = (/Chrome\/(\d+)/.exec(String(userAgent || "")) || [])[1];
+  // One claim builder for every layer (see fingerprint.js `uaDataFor`): the page-side
+  // navigator.userAgentData patch and the network-side Sec-CH-UA* headers must not diverge.
+  return uaDataFor({ host, majorVersion: major });
+}
+
+/**
+ * The CDP `Network.setUserAgentOverride` shape of one uaData claim: brands and fullVersionList are
+ * `{brand, version}` objects on the wire and inside CDP, but `[brand, version]` pairs in the
+ * fingerprint record.
+ */
+function cdpUserAgentMetadata(uaData) {
+  const pairs = list => (Array.isArray(list) ? list.map(entry => ({ brand: entry[0], version: entry[1] })) : undefined);
   return {
-    brands: [
-      ["Chromium", major],
-      ["Google Chrome", major],
-      ["Not_A Brand", "99"],
-    ],
-    platform: host === "darwin" ? "macOS" : host === "win32" ? "Windows" : "Linux",
-    platformVersion: host === "darwin" ? "14.5.0" : host === "win32" ? "10.0.0" : "6.5.0",
-    mobile: false,
-    architecture: host === "darwin" ? "arm" : "x86",
-    bitness: "64",
-    uaFullVersion: major + ".0.0.0",
+    brands: pairs(uaData.brands),
+    fullVersionList: pairs(uaData.fullVersionList),
+    platform: String(uaData.platform || ""),
+    platformVersion: String(uaData.platformVersion || ""),
+    architecture: uaData.architecture || "x86",
+    model: uaData.model || "",
+    mobile: Boolean(uaData.mobile),
+    bitness: uaData.bitness || "64",
+    wow64: Boolean(uaData.wow64),
+    formFactors: Array.isArray(uaData.formFactors) ? [...uaData.formFactors] : ["Desktop"],
   };
 }
 
@@ -190,17 +216,86 @@ export function preparePageIdentity({
   // This is a launch switch, not a JS patch: worker `navigator.userAgent` stays self-consistent without
   // touching `WorkerNavigator.prototype`.
   const launchArgs = typeof settings.userAgent === "string" ? ["--user-agent=" + settings.userAgent] : [];
-  return { scripts, stealth: stealthOption, fingerprint, cdpGuard: cdpGuardOption, launchArgs, webrtcPolicy: null };
+  // The one UA / Client-Hints claim for the network stack. Playwright derives its own
+  // `userAgentMetadata` from the User-Agent *string* (platformVersion parsed out of
+  // "Mac OS X 10_15_7", architecture guessed from "Intel", empty brand / full-version lists), which
+  // puts Sec-CH-UA* headers on the wire that contradict navigator.userAgentData. One
+  // `Network.setUserAgentOverride` per page (see installUserAgentOverrides) fixes the request
+  // headers and the JS surface from the same record, and its `acceptLanguage` also keeps the
+  // navigation request's Accept-Language identical to the subresource one.
+  const userAgentOverride =
+    userAgentData && typeof settings.userAgent === "string"
+      ? {
+          userAgent: settings.userAgent,
+          acceptLanguage: rawAcceptLanguageOf(settings.extraHTTPHeaders),
+          platform: record ? record.platform : navigatorPlatformFor(host),
+          userAgentMetadata: cdpUserAgentMetadata(userAgentData),
+        }
+      : null;
+  return { scripts, stealth: stealthOption, fingerprint, cdpGuard: cdpGuardOption, launchArgs, webrtcPolicy: null, userAgentOverride };
 }
 
 export async function installInitScripts(context, prepared) {
-  if (!context || typeof context.addInitScript !== "function" || !prepared || !prepared.scripts.length) return;
-  for (const script of prepared.scripts) {
-    try {
-      await context.addInitScript(script);
-    } catch {
-      // A context that is already closed needs no scripts.
+  if (!context || !prepared) return;
+  if (typeof context.addInitScript === "function") {
+    for (const script of prepared.scripts || []) {
+      try {
+        await context.addInitScript(script);
+      } catch {
+        // A context that is already closed needs no scripts.
+      }
     }
+  }
+  await installUserAgentOverrides(context, prepared);
+}
+
+/**
+ * Apply the shared UA / Client-Hints claim to every page of the context (now and later).
+ *
+ * Playwright's own `Emulation.setUserAgentOverride` runs during page initialization and its
+ * metadata guess disagrees with both the UA and navigator.userAgentData; the `page` event fires
+ * only after that initialization completes (Playwright reports a page as new post-init), so the
+ * override sent here is deterministically the last write for the page target.
+ */
+async function installUserAgentOverrides(context, prepared) {
+  const override = prepared && prepared.userAgentOverride;
+  if (!override || !context || typeof context.newCDPSession !== "function") return;
+  const apply = page => {
+    pushUserAgentOverride(page, override).catch(() => {});
+  };
+  try {
+    for (const page of typeof context.pages === "function" ? context.pages() : []) apply(page);
+    context.on?.("page", apply);
+  } catch {
+    /* a context that is already closed needs no overrides */
+  }
+}
+
+const uaSessions = new WeakMap();
+
+async function pushUserAgentOverride(page, override) {
+  const session = await page.context().newCDPSession(page);
+  // The session is deliberately kept open for the life of the page: Chromium restores the network
+  // agent state when a DevTools session detaches, which silently reverts the override a request
+  // later (measured: document request carried the claim, the next subresource the old one).
+  const keep = uaSessions.get(page.context()) || new Set();
+  keep.add(session);
+  uaSessions.set(page.context(), keep);
+  page.on?.("close", () => {
+    keep.delete(session);
+    session.detach().catch(() => {});
+  });
+  const params = {
+    userAgent: override.userAgent,
+    acceptLanguage: override.acceptLanguage,
+    platform: override.platform,
+    userAgentMetadata: override.userAgentMetadata,
+  };
+  try {
+    await session.send("Network.setUserAgentOverride", params);
+  } catch {
+    // Same command, older domain: protocol builds that lack it under Network expose it here.
+    await session.send("Emulation.setUserAgentOverride", params);
   }
 }
 

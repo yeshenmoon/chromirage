@@ -672,6 +672,12 @@ function stealthInit(config) {
       merged.platform = String(meta.platform || (values && values.platform) || "");
       if (meta.platformVersion) merged.platformVersion = meta.platformVersion;
       if (meta.uaFullVersion) merged.uaFullVersion = meta.uaFullVersion;
+      // Real Chrome fills fullVersionList and formFactors here; leaving them empty next to a claimed
+      // full version is itself a detectable contradiction.
+      if (Array.isArray(meta.fullVersionList) && meta.fullVersionList.length > 0) {
+        merged.fullVersionList = meta.fullVersionList.map(entry => ({ brand: entry[0], version: entry[1] }));
+      }
+      if (Array.isArray(meta.formFactors)) merged.formFactors = meta.formFactors.slice();
       merged.mobile = Boolean(meta.mobile);
       merged.architecture = meta.architecture || (values && values.architecture) || "x86";
       merged.bitness = meta.bitness || (values && values.bitness) || "64";
