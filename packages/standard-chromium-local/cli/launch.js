@@ -72,7 +72,7 @@ export function resolveHeadless(values = {}, env = {}, platform = process.platfo
 export function sanitizeProfileName(name) {
   const raw = String(name || "").trim();
   const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  if (cleaned) return cleaned;
+  if (cleaned && cleaned !== "." && cleaned !== ".." && /[A-Za-z0-9]/.test(cleaned)) return cleaned;
   throw new CliError("--profile-name needs at least one letter or digit.", { code: "LC_BAD_PROFILE", exitCode: 2 });
 }
 

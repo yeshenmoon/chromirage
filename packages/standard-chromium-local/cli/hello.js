@@ -11,7 +11,7 @@ import process from "node:process";
 
 import { CliError } from "./errors.js";
 
-const HELLO_SCRIPT = fileURLToPath(new URL("../../scripts/hello.mjs", import.meta.url));
+const HELLO_SCRIPT = fileURLToPath(new URL("../../../scripts/hello.mjs", import.meta.url));
 
 function revisionOf(executablePath) {
   const match = String(executablePath || "").match(/chromium[-_](\d+)/i);

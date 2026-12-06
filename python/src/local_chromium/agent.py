@@ -233,7 +233,7 @@ def get_capabilities(
         "commands": AGENT_COMMANDS,
         "blockedTargets": _read_blocked_targets(),
         "limitations": [
-            "Cloudflare Turnstile targets in blockedTargets never complete: there is no control to click and the verdict is the edge risk score.",
+            "Cloudflare Turnstile targets in blockedTargets mount inside a closed shadow root (light-DOM iframe queries see 0); the frame tree reaches and clicks the widget, but the origin still answers 403. cf_clearance is not the blocker: a warm profile received it and was still hard-blocked.",
             "Image-grid CAPTCHAs, reCAPTCHA audio challenges and e-mail/SMS verification are never solved.",
             "The session is one page in one context; there are no tabs, no downloads UI and no PDF viewer.",
             "Refs die on navigation (including same-document navigations that fire framenavigated). Re-run snapshot.",
@@ -482,8 +482,12 @@ def _serialise_eval_value(value: Any) -> dict[str, Any]:
         return _failure("EVAL_RESULT_NOT_SERIALISABLE", "eval() must return a plain JSON value (no cycles, no functions).")
     if text is None:
         text = "null"
-    if len(text.encode("utf-8")) > MAX_EVAL_BYTES:
-        return {"ok": True, "truncated": True, "value": text[:MAX_EVAL_BYTES]}
+    encoded = text.encode("utf-8")
+    if len(encoded) > MAX_EVAL_BYTES:
+        end = MAX_EVAL_BYTES
+        while end > 0 and (encoded[end] & 0xC0) == 0x80:
+            end -= 1
+        return {"ok": True, "truncated": True, "value": encoded[:end].decode("utf-8")}
     return {"ok": True, "value": json.loads(text)}
 
 

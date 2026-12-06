@@ -20,6 +20,8 @@ export async function runAgentCommand({ values, deps }) {
     stdin: deps.stdin || process.stdin,
     stdout: deps.stdout,
     stderr: deps.stderr,
+    env: deps.env,
+    platform: deps.platform,
     ...(deps.createAgentSession ? { createSession: deps.createAgentSession } : {}),
   });
 }

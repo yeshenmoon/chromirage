@@ -210,11 +210,12 @@ function stderrSuffix(stderrOf) {
   return lines.length > 0 ? ` — ${lines.join("; ")}` : "";
 }
 
-async function waitForVersion(baseUrl, { probe, timeoutMs, intervalMs = 100, child = null, stderrOf = null, what = "browser", path = "/json/version" }) {
+async function waitForVersion(baseUrl, { probe, timeoutMs, intervalMs = 100, child = null, stderrOf = null, isCancelled = null, what = "browser", path = "/json/version" }) {
   const endpoint = `${baseUrl.replace(/\/+$/, "")}${String(path).startsWith("/") ? "" : "/"}${path}`;
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
   while (Date.now() < deadline) {
+    if (isCancelled?.()) return null;
     if (child && child.exitCode !== null && child.exitCode !== undefined) {
       throw new Error(`${what} exited before it became ready (code ${child.exitCode})${stderrSuffix(stderrOf)}`);
     }
@@ -224,9 +225,10 @@ async function waitForVersion(baseUrl, { probe, timeoutMs, intervalMs = 100, chi
     } catch (error) {
       lastError = error;
     }
-    if (Date.now() >= deadline) break;
+    if (isCancelled?.() || Date.now() >= deadline) break;
     await sleep(Math.min(intervalMs, Math.max(1, deadline - Date.now())));
   }
+  if (isCancelled?.()) return null;
   throw new Error(
     `${what} did not answer ${endpoint} within ${timeoutMs}ms` +
       (lastError ? `: ${lastError?.message || lastError}` : "") +
@@ -679,17 +681,24 @@ export async function connectViaSsh(options = {}, deps = {}) {
   }
 
   const endpoint = `http://127.0.0.1:${localPort}`;
+  let cancelled = false;
   try {
-    await Promise.race([
-      waitForVersion(endpoint, {
-        probe,
-        timeoutMs: timeout,
-        stderrOf,
-        path: cdpPath,
-        what: `remote browser at ${host}:${remotePort} through the SSH tunnel on 127.0.0.1:${localPort} (readiness path ${cdpPath})`,
-      }),
-      failure,
-    ]);
+    try {
+      await Promise.race([
+        waitForVersion(endpoint, {
+          probe,
+          timeoutMs: timeout,
+          child,
+          stderrOf,
+          isCancelled: () => cancelled,
+          path: cdpPath,
+          what: `remote browser at ${host}:${remotePort} through the SSH tunnel on 127.0.0.1:${localPort} (readiness path ${cdpPath})`,
+        }),
+        failure,
+      ]);
+    } finally {
+      cancelled = true;
+    }
     ready = true;
     const context = await connectFn(
       {

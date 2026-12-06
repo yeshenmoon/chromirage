@@ -27,6 +27,9 @@ try {
   const layout = detectLayout(ROOT);
   const packageDir = layout.packageDir;
   const pwDir = findPlaywrightDir(layout);
+  if (!pwDir) {
+    throw new Error("playwright is not installed; run `sh install.sh` first");
+  }
 
   const playwright = createRequire(join(pwDir, "package.json"))("playwright");
   const core = await import(pathToFileURL(join(packageDir, "index.js")).href);

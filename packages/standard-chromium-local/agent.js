@@ -658,6 +658,15 @@ export function capSnapshot(
   return { result: { ok: true, url, title, truncated, nodes }, kept };
 }
 
+function truncateUtf8(text, maxBytes) {
+  const buf = Buffer.from(String(text), "utf8");
+  if (buf.length <= maxBytes) return String(text);
+  // Step back over UTF-8 continuation bytes (10xxxxxx) so we never emit an incomplete code point.
+  let end = maxBytes;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString("utf8");
+}
+
 function serialiseEvalValue(value) {
   let text;
   try {
@@ -667,7 +676,7 @@ function serialiseEvalValue(value) {
   }
   if (text === undefined) text = "null";
   if (byteLength(text) > MAX_EVAL_BYTES) {
-    return { ok: true, truncated: true, value: text.slice(0, MAX_EVAL_BYTES) };
+    return { ok: true, truncated: true, value: truncateUtf8(text, MAX_EVAL_BYTES) };
   }
   try {
     return { ok: true, value: JSON.parse(text) };
@@ -698,12 +707,13 @@ export function createAgentSession(options = {}) {
     headless = true,
     launch,
     screenshotDir,
-    allowEval = Boolean(process.env.LC_ALLOW_EVAL === "1"),
+    allowEval: explicitAllowEval,
     timeout = 30_000,
     env = process.env,
     platform = process.platform,
     ...launchOptions
   } = options || {};
+  const allowEval = explicitAllowEval === undefined ? Boolean(env && env.LC_ALLOW_EVAL === "1") : Boolean(explicitAllowEval);
 
   const resolved = resolveHeadlessLaunch({ headless, env, platform });
   if (resolved.xvfb !== undefined) launchOptions.xvfb = resolved.xvfb;

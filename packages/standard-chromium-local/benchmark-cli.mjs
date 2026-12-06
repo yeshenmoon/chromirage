@@ -13,14 +13,16 @@
 //
 // Exits 1 when a baseline was supplied and any target regressed, so it can be used as a gate.
 
+import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { chromium } from "playwright";
 
 import { BENCHMARK_TARGETS } from "./benchmark-targets.js";
 import { auditAgainstBlockedList, diffSnapshots, formatSnapshotTable, permanentlyBlocked, runBenchmark } from "./benchmark.js";
+import { assertHeadlessSafe, resolveBlockedTargets } from "./agent.js";
 import { parseVmTarget } from "./attach.js";
 
 // Re-exported for callers/tests that used `parseVmTarget` from this module; the implementation lives
@@ -46,7 +48,7 @@ async function readBlockedList() {
       /* try the next location */
     }
   }
-  return [];
+  return resolveBlockedTargets().targets;
 }
 
 export function parseArgs(argv) {
@@ -203,8 +205,9 @@ function egressLabel(url) {
   }
 }
 
-export async function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2), { env = process.env, platform = process.platform } = {}) {
   const options = parseArgs(argv);
+  assertHeadlessSafe({ headless: options.headless, env, platform });
   const targets = selectTargets(options.vendor);
   if (targets.length === 0) throw new Error(`no targets for vendor(s) ${options.vendor.join(",")}`);
 
@@ -300,8 +303,17 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+  }
+}
+
 // Only run when invoked directly, so a test can import `parseArgs`/the factories without launching browsers.
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isDirectInvocation()) {
   main().catch(error => {
     console.error(error && error.stack ? error.stack : error);
     process.exit(1);

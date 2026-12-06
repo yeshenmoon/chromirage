@@ -13,9 +13,10 @@
 // `lc agent` mounts `runAgentCli()` from this file; the standalone path stays for scripts and docs
 // that already call the file directly. Do not add a second copy of the protocol loop.
 
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { AgentError, createAgentSession, getCapabilities, runLineProtocol } from "./agent.js";
 
@@ -70,14 +71,16 @@ export async function runAgentCli(argv = process.argv.slice(2), io = {}) {
     stderr.write(`[lc-agent] unknown argument "${options.unknown}"\n`);
     return 2;
   }
+  const env = io.env || process.env;
+  const platform = io.platform || process.platform;
   if (options.capabilities) {
-    stdout.write(`${JSON.stringify(getCapabilities())}\n`);
+    stdout.write(`${JSON.stringify(getCapabilities({ env, platform }))}\n`);
     return 0;
   }
 
   let session;
   try {
-    session = createSession({ headless: !options.headful });
+    session = createSession({ headless: !options.headful, env, platform });
   } catch (error) {
     const code = error instanceof AgentError ? error.code : "STARTUP_FAILED";
     const hint = error instanceof AgentError ? error.hint : "The agent session could not be created.";
@@ -115,8 +118,17 @@ export async function runAgentCli(argv = process.argv.slice(2), io = {}) {
   }
 }
 
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+  }
+}
+
 // Only run when invoked directly: importing this file from `lc agent` must not consume stdin.
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isDirectInvocation()) {
   runAgentCli()
     .then(code => {
       process.exitCode = code;

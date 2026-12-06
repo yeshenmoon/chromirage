@@ -11,7 +11,8 @@
 // packages/standard-chromium-local/cli/doctor.js is the in-binary equivalent. Keep the checks in
 // sync when a new platform prerequisite is added; do not make one call the other.
 
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   defaultFs,
@@ -206,7 +207,16 @@ export async function main({ argv = process.argv.slice(2), rootDir = REPO_ROOT, 
   return summary.ok ? 0 : 1;
 }
 
-const invokedDirectly = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+  }
+}
+
+const invokedDirectly = isDirectInvocation();
 if (invokedDirectly) {
   main()
     .then(code => {

@@ -773,6 +773,9 @@ def _ssh_args(
         "ExitOnForwardFailure=yes",
         "-o",
         "BatchMode=yes",
+        # BatchMode disables prompts, so accept-new trusts first contact while still refusing changed keys.
+        "-o",
+        "StrictHostKeyChecking=accept-new",
         "-o",
         f"ConnectTimeout={max(1, math.ceil(timeout_ms / 1000))}",
         "-o",
@@ -781,7 +784,7 @@ def _ssh_args(
         "ServerAliveCountMax=3",
     ]
     if identity_file:
-        args.extend(["-i", identity_file])
+        args.extend(["-i", identity_file, "-o", "IdentitiesOnly=yes"])
     args.append(f"{user}@{host}")
     return args
 
@@ -796,11 +799,26 @@ def _normalize_cdp_path(cdp_path: Any) -> str:
 def _ssh_exit_error(stderr: str, *, user: str, host: str, port: int, local_port: int, code: Any) -> RuntimeError:
     detail = stderr.strip() or "no stderr output"
     lowered = detail.lower()
+    target = f"{user}@{host} (port {port})"
+    if any(
+        token in lowered
+        for token in (
+            "host key verification failed",
+            "remote host identification has changed",
+            "host key is known",
+            "failed to add the host",
+        )
+    ):
+        return RuntimeError(
+            f"ssh host key verification failed for {target}: {detail}. "
+            "A changed key in known_hosts is refused on purpose; verify the fingerprint and remove the stale "
+            f"entry with `ssh-keygen -R [{host}]:{port}`."
+        )
     if any(token in lowered for token in ("permission denied", "publickey", "authentication failed", "no supported authentication")):
-        return RuntimeError(f"ssh authentication failed for {user}@{host} (port {port}): {detail}")
+        return RuntimeError(f"ssh authentication failed for {target}: {detail}")
     if "address already in use" in lowered or "cannot listen" in lowered or "forwarding failed" in lowered:
         return RuntimeError(f"ssh could not forward local port {local_port} (already in use?): {detail}")
-    return RuntimeError(f"ssh exited ({code}) before the tunnel was ready: {detail}")
+    return RuntimeError(f"ssh exited ({code}) before the tunnel to {target} was ready (local port {local_port}): {detail}")
 
 
 def connect_via_ssh(
