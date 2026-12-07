@@ -1,0 +1,24 @@
+[
+  {
+    "name": "Ticketmaster",
+    "url": "https://www.ticketmaster.com",
+    "navError": null,
+    "secs": 14,
+    "title": "Ticketmaster: Buy Verified Tickets for Concerts, Sports, Theater and Events",
+    "clearance": false,
+    "stuckOnChallenge": false,
+    "blocked": false,
+    "bodyHead": "Skip to main content\nUS\nUnited States selected, change country\nHotels\nSell\nGift Cards\nHelp\nVIP\nTicketmaster Home page\nConcerts\nSports\nArts, Theater & Comedy\nFamily\nCities\nSign In/Register\nLOCATION\nDAT"
+  },
+  {
+    "name": "nopecha-demo",
+    "url": "https://nopecha.com/captcha/cloudflare",
+    "navError": null,
+    "secs": 101,
+    "title": "Just a moment...",
+    "clearance": true,
+    "stuckOnChallenge": true,
+    "blocked": false,
+    "bodyHead": ""
+  }
+]

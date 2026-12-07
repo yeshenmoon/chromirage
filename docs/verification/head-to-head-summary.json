@@ -1,0 +1,137 @@
+{
+ "conditions": {
+  "datacenterBattery": {
+   "exitIp": "<datacenter-exit-a-ip-redacted>",
+   "hostingVerified": "ip-api hosting=true",
+   "isp": "US datacenter (hosting verified)",
+   "route": "a commercial proxy subscription [美国原生] ₁ via local proxy http://127.0.0.1:11090",
+   "sideNote": "该节点在电池跑完后死亡, a commercial proxy subscription其余美国节点随后全部不可达"
+  },
+  "datacenterHardest": {
+   "exitIp": "<datacenter-exit-b-ip-redacted>",
+   "hostingVerified": "ip-api hosting=true",
+   "isp": "a major cloud provider us-west1 (The Dalles)",
+   "route": "cloud provider SSH tunnel socks5://127.0.0.1:11080 (任务预案的退路出口)",
+   "sideNote": "US datacenter 出口下我方 lite 首跑两页均为 ERR_CONNECTION_CLOSED 错误页, 已作废 (datacenter-local-hardest-tampa.INVALID.json), 改在 cloud provider 出口重跑; Cloak US datacenter lite 两项均死于许可证验证, 无浏览器结果"
+  },
+  "residential": {
+   "exitIp": "<residential-exit-ip-redacted>",
+   "isp": "AS26407 a small US residential ISP (Greensboro NC, US residential)",
+   "route": "a static residential proxy service via http://127.0.0.1:11102",
+   "sameExitVerified": true
+  }
+ },
+ "datacenterBattery": {
+  "cloakbrowser-0.7.3": {
+   "attemptedSites": 7,
+   "capabilityReading": "实际启动成功的 7 站过 6 站, 仅 Product Hunt 挑战卡死 (64s)",
+   "licenseFailures": [
+    "Hugging Face",
+    "Twitch",
+    "Canva",
+    "Binance",
+    "Coinbase"
+   ],
+   "okCountRaw": 6,
+   "productHuntGenuineChallengeFail": true,
+   "retry": "补跑一轮 0/12, 12 站全部死于许可证验证 (license server unreachable); 单独验证: proxy=11102 时可回退缓存验证启动, proxy=11090 (US datacenter) 时硬失败; cloud provider tunnel 出口下启动恢复正常"
+  },
+  "local-chromium-c1d9": {
+   "okCount": 12,
+   "slowNote": "Product Hunt 63s 才拿到 clearance 过关"
+  }
+ },
+ "datacenterHardestLite": {
+  "cloakbrowser-0.7.3": {
+   "NopeCHA CF demo": "stuck=true, clearance=false, 95s (cloud provider 出口)",
+   "Ticketmaster": "按共同正则 stuck=false, 但实际页面为 'Your Browsing Activity Has Been Paused' 暂停页 (空 body) — 实质被拦",
+   "probes": {
+    "intlTimezone": "UTC",
+    "webglRenderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11)"
+   }
+  },
+  "local-chromium-c1d9": {
+   "NopeCHA CF demo": "stuck=true, clearance=true, 92s (cloud provider 出口)",
+   "Ticketmaster": "按共同正则 stuck=false, 但实际页面为 'Your Browsing Activity Has Been Paused' 暂停页 (空 body) — 实质被拦",
+   "probes": {
+    "intlTimezone": "America/Los_Angeles (随 cloud provider 出口自动对齐)",
+    "webglRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630, OpenGL 4.6)"
+   }
+  }
+ },
+ "exitGapAnalysis": {
+  "cloakBatteryDrop": "住宅 12+11 → 机房 raw 6/12, 但其中 5 站是许可证验证中途死亡未测成; 能力口径仅多掉 Product Hunt 1 站 (该站住宅第 2 轮也掉过)",
+  "localBatteryDrop": "住宅 12+12 → 机房 12/12, 掉 0 站 (Product Hunt 变慢至 63s)",
+  "ticketmasterDecay": "两边在 cloud provider 机房出口下同幅衰减为暂停页, 住宅下两边均完整通过 → 出口信誉问题, 与浏览器无关",
+  "verdict": "机房衰减主要来自出口信誉 (Ticketmaster 对两边一视同仁) 与 Cloak 许可证层对出口的依赖 (US datacenter 出口下验证不可达即全灭), 不是浏览器过盾能力本身的差距; 浏览器侧真实差异在时区/geo 一致性与启动速度"
+ },
+ "generatedAt": "2026-12-04 00:40 CST",
+ "residentialBattery": {
+  "cloakbrowser-0.7.3": {
+   "perRound": [
+    12,
+    11
+   ],
+   "total": "23/24",
+   "uniqueFail": "round2 Product Hunt stuck 'Just a moment...' 65s"
+  },
+  "local-chromium-c1d9": {
+   "perRound": [
+    12,
+    12
+   ],
+   "total": "24/24"
+  }
+ },
+ "residentialHardest": {
+  "NopeCHA CF demo": {
+   "cloakbrowser-0.7.3": "stuck=true clearance=false 96s",
+   "local-chromium-c1d9": "stuck=true clearance=true 95s",
+   "verdict": "两边均未过; 我方拿到了 clearance, Cloak 本轮未拿到"
+  },
+  "Ticketmaster": {
+   "cloakbrowser-0.7.3": "pass",
+   "local-chromium-c1d9": "pass"
+  },
+  "Turnstile demo": {
+   "cloakbrowser-0.7.3": "pass",
+   "local-chromium-c1d9": "pass"
+  },
+  "iphey": {
+   "both": "Your Digital Identity Looks Unreliable (两边相同, iphey 自家 IP 库问题)"
+  },
+  "probes": {
+   "cloakbrowser-0.7.3": {
+    "intlTimezone": "UTC (与美国出口不对齐; geoip 在本环境因缺可选依赖/GeoIP 数据库未能启用)",
+    "ua": "Windows Chrome/156.0.0.0 persona",
+    "webglRenderer": "ANGLE (Intel, Intel(R) Graphics (0x00007D67) Direct3D11)"
+   },
+   "local-chromium-c1d9": {
+    "intlTimezone": "America/New_York (与 Greensboro 出口对齐)",
+    "ua": "Linux Chrome/159.0.0.0",
+    "webglRenderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER, OpenGL 4.5.0)"
+   }
+  }
+ },
+ "resource": {
+  "cloakbrowser-0.7.3": {
+   "chromeProcs": 10,
+   "idleRssMb": 761,
+   "launchToBlankMs": 3282
+  },
+  "local-chromium-c1d9": {
+   "chromeProcs": 11,
+   "idleRssMb": 893,
+   "launchToBlankMs": 1813
+  },
+  "note": "各测 1 次, 同方法 (launch->about:blank 计时, settle 3s 后汇总 chrome 进程 RSS)"
+ },
+ "selfCheck": {
+  "cloakbrowser-0.7.3": "无对应自检",
+  "local-chromium-c1d9": {
+   "doctor": "exit 0",
+   "fingerprintCheckNoProxy": "exit 0, assertions 9/9 passed, failed 0, allConsistent=true",
+   "fingerprintCheckProxyGeoip": "exit 2 (既有脚手架问题, 基线同样失败); 此前 33/33 的口径在本次两种调用下均未复现, 本次实测如上"
+  }
+ }
+}

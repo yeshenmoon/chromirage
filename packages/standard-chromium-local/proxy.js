@@ -314,6 +314,32 @@ function ipv6ToBigInt(ip) {
   return value;
 }
 
+// IPv6-mapped IPv4 (e.g. ::ffff:127.0.0.1) must compare equal to its IPv4 form:
+// a string-only check would send loopback traffic through the proxy.
+function extractMappedIpv4(ip) {
+  if (net.isIP(ip) !== 6) return null;
+  const v6 = ipv6ToBigInt(ip);
+  if (v6 === null) return null;
+  if ((v6 >> 32n) === 0xffffn) {
+    const low = Number(v6 & 0xffffffffn);
+    return `${(low >>> 24) & 255}.${(low >>> 16) & 255}.${(low >>> 8) & 255}.${low & 255}`;
+  }
+  return null;
+}
+
+function isLoopbackHost(host) {
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  const v = net.isIP(host);
+  if (v === 4) return host.startsWith("127.");
+  if (v === 6) {
+    const val = ipv6ToBigInt(host);
+    if (val === 1n) return true; // ::1
+    const mapped = extractMappedIpv4(host);
+    return mapped ? mapped.startsWith("127.") : false;
+  }
+  return false;
+}
+
 function matchesCidr(ip, rule) {
   const slash = rule.indexOf("/");
   if (slash === -1) return false;
@@ -379,7 +405,7 @@ export function shouldBypassHost(hostname, port, rules, { envSemantics = false }
     if (lowerRule === "*") return true;
     if (lowerRule === "<-loopback>") continue;
     if (lowerRule === "<loopback>") {
-      if (targetHost === "localhost" || targetHost === "127.0.0.1" || targetHost === "::1" || targetHost.startsWith("127.")) {
+      if (isLoopbackHost(targetHost)) {
         return true;
       }
       continue;
@@ -388,7 +414,8 @@ export function shouldBypassHost(hostname, port, rules, { envSemantics = false }
       if (!targetHost.includes(".") && !targetHost.includes(":")) return true;
       continue;
     }
-    if (rule.includes("/") && targetIsIp && matchesCidr(targetHost, rule)) {
+    const mappedV4 = targetIsIp ? extractMappedIpv4(targetHost) : null;
+    if (rule.includes("/") && targetIsIp && (matchesCidr(targetHost, rule) || (mappedV4 && matchesCidr(mappedV4, rule)))) {
       return true;
     }
 

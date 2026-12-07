@@ -1,0 +1,173 @@
+{
+  "url": "https://2captcha.com/demo/cloudflare-turnstile",
+  "clicks": 2,
+  "tokenIssued": true,
+  "supplementary": true,
+  "lastBodyText": "To home page Captcha solver Entry job API Proxy Scrapers Data for AI Resources Sign up Log in Cloudflare Turnstile demo This page explains how Cloudflare Turnstile is displayed and how Cloudflare Turnstile verification works. You can also check how the Cloudflare Challenge works on example page. Cloudflare Turnstile Cloudflare Challenge Check Reset In many cases Cloudflare Turnstile hinder accessibility, frustrate users, limits access to open information, makes testing application and sites difficult. Use Cloudflare Turnstile solver for automatic bypass. Cloudflare Turnstile solver API How to solve Cloudflare Turnstile Open developer's console in your browser and find element with data-sitekey attribute. <div class=\"cf-turnstile\" data-sitekey=\"3x00000000000000000000FF\"></div> Copy code snippet Send sitekey and pageurl to our API. With SDK (recommended): PHP $result = $solver->turnstile([",
+  "tokenLen": 21,
+  "tokenHead": "XXXX.DUM",
+  "finalTokenLen": 21,
+  "finalBodyHead": "To home page Captcha solver Entry job API Proxy Scrapers Data for AI Resources Sign up Log in Cloudflare Turnstile demo This page explains how Cloudflare Turnstile is displayed and how Cloudflare Turnstile verification works. You can also check how the Cloudflare Challenge works on example page. Cloudflare Turnstile Cloudflare Challenge Check Reset In many cases Cloudflare Turnstile hinder accessibility, frustrate users, limits access to open information, makes testing application and sites diff",
+  "totalSecs": 81,
+  "events": [
+    {
+      "t": 1,
+      "ev": "launch_ok"
+    },
+    {
+      "t": 4,
+      "ev": "nav_ok",
+      "title": "Cloudflare Turnstile demo: Sample Form with Cloudflare Turnstile"
+    },
+    {
+      "t": 7,
+      "ev": "widget_seen",
+      "found": true,
+      "box": {
+        "x": 507,
+        "y": 348,
+        "w": 300,
+        "h": 65
+      }
+    },
+    {
+      "t": 7,
+      "ev": "pre_click_token",
+      "hasField": false,
+      "tokenLen": 0
+    },
+    {
+      "t": 9,
+      "ev": "checkbox_clicked",
+      "attempt": 1,
+      "cx": 535,
+      "cy": 381
+    },
+    {
+      "t": 14,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 19,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 24,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 29,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 34,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 39,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 44,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 49,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 54,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 59,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 64,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 69,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 74,
+      "ev": "poll",
+      "attempt": 1,
+      "tokenLen": 0,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 76,
+      "ev": "checkbox_clicked",
+      "attempt": 2,
+      "cx": 536,
+      "cy": 381
+    },
+    {
+      "t": 81,
+      "ev": "poll",
+      "attempt": 2,
+      "tokenLen": 21,
+      "widgetStillThere": true,
+      "widgetH": 65
+    },
+    {
+      "t": 81,
+      "ev": "done",
+      "tokenIssued": true,
+      "clicks": 2,
+      "totalSecs": 81
+    }
+  ]
+}
