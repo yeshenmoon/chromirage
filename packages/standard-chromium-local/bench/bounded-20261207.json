@@ -1,0 +1,180 @@
+{
+  "generatedAt": "2026-12-07T12:54:23.560Z",
+  "startedAt": "2026-12-07T12:53:07.602Z",
+  "mode": "sdk",
+  "transport": "launch",
+  "rounds": 1,
+  "egress": "direct",
+  "retryEgress": null,
+  "totals": {
+    "targets": 3,
+    "attempts": 3,
+    "passes": 2,
+    "passRate": 0.6666666666666666,
+    "solvedTargets": 2,
+    "solvedTargetRate": 0.6666666666666666
+  },
+  "vendors": {
+    "cloudflare": {
+      "targets": 3,
+      "attempts": 3,
+      "passes": 2,
+      "targetPasses": 2,
+      "passRate": 0.6666666666666666,
+      "targetPassRate": 0.6666666666666666
+    }
+  },
+  "targets": [
+    {
+      "id": "cf-nowsecure",
+      "vendor": "cloudflare",
+      "observedVendor": "cloudflare",
+      "url": "https://nowsecure.nl/",
+      "expect": "status",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "cloudflare",
+          "kind": "ok",
+          "expectedVendor": "cloudflare",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header cf-ray",
+            "cookie cf_clearance",
+            "html /cdn-cgi\\/challenge\\-platform/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 43,
+            "title": "nowsecure.nl",
+            "finalUrl": "https://nowsecure.nl/",
+            "navigationError": null,
+            "contentOk": false,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 1,
+      "rounds": 1,
+      "passRate": 1
+    },
+    {
+      "id": "cf-sneakernews",
+      "vendor": "cloudflare",
+      "observedVendor": "cloudflare",
+      "url": "https://sneakernews.com/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": false,
+          "vendor": "cloudflare",
+          "kind": "challenge",
+          "expectedVendor": "cloudflare",
+          "vendorMatched": true,
+          "confidence": 1,
+          "evidence": [
+            "header cf-ray",
+            "header cf-mitigated",
+            "cookie cf_clearance",
+            "cookie cf_chl_rc_ni",
+            "html /cdn-cgi\\/challenge\\-platform/i",
+            "html /_cf_chl_opt/i"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": false,
+              "kind": "challenge",
+              "status": 403,
+              "navigationError": null
+            }
+          ],
+          "settled": {
+            "cleared": false,
+            "reason": "stalled",
+            "actions": [
+              "click",
+              "nudge"
+            ],
+            "waitedMs": 24229
+          },
+          "observable": {
+            "status": 403,
+            "chars": 263,
+            "title": "Just a moment...",
+            "finalUrl": "https://sneakernews.com/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": false,
+            "shielded": true
+          }
+        }
+      ],
+      "passes": 0,
+      "rounds": 1,
+      "passRate": 0
+    },
+    {
+      "id": "cf-fanatical",
+      "vendor": "cloudflare",
+      "observedVendor": "cloudflare",
+      "url": "https://www.fanatical.com/",
+      "expect": "content",
+      "attempts": [
+        {
+          "round": 1,
+          "passed": true,
+          "vendor": "cloudflare",
+          "kind": "ok",
+          "expectedVendor": "cloudflare",
+          "vendorMatched": true,
+          "confidence": 0.7,
+          "evidence": [
+            "header cf-ray"
+          ],
+          "egressUsed": "direct",
+          "egressAttempts": [
+            {
+              "egress": "direct",
+              "passed": true,
+              "kind": "ok",
+              "status": 200,
+              "navigationError": null
+            }
+          ],
+          "settled": null,
+          "observable": {
+            "status": 200,
+            "chars": 3738,
+            "title": "Fanatical | Buy PC Games, Steam Keys, Game Bundles",
+            "finalUrl": "https://www.fanatical.com/en/",
+            "navigationError": null,
+            "contentOk": true,
+            "httpOk": true,
+            "shielded": false
+          }
+        }
+      ],
+      "passes": 1,
+      "rounds": 1,
+      "passRate": 1
+    }
+  ],
+  "vendorDrift": []
+}

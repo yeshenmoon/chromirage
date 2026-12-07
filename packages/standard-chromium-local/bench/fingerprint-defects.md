@@ -226,6 +226,43 @@ Policy: 🇸🇬新加坡高速01|BGP|CTCUCM
 > 失败点：断言期望的 `launch(...)` 调用签名与实际不符（实际含 `channel='chromium'` 与 `proxy` 参数）。
 > 与本次改动无关（本次 Python 改动仅 `_page_scripts/`，这些测试不引用它）。
 > 另：`test_shield_wait.py` / `test_shields.py` 为 pytest 风格，需 `pytest`（已在 `python/.venv` 补装 9.2.0）。
+>
+> **2026-12-07 更正**：上述 3 条已修复（提交 `626ad1f`）。真因不是代码错，而是断言早于 SDK 的
+> 本地遥测代理注入特性——每次 launch 都带 `proxy={'server': 'http://127.0.0.1:<临时端口>',
+> 'bypass': 'localhost,127.0.0.1,::1'}`，断言比对的是不含 `proxy` 的调用签名。已改为显式期望该参数
+> （`proxy=ANY`，另对 call-list 断言检查 bypass 列表与环回 server）。Python 现为 `197 passed / 2 skipped`。
 
 目标 `cf-nopecha` / `cf-upwork` **未通过**。指纹层修复已实测生效（请求头与 JS 面完全自洽、
 `cf_clearance` 确认回传），但**不构成通行证**。根因不在客户端 HTTP 层，见"当前结论"节。
+
+## 观察项：2026-12-07 有界基准，`cf-sneakernews` 意外失败（**不足以判定永久封禁**）
+
+按硬规则 3 的有界形式跑了一次基准：`--mode sdk --rounds 1 --vendor cloudflare
+--only cf-nowsecure,cf-sneakernews,cf-fanatical`，headless（默认），耗时 76 s。
+按硬规则 2 **跳过** `cf-nopecha` / `cf-upwork`（已在 `blocked-targets.json`，不重试）。
+
+| 目标 | 结果 | kind | status | 标题 |
+|---|---|---|---|---|
+| `cf-nowsecure` | **1/1 PASS** | `ok` | 200 | nowsecure.nl |
+| `cf-sneakernews` | 0/1 fail | `challenge` | 403 | Just a moment... |
+| `cf-fanatical` | **1/1 PASS** | `ok` | 200 | Fanatical \| Buy PC Games, Steam Keys, Game Bundles |
+
+合计 2/3（67%）。原始输出存档于 [`bench/bounded-20261207.json`](bounded-20261207.json)
+（含 `egress`、`targets`、`totals`、`vendors` 各字段）。
+
+### 为什么这只是观察项，不是永久封禁
+
+`blocked-targets.json` 的证据要求是每个条目都在**两个出口上同一次跑里观察到**（`egressChecked:
+"direct+residential"`）。本次**只有 `direct` 单次**，不满足该门槛，因此**不动封禁表**。
+
+且本次 `egress` 全程为 `direct`，不是住宅出口。`docs/verification/VERIFICATION.md` 明确写过
+"results vary by exit reputation"，README 里的 12/12 是住宅出口成绩——**67% 是悲观下限，
+不能与 12/12 直接比较**。
+
+**若要判定**：需要在住宅出口上补跑一次（`--proxy <住宅代理>`）再看。按硬规则 2 不得自行重试。
+
+### 遥测隧道 EOF 不是失败原因
+
+日志里 `static.cloudflareinsights.com:443` 与 `bam.nr-data.net:443` 报
+`premature EOF`，是 Cloudflare Insights / New Relic 的遥测隧道在 teardown 期被关（与本文档
+"已证伪"节 C 的时间戳探针结论一致）。两个 PASS 的目标同样打了这些日志，**与通过与否无关**。
