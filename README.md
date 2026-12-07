@@ -197,6 +197,16 @@ Hugging Face、Twitch、Canva、Binance、Coinbase；`stealth` + `fingerprint` �
 即 `bench/blocked-targets.json` 里的 `cf-nopecha`。**别把这 4 个最难档读成整体过盾能力**：它们是
 刻意保留的最难样本，12 站电池才是常态站点的成绩。
 
+**当前构建的有界基准（2026-12-07，`direct` 出口）**：按"1 轮 / 单 vendor / headless"的边界跑
+Cloudflare 目标，跳过封禁表里的 `cf-nopecha`、`cf-upwork`，2/3 通过——`cf-nowsecure`、
+`cf-fanatical` 各 `kind=ok status=200`，`cf-sneakernews` `kind=challenge status=403`。
+原始输出在 [`bench/bounded-20261207.json`](packages/standard-chromium-local/bench/bounded-20261207.json)。
+
+> 这 2/3 **不能与上表 12/12 比较**：出口是 `direct` 而非住宅（信誉差距见上），目标集也不同
+> （基准的 3 个 CF 目标 vs 12 站电池），且只跑 1 轮。`cf-sneakernews` 是新的意外失败，已记为
+> 观察项而**未**写入 `bench/blocked-targets.json`——该表的证据门槛是双出口同跑观察到，本次只有
+> `direct` 单次，判定永久封禁为时尚早。
+
 ## 为 Muse 云端电脑打包
 
 在源码仓库根目录执行以下命令。构建机需要 Python 3.9 或更高版本，以及 Node.js 22.12 或更高版本和 npm。
