@@ -206,6 +206,33 @@ describe("proxy parsing, env resolution, and bypass rules", () => {
     assert.equal(shouldBypassHost("sub.domain.test", 443, ["domain.test"], { envSemantics: true }), true);
     assert.equal(shouldBypassHost("sub.domain.test", 443, ["domain.test"], { envSemantics: false }), false);
   });
+
+  it("classifies IPv6-mapped loopback so <loopback> and CIDR rules see its IPv4 form", () => {
+    // Regression: <loopback> matched raw strings only, so ::ffff:127.0.0.1 fell
+    // through the check and loopback traffic was routed to the upstream proxy.
+    assert.equal(shouldBypassHost("::ffff:127.0.0.1", 443, ["<loopback>"]), true);
+    assert.equal(shouldBypassHost("::ffff:127.5.5.5", 443, ["<loopback>"]), true);
+    assert.equal(shouldBypassHost("::1", 443, ["<loopback>"]), true);
+    assert.equal(shouldBypassHost("127.0.0.1", 443, ["<loopback>"]), true);
+    assert.equal(shouldBypassHost("127.5.5.5", 443, ["<loopback>"]), true);
+    assert.equal(shouldBypassHost("localhost", 443, ["<loopback>"]), true);
+    assert.equal(shouldBypassHost("build.localhost", 443, ["<loopback>"]), true);
+
+    // A mapped non-loopback address must not pass as loopback.
+    assert.equal(shouldBypassHost("::ffff:8.8.8.8", 443, ["<loopback>"]), false);
+    assert.equal(shouldBypassHost("::ffff:10.0.0.1", 443, ["<loopback>"]), false);
+    assert.equal(shouldBypassHost("2001:db8::1", 443, ["<loopback>"]), false);
+  });
+
+  it("matches CIDR rules through the mapped IPv4 form of an IPv6 address", () => {
+    // The mapped address is tested against the rule too, so an IPv6-mapped
+    // host hits the same IPv4 range a literal IPv4 host would.
+    assert.equal(shouldBypassHost("::ffff:127.5.5.5", 443, ["127.0.0.0/8"]), true);
+    assert.equal(shouldBypassHost("::ffff:10.1.2.3", 443, ["10.0.0.0/8"]), true);
+    assert.equal(shouldBypassHost("::ffff:192.168.1.1", 443, ["10.0.0.0/8"]), false);
+    // Bracketed IPv6 literals are unwrapped before matching.
+    assert.equal(shouldBypassHost("[::ffff:10.1.2.3]", 443, ["10.0.0.0/8"]), true);
+  });
 });
 
 describe("local proxy bridge tunneling", () => {
