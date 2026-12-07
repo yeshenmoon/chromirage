@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 import local_chromium as client
 
@@ -72,6 +72,7 @@ class AsyncContexts(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(ctx.close(), ctx.close())
         self.driver.chromium.launch_persistent_context.assert_awaited_once_with(
             "sample", channel="chromium", headless=True, timezone_id="UTC",
+            proxy=ANY,  # local telemetry proxy on an ephemeral port
         )
         self.driver.chromium.launch_persistent_context.return_value.close.assert_awaited_once()
         self.driver.stop.assert_awaited_once()

@@ -1,7 +1,7 @@
 import asyncio
 import threading
 import unittest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 import local_chromium as client
 
@@ -29,7 +29,15 @@ class SyncLifecycle(unittest.TestCase):
         self.driver.stop.assert_called_once()
         first.close.assert_called_once_with(reason="done")
         second.close.assert_called_once_with(reason=None)
-        self.assertEqual([call.kwargs for call in self.driver.chromium.launch.call_args_list], [
+        # Each launch injects the local telemetry proxy on an ephemeral port.
+        actual = [dict(call.kwargs) for call in self.driver.chromium.launch.call_args_list]
+        for kwargs in actual:
+            proxy = kwargs.pop("proxy", None)
+            self.assertEqual(
+                (proxy or {}).get("bypass"), "localhost,127.0.0.1,::1"
+            )
+            self.assertTrue((proxy or {}).get("server", "").startswith("http://127.0.0.1:"))
+        self.assertEqual(actual, [
             {"channel": "chromium", "headless": True},
             {"channel": "chromium", "headless": False},
         ])
@@ -100,7 +108,10 @@ class AsyncLifecycle(unittest.IsolatedAsyncioTestCase):
 
     async def test_parallel_close_releases_driver_once(self):
         browser = await client.launch_async(headless=False)
-        self.driver.chromium.launch.assert_awaited_once_with(channel="chromium", headless=False)
+        # The SDK injects the local telemetry proxy; the port is ephemeral.
+        self.driver.chromium.launch.assert_awaited_once_with(
+            channel="chromium", headless=False, proxy=ANY
+        )
         await asyncio.gather(browser.close(), browser.close())
         self.driver.chromium.launch.return_value.close.assert_awaited_once()
         self.driver.stop.assert_awaited_once()
