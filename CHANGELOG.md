@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Fixed — proxy bypass rules and stale test assertions
+
+- **IPv6-mapped loopback in bypass rules** (`proxy.js`): the `<loopback>` rule matched on raw strings
+  only (`localhost`, `127.0.0.1`, `::1`, `127.` prefix), so `::ffff:127.0.0.1` fell through and loopback
+  traffic could be routed to the upstream proxy. Loopback is now classified by `net.isIP` with the mapped
+  address compared to its IPv4 form, and CIDR matching tests the mapped address too.
+- **Python launch assertions** (`test_lifecycle.py`, `test_contexts.py`): three tests compared the exact
+  kwargs passed to Playwright and predated the SDK's local telemetry-proxy injection, so they failed
+  against `proxy={'server': ..., 'bypass': 'localhost,127.0.0.1,::1'}`. They now expect the proxy
+  (`proxy=ANY`, plus a bypass-list/loopback-server check on the call-list assertion).
+
+### Changed — published measured results
+
+- **README** now carries a measured-results section instead of a bare pass/fail count. The old
+  "28 of 32 sites pass, the other 4 fail" reads like a 0/4 measure of overall shield capability; the 4
+  targets in `bench/blocked-targets.json` are deliberately the hardest samples and `cf-nopecha` is a
+  tracked open P1. The section publishes the 12-site Cloudflare battery per exit (Taiwan residential
+  12/12, US residential 12/12, and the honest 11/12 retest at HEAD `d4eb5cd` where Product Hunt stayed
+  on "Just a moment"), states that exit-IP reputation dominates results on protected sites, and marks
+  every figure as a measurement under a stated date/build/exit rather than a guarantee.
+
+### Added
+
+- **`docs/verification/`** — raw records behind the published results: the 12-site battery JSON, the
+  fingerprint-coherence log (33/33 assertions), hardest-tier results, and `VERIFICATION.md` naming the
+  build, date, and network exit for each figure.
+
 ## 1.3.0 — installable CLI, one-command bootstrap, and AI agent layer
 
 The product is now installable without cloning the repo or running `npm install`: every release ships a
