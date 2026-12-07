@@ -169,6 +169,34 @@ Imperva、AWS WAF、Sucuri、F5 BIG-IP）仍在，默认关闭。最近一次基
 其余 4 个在直连与住宅出口上实测失败并记录在 `bench/blocked-targets.json`。细节见
 [JS SDK 说明](packages/standard-chromium-local/README.md)、[Linux 反检测](linux/README-MUSE.md)。
 
+### 实测结果
+
+每个数字都来自实际跑过的测试，条件标在结果旁，原始记录在
+[`docs/verification/`](docs/verification/VERIFICATION.md)——失败和通过一并公布。**结果是特定
+日期、构建与出口 IP 下的测量，不保证其它出口或以后的日期。**
+
+**12 站 Cloudflare 电池**（ChatGPT、Discord、Product Hunt、Udemy、OpenAI、Notion、Perplexity、
+Hugging Face、Twitch、Canva、Binance、Coinbase；`stealth` + `fingerprint` 开启）：
+
+| 出口 | 第 1 轮 | 第 2 轮 | 日期 |
+| --- | --- | --- | --- |
+| 台湾住宅 | 12/12 | 12/12 | 2026-12-05 |
+| 美国住宅（发行构建） | 12/12 | 12/12 | 2026-12-03 – 12-04 |
+| 美国住宅（HEAD `d4eb5cd` 复测） | 11/12 | 11/12 | 2026-12-05 |
+
+2026-12-05 在美国出口复测时，Product Hunt 两轮都停在 "Just a moment"（`cf_clearance` 已签发）——
+与该出口上更早基线记录的失败签名一致，不是本次构建引入的回归。上表美国 12/12 是 2026-12-03 –
+12-04 发行构建的成绩。
+
+**出口 IP 信誉主导保护站点的成绩**——同一套电池换到信誉差的出口会明显变差，原因与浏览器无关。
+这就是为什么每条结果都记录出口类型与日期。指纹一致性自检 33/33 断言全一致（断言数随调用模式
+变化，两种模式都记录在验证文件里）；Sannysoft 0 失败单元，CreepJS 时区与出口一致。
+
+**已知不通过**：`nopecha` 的 Cloudflare 演示页——`cf_clearance` 会签发，但页面停在
+"Performing security verification"（2026-12-04 于 95s 窗口内复测确认）。这是最难档，仍未解决，
+即 `bench/blocked-targets.json` 里的 `cf-nopecha`。**别把这 4 个最难档读成整体过盾能力**：它们是
+刻意保留的最难样本，12 站电池才是常态站点的成绩。
+
 ## 为 Muse 云端电脑打包
 
 在源码仓库根目录执行以下命令。构建机需要 Python 3.9 或更高版本，以及 Node.js 22.12 或更高版本和 npm。
