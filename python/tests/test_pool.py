@@ -176,6 +176,35 @@ class AutoSizingTests(unittest.TestCase):
         self.assertEqual(client.recommend_max_concurrent(**self.LINUX_2G), 1)
         self.assertLess(3 * 1030, 4096 - 512)
 
+    def test_never_sizes_a_cloud_box_past_its_real_measured_cost(self):
+        """REQUIREMENT, not an implementation detail.
+
+        If this fails, the per-browser budget no longer matches the Linux x86_64
+        measurement in docs/verification/BROWSER-MEMORY.md. Do NOT "fix" this test to
+        match a new default: a smaller budget re-opens the OOM failure, because it
+        inflates the concurrency allowed on a small box past what the machine can
+        actually hold.
+
+        Measured (Linux x86_64 / Node v24 / Debian 12 / chromium-1255): one browser,
+        one page = ~1005 MiB; four concurrent = mean 1030 MiB. The macOS figure
+        (~642 MiB) is the outlier and must not be used here.
+        """
+        measured_mean_mb = 1030
+        for box_mb in (2048, 4096, 8192):
+            n = client.recommend_max_concurrent(
+                platform="linux",
+                read_linux_meminfo=lambda mb=box_mb: f"MemAvailable: {mb * 1024} kB\n",
+            )
+            projected = n * measured_mean_mb
+            self.assertLessEqual(
+                projected,
+                box_mb - 512,
+                f"a {box_mb} MiB box was allowed {n} browsers = {projected} MiB, "
+                "which does not fit after the 512 MiB OS reserve",
+            )
+        # And the specific case that blew up: a 4 GiB box must not get 5.
+        self.assertLess(client.recommend_max_concurrent(**self.LINUX_4G), 5)
+
     def test_honours_per_browser_cost_and_reserve(self):
         self.assertEqual(client.recommend_max_concurrent(memory_mb_per_browser=240, **self.LINUX_2G), 6)
         self.assertEqual(client.recommend_max_concurrent(reserve_mb=1536, **self.LINUX_2G), 1)

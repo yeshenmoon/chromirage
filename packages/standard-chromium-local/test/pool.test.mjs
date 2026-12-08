@@ -144,6 +144,30 @@ describe("auto-sizing concurrency from available memory", () => {
     assert.ok(3 * 1030 < 4096 - 512);
   });
 
+  it("never sizes a cloud box past its real measured cost", () => {
+    // REQUIREMENT, not an implementation detail. If this fails, the per-browser budget
+    // no longer matches the Linux x86_64 measurement in
+    // docs/verification/BROWSER-MEMORY.md. Do NOT "fix" this test to match a new
+    // default: a smaller budget re-opens the OOM failure, because it inflates the
+    // concurrency allowed on a small box past what the machine can actually hold.
+    //
+    // Measured (Linux x86_64 / Node v24 / Debian 12 / chromium-1255):
+    //   one browser, one page = ~1005 MiB; four concurrent = mean 1030 MiB.
+    // The macOS figure (~642 MiB) is the outlier and must not be used here.
+    const MEASURED_MEAN_MB = 1030;
+    for (const boxMB of [2048, 4096, 8192]) {
+      const n = recommendMaxConcurrent({ deps: linux(boxMB * 1024) });
+      const projected = n * MEASURED_MEAN_MB;
+      assert.ok(
+        projected <= boxMB - 512,
+        `a ${boxMB} MiB box was allowed ${n} browsers = ${projected} MiB, ` +
+          `which does not fit after the 512 MiB OS reserve`
+      );
+    }
+    // And the specific case that blew up: a 4 GiB box must not get 5.
+    assert.ok(recommendMaxConcurrent({ deps: linux(4194304) }) < 5);
+  });
+
   it("honours a smaller per-browser cost and a raised reserve", () => {
     assert.equal(recommendMaxConcurrent({ memoryMBPerBrowser: 240, deps: linux(2097152) }), 6);
     assert.equal(recommendMaxConcurrent({ reserveMB: 1536, deps: linux(2097152) }), 1);
