@@ -45,8 +45,10 @@ from ._geoip import (
 from ._pool import (
     AsyncBrowserPool as _AsyncBrowserPool,
     BrowserPool as _BrowserPool,
+    available_memory_mb,
     get_process_tree_rss_mb,
     kill_process_tree,
+    recommend_max_concurrent,
 )
 from ._profiles import ClearanceBindingWarning, ProfileLockedError, ProfileManager, validate_profile_name
 from ._proxy_router import ProxyRouter
@@ -195,6 +197,7 @@ __all__ = [
     "ProxyUnreachableError", "SUPPORTED_REGIONS",
     "check_proxy_health", "classify_page_observation", "clear_geoip_cache",
     "diagnose_page", "diagnose_page_async",
+    "available_memory_mb", "recommend_max_concurrent",
     "get_process_tree_rss_mb", "headful_preset", "kill_process_tree",
     "load_ca_certificates", "lookup_exit_geo", "resolve_region_settings", "resolve_webrtc_policy",
     "validate_profile_name",

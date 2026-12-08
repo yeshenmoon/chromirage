@@ -141,3 +141,77 @@ class BrowserPoolTests(unittest.TestCase):
 
     async def _make_async_launcher(self, **kw):
         return _FakeAsyncBrowser()
+
+
+class AutoSizingTests(unittest.TestCase):
+    """Concurrency sized from free memory, mirroring the JS SDK.
+
+    Sizes are measured, not invented: ~640 MiB of Chromium process-tree RSS per
+    browser (one page) on the pinned r1255 build, 2541 MiB for four at once. These
+    assert the arithmetic against injected memory readings so they run offline and
+    identically on every platform (repo rule: no network, no browser).
+    """
+
+    LINUX_2G = dict(platform="linux", read_linux_meminfo=lambda: "MemTotal: 4194304 kB\nMemAvailable: 2097152 kB\n")
+    LINUX_8G = dict(platform="linux", read_linux_meminfo=lambda: "MemAvailable: 8388608 kB\n")
+    LINUX_512M = dict(platform="linux", read_linux_meminfo=lambda: "MemAvailable: 524288 kB\n")
+
+    def test_derives_concurrency_from_memavailable(self):
+        # (2048 MiB - 512 reserve) / 700 MiB per browser = 2
+        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_2G), 2)
+        # (8192 - 512) / 700 = 10, clamped to cap
+        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_8G), 8)
+        # (512 - 512) / 700 = 0, clamped to floor
+        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_512M), 1)
+
+    def test_honours_per_browser_cost_and_reserve(self):
+        self.assertEqual(client.recommend_max_concurrent(memory_mb_per_browser=240, **self.LINUX_2G), 6)
+        self.assertEqual(client.recommend_max_concurrent(reserve_mb=1536, **self.LINUX_2G), 1)
+
+    def test_falls_back_to_two_when_memory_unreadable(self):
+        def boom():
+            raise OSError("no /proc")
+
+        self.assertEqual(client.recommend_max_concurrent(platform="linux", read_linux_meminfo=boom), 2)
+
+    def test_darwin_sums_vm_stat_pages_not_freemem(self):
+        # os.freemem() reports ~1.1 GiB on a 24 GiB Mac because cache counts as used;
+        # sizing on it would recommend 1 browser on a desktop. vm_stat sees the
+        # reclaimable pages, so the same machine sizes far higher.
+        vm_stat = "\n".join(
+            [
+                "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+                "Pages free:                              100000.",
+                "Pages active:                            200000.",
+                "Pages inactive:                          150000.",
+                "Pages speculative:                        20000.",
+                "Pages purgeable:                          10000.",
+                "Pages wired down:                        100000.",
+            ]
+        )
+        # (100000+150000+20000+10000) = 280000 pages * 16384 B = 4375 MiB
+        mib = client.available_memory_mb(platform="darwin", read_darwin_vm_stat=lambda: vm_stat)
+        self.assertAlmostEqual(mib, 4375, delta=2)
+        self.assertEqual(
+            client.recommend_max_concurrent(platform="darwin", read_darwin_vm_stat=lambda: vm_stat), 5
+        )
+
+    def test_reads_memavailable_ahead_of_memfree(self):
+        info = "MemFree: 102400 kB\nMemAvailable: 2097152 kB\n"
+        self.assertEqual(client.available_memory_mb(platform="linux", read_linux_meminfo=lambda: info), 2048)
+
+    def test_pool_accepts_auto_and_rejects_bad_forms(self):
+        pool = client.BrowserPool(launcher=lambda **kw: _FakeBrowser(), max_concurrent="auto", max_memory_mb=None)
+        self.assertIsInstance(pool._max_concurrent, int)
+        self.assertGreaterEqual(pool._max_concurrent, 1)
+        with self.assertRaises(TypeError):
+            client.BrowserPool(launcher=lambda **kw: _FakeBrowser(), max_concurrent=0)
+        with self.assertRaises(TypeError):
+            client.BrowserPool(launcher=lambda **kw: _FakeBrowser(), max_concurrent="many")
+
+    def test_async_pool_accepts_auto(self):
+        pool = client.AsyncBrowserPool(launcher=lambda **kw: _FakeAsyncBrowser(), max_concurrent="auto", max_memory_mb=None)
+        self.assertIsInstance(pool._max_concurrent, int)
+        self.assertGreaterEqual(pool._max_concurrent, 1)
+        with self.assertRaises(TypeError):
+            client.AsyncBrowserPool(launcher=lambda **kw: _FakeAsyncBrowser(), max_concurrent=0)

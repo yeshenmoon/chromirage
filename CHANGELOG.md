@@ -22,6 +22,11 @@ killer.
   (what the OOM killer sees) and macOS sums free + inactive + speculative + purgeable from `vm_stat`.
 - `linux/README-MUSE.md` gains a cloud-memory sizing section with the measured table and the
   `maxConcurrent: "auto"` recipe.
+- **Python parity** (`python/src/local_chromium/_pool.py`): `recommend_max_concurrent()` and
+  `available_memory_mb()` are the same algorithm with the same injectable readers, and both
+  `BrowserPool` and `AsyncBrowserPool` accept `max_concurrent="auto"`. The numeric default stays `4`.
+  A cross-check against injected readings agrees with the JS implementation on every case (including
+  the darwin `vm_stat` total of 4375 MiB), so the two SDKs size a given machine identically.
 
 ### Fixed — proxy bypass rules and stale test assertions
 

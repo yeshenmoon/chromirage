@@ -143,6 +143,125 @@ async def _extract_browser_pid_async(browser: Any) -> int | None:
     return None
 
 
+def available_memory_mb(
+    *,
+    platform: str | None = None,
+    read_linux_meminfo: Callable[[], str] | None = None,
+    read_darwin_vm_stat: Callable[[], str] | None = None,
+    freemem_mb: Callable[[], float] | None = None,
+) -> float | None:
+    """Memory available to new processes in MiB, or None when it cannot be read.
+
+    Linux reports ``MemAvailable`` (already accounts for reclaimable page cache),
+    which is what the OOM killer effectively has to work with -- and Linux is where
+    Muse runs.
+
+    ``os.freemem()`` is deliberately not used for sizing on macOS: it counts only
+    untouched pages and reports ~1.1 GiB free on a 24 GiB machine whose real headroom
+    is far larger, so sizing on it would recommend 1 browser on a desktop. macOS gets
+    ``vm_stat`` instead, summing free + inactive + speculative + purgeable.
+
+    All readers are injectable so the arithmetic is testable offline on any platform.
+    """
+    plat = platform if platform is not None else sys.platform
+
+    def _read_vm_stat() -> str:
+        if read_darwin_vm_stat is not None:
+            return read_darwin_vm_stat()
+        import subprocess
+
+        return subprocess.run(["vm_stat"], capture_output=True, text=True, check=True).stdout
+
+    def _read_meminfo() -> str:
+        if read_linux_meminfo is not None:
+            return read_linux_meminfo()
+        with open("/proc/meminfo", encoding="utf-8") as handle:
+            return handle.read()
+
+    if plat.startswith("linux"):
+        try:
+            info = _read_meminfo()
+        except OSError:
+            return None
+        match = re.search(r"^MemAvailable:\s+(\d+)\s*kB", info, re.MULTILINE)
+        if match:
+            return int(match.group(1)) / 1024
+        match = re.search(r"^MemFree:\s+(\d+)\s*kB", info, re.MULTILINE)
+        if match:
+            return int(match.group(1)) / 1024
+        return None
+
+    if plat == "darwin":
+        try:
+            vm_stat = _read_vm_stat()
+        except Exception:
+            return None
+        page_size = re.search(r"page size of (\d+) bytes", vm_stat)
+        page_bytes = int(page_size.group(1)) if page_size else 4096
+        pages = 0
+        for line in vm_stat.splitlines():
+            if not re.match(r"^(Pages free|Pages inactive|Pages speculative|Pages purgeable):", line):
+                continue
+            count = re.search(r"(\d+)\s*\.\s*$", line.strip())
+            if count:
+                pages += int(count.group(1))
+        return pages * page_bytes / 1024 / 1024 if pages else None
+
+    try:
+        if freemem_mb is not None:
+            return float(freemem_mb())
+        return float(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_AVPHYS_PAGES")) / 1024 / 1024
+    except Exception:
+        return None
+
+
+def recommend_max_concurrent(
+    *,
+    memory_mb_per_browser: float = 700.0,
+    reserve_mb: float = 512.0,
+    cap: int = 8,
+    floor: int = 1,
+    platform: str | None = None,
+    read_linux_meminfo: Callable[[], str] | None = None,
+    read_darwin_vm_stat: Callable[[], str] | None = None,
+    freemem_mb: Callable[[], float] | None = None,
+) -> int:
+    """How many browsers fit in RAM right now, clamped to ``floor``..``cap``.
+
+    Sizing is driven by measurement, not guesswork. A cold headless launch with one
+    page holds ~640 MiB of Chromium process-tree RSS (measured on macOS arm64 and
+    Linux x86_64 for the pinned r1255 build); a second page in the same browser adds
+    ~210 MiB. Four concurrent browsers measured 2541 MiB total.
+
+    Cloud VMs are the case that hurts: Muse runs task scripts on small Linux boxes
+    where a fixed ``max_concurrent=4`` default could demand 2.5 GB of a 2 GB machine
+    and take the box down with the OOM killer. This estimates a ceiling that leaves
+    room for the OS and the calling process.
+    """
+    for name, value in (
+        ("memory_mb_per_browser", memory_mb_per_browser),
+        ("reserve_mb", reserve_mb),
+        ("cap", cap),
+        ("floor", floor),
+    ):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+            raise TypeError(f"recommend_max_concurrent: {name} must be a positive number")
+    if floor > cap:
+        raise TypeError("recommend_max_concurrent: floor must be <= cap")
+
+    avail = available_memory_mb(
+        platform=platform,
+        read_linux_meminfo=read_linux_meminfo,
+        read_darwin_vm_stat=read_darwin_vm_stat,
+        freemem_mb=freemem_mb,
+    )
+    if avail is None:
+        return min(cap, max(floor, 2))
+    usable = avail - reserve_mb
+    fit = int(usable // memory_mb_per_browser)
+    return min(cap, max(floor, fit))
+
+
 class BrowserPool:
     """Thread-safe bounded concurrency pool with optional RSS watchdog and orphan cleanup."""
 
@@ -150,7 +269,7 @@ class BrowserPool:
         self,
         *,
         launcher: Callable[..., Any],
-        max_concurrent: int = 4,
+        max_concurrent: int | str = 4,
         max_memory_mb: float | None = None,
         check_interval_s: float = 5.0,
         close_on_memory_exceeded: bool = True,
@@ -158,8 +277,12 @@ class BrowserPool:
         launch_options: dict[str, Any] | None = None,
         measure_rss_mb: Callable[[int], float | None] = get_process_tree_rss_mb,
     ):
+        # "auto" sizes concurrency from free RAM. Cloud VMs are small: the fixed
+        # default of 4 browsers measured 2541 MiB, which OOMs a 2 GB box.
+        if max_concurrent == "auto":
+            max_concurrent = recommend_max_concurrent()
         if isinstance(max_concurrent, bool) or not isinstance(max_concurrent, int) or max_concurrent < 1:
-            raise TypeError("max_concurrent must be an integer >= 1")
+            raise TypeError('max_concurrent must be an integer >= 1, or "auto"')
         if max_memory_mb is not None and (
             isinstance(max_memory_mb, bool) or not isinstance(max_memory_mb, (int, float)) or max_memory_mb <= 0
         ):
@@ -324,7 +447,7 @@ class AsyncBrowserPool:
         self,
         *,
         launcher: Callable[..., Any],
-        max_concurrent: int = 4,
+        max_concurrent: int | str = 4,
         max_memory_mb: float | None = None,
         check_interval_s: float = 5.0,
         close_on_memory_exceeded: bool = True,
@@ -332,8 +455,12 @@ class AsyncBrowserPool:
         launch_options: dict[str, Any] | None = None,
         measure_rss_mb: Callable[[int], float | None] = get_process_tree_rss_mb,
     ):
+        # "auto" sizes concurrency from free RAM. Cloud VMs are small: the fixed
+        # default of 4 browsers measured 2541 MiB, which OOMs a 2 GB box.
+        if max_concurrent == "auto":
+            max_concurrent = recommend_max_concurrent()
         if isinstance(max_concurrent, bool) or not isinstance(max_concurrent, int) or max_concurrent < 1:
-            raise TypeError("max_concurrent must be an integer >= 1")
+            raise TypeError('max_concurrent must be an integer >= 1, or "auto"')
         if max_memory_mb is not None and (
             isinstance(max_memory_mb, bool) or not isinstance(max_memory_mb, (int, float)) or max_memory_mb <= 0
         ):
