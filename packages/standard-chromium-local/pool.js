@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { freemem } from "node:os";
 
 function readProcSnapshot() {
   if (process.platform !== "linux") return null;
@@ -113,6 +115,110 @@ async function extractBrowserPid(browser) {
 }
 
 /**
+ * How many browsers fit in RAM right now.
+ *
+ * Sizing is driven by measurement, not guesswork. A cold headless launch with one
+ * page holds ~640 MiB of Chromium process-tree RSS (measured on macOS arm64 and
+ * Linux x86_64 for the pinned r1255 build); a second page in the same browser adds
+ * ~210 MiB. Four concurrent browsers measured 2541 MiB total.
+ *
+ * Cloud VMs are the case that hurts: Muse runs task scripts on small Linux boxes
+ * where the old fixed `maxConcurrent: 4` default could demand 2.5 GB of a 2 GB
+ * machine and take the box down with the OOM killer. This estimates a ceiling
+ * that leaves room for the OS and the calling Node process.
+ *
+ * @param {object} [options]
+ * @param {number} [options.memoryMBPerBrowser=700] measured ~640 MiB, plus headroom for a second page
+ * @param {number} [options.reserveMB=512] RAM held back for the OS and this Node process
+ * @param {number} [options.cap=8] upper bound regardless of how much RAM is free
+ * @param {number} [options.floor=1] lower bound; a browser may still be asked for
+ * @param {object} [options.deps] injectable memory readers (see {@link availableMemoryMB})
+ * @returns {number} integer concurrency recommendation, `floor`..`cap`
+ */
+export function recommendMaxConcurrent({
+  memoryMBPerBrowser = 700,
+  reserveMB = 512,
+  cap = 8,
+  floor = 1,
+  deps = undefined,
+} = {}) {
+  for (const [name, value] of Object.entries({ memoryMBPerBrowser, reserveMB, cap, floor })) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+      throw new TypeError(`recommendMaxConcurrent: ${name} must be a positive finite number`);
+    }
+  }
+  if (floor > cap) throw new TypeError("recommendMaxConcurrent: floor must be <= cap");
+  const availMB = availableMemoryMB(deps);
+  const usable = availMB === null ? null : availMB - reserveMB;
+  if (usable === null) return Math.min(cap, Math.max(floor, 2));
+  const fit = Math.floor(usable / memoryMBPerBrowser);
+  return Math.min(cap, Math.max(floor, fit));
+}
+
+/**
+ * Memory available to new processes, in MiB.
+ *
+ * Linux reports `MemAvailable` (already accounts for reclaimable page cache), which
+ * is what the OOM killer effectively has to work with — and Linux is where Muse runs.
+ *
+ * `os.freemem()` is *not* a substitute on macOS: it counts only untouched pages and
+ * reports ~1.1 GiB free on a 24 GiB machine whose real headroom is far larger, so
+ * sizing on it would recommend 1 browser on a desktop. macOS gets `vm_stat` instead,
+ * summing free + inactive + speculative + purgeable.
+ *
+ * Returns null when it cannot be determined; callers then fall back to a fixed value.
+ *
+ * @param {{ readLinuxMeminfo?: () => string, readDarwinVmStat?: () => string, platform?: string, freememMB?: () => number }} [deps] injectable for tests
+ */
+export function availableMemoryMB({
+  readLinuxMeminfo,
+  readDarwinVmStat,
+  platform = process.platform,
+  freememMB,
+} = {}) {
+  const readVmStat = readDarwinVmStat ?? (() => execFileSync("vm_stat", { encoding: "utf8" }));
+  const readMeminfo = readLinuxMeminfo ?? (() => readFileSync("/proc/meminfo", "utf8"));
+  const readFree = freememMB ?? (() => freemem() / 1024 / 1024);
+
+  if (platform === "linux") {
+    try {
+      const info = readMeminfo();
+      const m = /^MemAvailable:\s+(\d+)\s*kB/m.exec(info);
+      if (m) return Number(m[1]) / 1024;
+      const f = /^MemFree:\s+(\d+)\s*kB/m.exec(info);
+      if (f) return Number(f[1]) / 1024;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  if (platform === "darwin") {
+    try {
+      const vmStat = readVmStat();
+      const pageSizeMatch = /page size of (\d+) bytes/.exec(vmStat);
+      const pageBytes = pageSizeMatch ? Number(pageSizeMatch[1]) : 4096;
+      const wanted = /^(Pages free|Pages inactive|Pages speculative|Pages purgeable):/m;
+      let pages = 0;
+      for (const line of vmStat.split("\n")) {
+        if (!wanted.test(line)) continue;
+        const n = /(\d+)\s*\.$/.exec(line.trim());
+        if (n) pages += Number(n[1]);
+      }
+      return pages ? (pages * pageBytes) / 1024 / 1024 : null;
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    return readFree();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Create a bounded concurrency pool + optional RSS memory watchdog + orphan process reaper.
  */
 export function createBrowserPool({
@@ -127,8 +233,14 @@ export function createBrowserPool({
   launcher,
   measureRssMB = getProcessTreeRssMB,
 } = {}) {
-  if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1) {
-    throw new TypeError("maxConcurrent must be an integer >= 1");
+  // `"auto"` sizes concurrency from free RAM. Cloud VMs are small: the fixed default
+  // of 4 browsers measured 2541 MiB, which OOMs a 2 GB box.
+  let resolvedMaxConcurrent = maxConcurrent;
+  if (maxConcurrent === "auto") {
+    resolvedMaxConcurrent = recommendMaxConcurrent();
+  }
+  if (!Number.isInteger(resolvedMaxConcurrent) || resolvedMaxConcurrent < 1) {
+    throw new TypeError("maxConcurrent must be an integer >= 1, or \"auto\"");
   }
   if (maxQueueSize !== Infinity && (!Number.isInteger(maxQueueSize) || maxQueueSize < 0)) {
     throw new TypeError("maxQueueSize must be a non-negative integer or Infinity");
@@ -156,7 +268,7 @@ export function createBrowserPool({
   let watchdogTimer = null;
 
   function drainQueue() {
-    while (!closed && inFlight < maxConcurrent && waiters.length > 0) {
+    while (!closed && inFlight < resolvedMaxConcurrent && waiters.length > 0) {
       const next = waiters.shift();
       inFlight += 1;
       next.resolve();
@@ -239,7 +351,7 @@ export function createBrowserPool({
   async function acquire(overrides = {}) {
     if (closed) throw new Error("BrowserPool is closed");
 
-    if (inFlight >= maxConcurrent) {
+    if (inFlight >= resolvedMaxConcurrent) {
       if (waiters.length >= maxQueueSize) {
         throw new Error(`BrowserPool queue limit (${maxQueueSize}) exceeded`);
       }
@@ -303,7 +415,7 @@ export function createBrowserPool({
 
   function stats() {
     return {
-      maxConcurrent,
+      maxConcurrent: resolvedMaxConcurrent,
       maxMemoryMB,
       active: active.size,
       inFlight,

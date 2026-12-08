@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added — memory-aware concurrency sizing for cloud VMs
+
+Measured the pinned r1255 build to find what a cloud browser actually costs: **~642 MiB of process-tree
+RSS per browser with one page**, ~853 MiB with two, and **2541 MiB for four concurrent** (startup is
+only ~440ms cold / ~375ms warm, so memory is the real constraint). The pool's fixed `maxConcurrent: 4`
+default could therefore demand 2.5 GB of a 2 GB Muse cloud box and take the machine down with the OOM
+killer.
+
+- **`recommendMaxConcurrent({ memoryMBPerBrowser, reserveMB, cap, floor })`** (`pool.js`, exported from
+  `index.js`) sizes concurrency from free RAM using the measured per-browser cost (700 MiB default, so a
+  second page fits; 512 MiB reserved for the OS and the calling Node process; clamped to 1..8).
+- **`maxConcurrent: "auto"`** on `createBrowserPool` uses it. The numeric default stays `4` so existing
+  callers are unaffected; cloud deployments should opt in.
+- **`availableMemoryMB(deps?)`** is exported and dependency-injectable so the arithmetic is testable
+  offline on any platform (`platform`/`readLinuxMeminfo`/`readDarwinVmStat`/`freememMB`).
+- Sizing deliberately does **not** use `os.freemem()`: it reports ~1.1 GiB free on a 24 GiB Mac because
+  it counts cache as used, which would size a desktop down to 1 browser. Linux reads `MemAvailable`
+  (what the OOM killer sees) and macOS sums free + inactive + speculative + purgeable from `vm_stat`.
+- `linux/README-MUSE.md` gains a cloud-memory sizing section with the measured table and the
+  `maxConcurrent: "auto"` recipe.
+
 ### Fixed — proxy bypass rules and stale test assertions
 
 - **IPv6-mapped loopback in bypass rules** (`proxy.js`): the `<loopback>` rule matched on raw strings

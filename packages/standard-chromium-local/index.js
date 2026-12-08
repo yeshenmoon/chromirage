@@ -48,9 +48,11 @@ import {
   validateProfileName,
 } from "./profiles.js";
 import {
+  availableMemoryMB,
   createBrowserPool as createBrowserPoolBase,
   getProcessTreeRssMB,
   killProcessTree,
+  recommendMaxConcurrent,
 } from "./pool.js";
 
 // Attach to a browser we did not launch: local desktop / user's own Chrome / a browser inside a VM.
@@ -84,6 +86,7 @@ export {
   ProfileLockedError,
   ProxyUnreachableError,
   SUPPORTED_REGIONS,
+  availableMemoryMB,
   checkProxyHealth,
   classifyPageObservation,
   clearGeoipCache,
@@ -94,6 +97,7 @@ export {
   killProcessTree,
   loadCaCertificates,
   lookupExitGeo,
+  recommendMaxConcurrent,
   resolveRegionSettings,
   resolveWebrtcPolicy,
   validateProfileName,

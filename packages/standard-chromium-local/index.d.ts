@@ -583,7 +583,8 @@ export interface PageDiagnosticResult {
 }
 
 export interface BrowserPoolOptions {
-  maxConcurrent?: number;
+  /** Concurrency ceiling, or `"auto"` to size it from free RAM (see {@link recommendMaxConcurrent}). */
+  maxConcurrent?: number | "auto";
   maxQueueSize?: number;
   maxMemoryMB?: number | null;
   checkIntervalMs?: number;
@@ -935,6 +936,44 @@ export function diagnosePage(page: Page, url: string, options?: DiagnosePageOpti
 
 export function getProcessTreeRssMB(rootPid: number): number | null;
 export function killProcessTree(rootPid: number, options?: { force?: boolean }): number;
+
+/** Injectable readers so memory sizing is testable offline on any platform. */
+export interface MemoryProbeDeps {
+  /** Override `process.platform`; lets tests exercise the linux/darwin branches anywhere. */
+  platform?: string;
+  /** Linux: contents of `/proc/meminfo`. */
+  readLinuxMeminfo?: () => string;
+  /** macOS: output of `vm_stat`. */
+  readDarwinVmStat?: () => string;
+  /** Other platforms: available memory in MiB. */
+  freememMB?: () => number;
+}
+
+/**
+ * Memory available to new processes in MiB, or null when it cannot be read.
+ *
+ * Linux uses `MemAvailable` and macOS sums free + inactive + speculative + purgeable
+ * from `vm_stat`. `os.freemem()` is deliberately not used for sizing: it reports
+ * ~1.1 GiB free on a 24 GiB Mac whose real headroom is far larger.
+ */
+export function availableMemoryMB(deps?: MemoryProbeDeps): number | null;
+
+/**
+ * How many browsers fit in RAM right now, clamped to `floor`..`cap`.
+ *
+ * Sized from measurement: a cold headless Chromium with one page holds ~640 MiB of
+ * process-tree RSS, so the default `memoryMBPerBrowser` of 700 leaves headroom for a
+ * second page. Cloud VMs are the case this exists for — a fixed `maxConcurrent: 4`
+ * measured 2541 MiB and can OOM a 2 GB box.
+ */
+export function recommendMaxConcurrent(options?: {
+  memoryMBPerBrowser?: number;
+  reserveMB?: number;
+  cap?: number;
+  floor?: number;
+  deps?: MemoryProbeDeps;
+}): number;
+
 export function createBrowserPool(options?: BrowserPoolOptions): BrowserPool;
 
 export function launch(options?: LaunchOptions): Promise<ManagedBrowser>;

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { describe, it } from "node:test";
-import { createBrowserPool, getProcessTreeRssMB } from "../index.js";
+import {
+  availableMemoryMB,
+  createBrowserPool,
+  getProcessTreeRssMB,
+  recommendMaxConcurrent,
+} from "../index.js";
 
 function makeFakeBrowser(pid = 999999) {
   const emitter = new EventEmitter();
@@ -103,6 +108,87 @@ describe("browser concurrency pool and memory watchdog", () => {
     assert.equal(pool.stats().active, 1);
     fakeBrowser.emit("disconnected");
     assert.equal(pool.stats().active, 0);
+    await pool.close();
+  });
+});
+
+describe("auto-sizing concurrency from available memory", () => {
+  // Sizes are measured, not invented: ~640 MiB of Chromium process-tree RSS per
+  // browser (one page) on the pinned r1255 build, 2541 MiB for four at once.
+  // These assert the arithmetic against injected memory readings so they run
+  // offline and identically on every platform (repo rule: no network, no browser).
+  const linux = (availKB) => ({
+    platform: "linux",
+    readLinuxMeminfo: () => `MemTotal:        4194304 kB\nMemAvailable:    ${availKB} kB\n`,
+  });
+
+  it("derives concurrency from MemAvailable with the measured per-browser cost", () => {
+    // (2048 MiB - 512 reserve) / 700 MiB per browser = 2
+    assert.equal(recommendMaxConcurrent({ deps: linux(2097152) }), 2);
+    // (8192 - 512) / 700 = 10, clamped to cap
+    assert.equal(recommendMaxConcurrent({ deps: linux(8388608) }), 8);
+    // (512 - 512) / 700 = 0, clamped to floor
+    assert.equal(recommendMaxConcurrent({ deps: linux(524288) }), 1);
+  });
+
+  it("honours a smaller per-browser cost and a raised reserve", () => {
+    assert.equal(recommendMaxConcurrent({ memoryMBPerBrowser: 240, deps: linux(2097152) }), 6);
+    assert.equal(recommendMaxConcurrent({ reserveMB: 1536, deps: linux(2097152) }), 1);
+  });
+
+  it("falls back to 2 when memory cannot be read", () => {
+    const boom = {
+      platform: "linux",
+      readLinuxMeminfo: () => {
+        throw new Error("no /proc");
+      },
+    };
+    assert.equal(recommendMaxConcurrent({ deps: boom }), 2);
+    assert.equal(recommendMaxConcurrent({ deps: { platform: "plan9", freememMB: () => { throw new Error("x"); } } }), 2);
+  });
+
+  it("sums free + inactive + speculative + purgeable on darwin, not os.freemem", () => {
+    // os.freemem() reports ~1.1 GiB on a 24 GiB Mac because cache counts as used;
+    // sizing on it would recommend 1 browser on a desktop. vm_stat sees the
+    // reclaimable pages, so the same machine sizes to the cap.
+    const vmStat = [
+      "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+      "Pages free:                              100000.",
+      "Pages active:                            200000.",
+      "Pages inactive:                          150000.",
+      "Pages speculative:                        20000.",
+      "Pages purgeable:                          10000.",
+      "Pages wired down:                        100000.",
+    ].join("\n");
+    // (100000+150000+20000+10000) = 280000 pages * 16384 B = 4375 MiB -> (4375 - 512) / 700 = 5
+    const miB = availableMemoryMB({ platform: "darwin", readDarwinVmStat: () => vmStat });
+    assert.ok(Math.abs(miB - 4375) < 2, `expected ~4375 MiB, got ${miB}`);
+    assert.equal(recommendMaxConcurrent({ deps: { platform: "darwin", readDarwinVmStat: () => vmStat } }), 5);
+  });
+
+  it("reads MemAvailable ahead of MemFree on linux", () => {
+    const info = "MemFree:          102400 kB\nMemAvailable:    2097152 kB\n";
+    assert.equal(availableMemoryMB({ platform: "linux", readLinuxMeminfo: () => info }), 2048);
+  });
+
+  it("exposes the resolved concurrency and rejects a bad auto form", async () => {
+    let captured;
+    const pool = createBrowserPool({
+      launcher: async () => {
+        const b = makeFakeBrowser();
+        captured = b;
+        return b;
+      },
+      maxConcurrent: "auto",
+      maxMemoryMB: null,
+      measureRssMB: () => null,
+      registerSignalCleanup: false,
+    });
+    assert.equal(Number.isInteger(pool.stats().maxConcurrent), true);
+    assert.ok(pool.stats().maxConcurrent >= 1);
+    assert.ok(captured === undefined); // nothing launched yet
+    assert.throws(() => createBrowserPool({ launcher: async () => makeFakeBrowser(), maxConcurrent: 0 }), TypeError);
+    assert.throws(() => createBrowserPool({ launcher: async () => makeFakeBrowser(), maxConcurrent: "many" }), TypeError);
     await pool.close();
   });
 });

@@ -44,6 +44,40 @@ const context = await launchContext({
 });
 ```
 
+## 云端内存定容（小内存云机必读）
+
+浏览器是这个包最贵的资源。实测（pinned r1255，headless，单位 MiB）：
+
+| 场景 | 进程树 RSS |
+| --- | --- |
+| 1 个浏览器 + 1 页 | ~642 |
+| 1 个浏览器 + 2 页 | ~853（第二页约 +211） |
+| 4 个浏览器并发 | 2541（单个均值 635） |
+| 全部关闭后残留 | 6.5（无泄漏） |
+
+启动耗时冷启约 440ms、热启约 375ms，不是瓶颈；**内存才是**。因此并发上限不要写死：
+
+```js
+import { createBrowserPool, recommendMaxConcurrent } from "standard-chromium-local";
+
+// 先看看这台云机建议开几个
+console.log(recommendMaxConcurrent()); // 例如 4GB 云机 -> 2
+
+const pool = createBrowserPool({
+  maxConcurrent: "auto",   // 按可用内存定容，小 VM 不会被 OOM
+  maxMemoryMB: 1024,       // 单个浏览器超过就告警/关闭（看门狗）
+});
+await pool.withBrowser(async (browser) => {
+  const page = await browser.newPage();
+  await page.setContent("<title>Muse</title>");
+});
+console.log(pool.stats()); // maxConcurrent / active / queued / memoryKills / orphanReaps
+```
+
+定容口径：Linux 读 `/proc/meminfo` 的 `MemAvailable`（已扣掉可回收页缓存，即 OOM killer 眼里的余量），macOS 用 `vm_stat` 汇总 free + inactive + speculative + purgeable。**注意不要用 `os.freemem()` 定容**——它在 24GiB 的 Mac 上只报约 1.1GiB，会把桌面机误判成只够开 1 个浏览器。默认按每个浏览器 700MiB（实测 ~642 + 第二页余量）、预留 512MiB 给系统与 Node 进程计算，上限 8、下限 1。读不到内存时退回 2。
+
+`maxConcurrent` 默认仍是 4（兼容旧行为）；**云机请显式用 `"auto"`**，或按 `recommendMaxConcurrent()` 的返回值自己写。
+
 ## 安装容错与一键网络诊断
 
 - **断点续传兜底安装**：当 `bash install.sh` 调用 Playwright 内置下载器因网络中断失败时，脚本会自动切换为兜底流程：解析 `playwright install --dry-run` 给出的下载地址与目标目录，依次尝试 Playwright CDN / 镜像（支持 `PLAYWRIGHT_DOWNLOAD_HOST`）和 Chrome for Testing 官方 GCS 镜像；每个源用 `curl -C -` 断点续传并显式重试（默认 5 次，`LOCAL_CHROMIUM_DOWNLOAD_RETRIES` / `LOCAL_CHROMIUM_DOWNLOAD_RETRY_DELAY` 可调，兼容无 `--retry-all-errors` 的旧 curl），服务端不支持 Range 时自动从头下载，404/403 的源立即换下一个。下载完成后打印 SHA-256（设置 `LOCAL_CHROMIUM_ARCHIVE_SHA256` 强制校验）、做 ZIP 完整性校验，解压到暂存目录并确认浏览器可执行文件存在后，才原子替换 `$PLAYWRIGHT_BROWSERS_PATH/chromium-<rev>` 并写入 `INSTALLATION_COMPLETE`；失败时保留分片以便下次续传，且不会破坏已有安装。也支持提前下载后离线安装：`bash install.sh --chromium-archive /path/to/chrome-linux64.zip`。
