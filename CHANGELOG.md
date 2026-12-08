@@ -4,17 +4,25 @@
 
 ### Added — memory-aware concurrency sizing for cloud VMs
 
-Measured the pinned r1255 build to find what a cloud browser costs. **Provenance: these figures come
-from macOS arm64 on Node v26.13.1, not from Muse.** Muse is a Linux x86_64 cloud computer on Node v24,
-so treat them as the order of magnitude and the method, and re-measure on the target for an exact
-budget. What was observed there: **~642 MiB of process-tree RSS per browser with one page**, ~853 MiB
-with two, and **2541 MiB for four concurrent** (startup ~440ms cold / ~375ms warm, so memory is the
-real constraint). A fixed `maxConcurrent: 4` could therefore demand 2.5 GB of a 2 GB cloud box and
-take the machine down with the OOM killer.
+Measured the pinned r1255 build to find what a cloud browser costs. **These figures are from Muse's
+configuration** — Linux x86_64, Node v24, Debian 12 — which is what these defaults are for: one page
+held **~1005 MiB** of process-tree RSS (1004.3 / 1008.8 over two runs), four concurrent browsers
+averaged **1030 MiB** each (1026–1032, total 4119 MiB), a second page added ~378 MiB (two pages
+~1383 MiB), and launch took 1.6–1.7s. Memory, not startup, is the constraint.
+
+An earlier revision derived the defaults from **macOS arm64 / Node v26.13.1**, where the same build
+measured only ~642 MiB for one page and 2541 MiB for four. That is **57% lower** and is the outlier:
+sizing a Linux cloud box from it would ask for 5 browsers on a 4 GB machine (5 × 1030 = 5150 MiB) and
+take it down with the OOM killer. The Linux measurement replaced it.
+
+Provenance caveat: the Linux figures come from x86_64 binaries under Rosetta 2 translation on an
+aarch64 VM, the closest available to Muse's native x86_64 host. Native hardware may differ; the free
+memory is read live from the target host and is the part to trust.
 
 - **`recommendMaxConcurrent({ memoryMBPerBrowser, reserveMB, cap, floor })`** (`pool.js`, exported from
-  `index.js`) sizes concurrency from free RAM using the measured per-browser cost (700 MiB default, so a
-  second page fits; 512 MiB reserved for the OS and the calling Node process; clamped to 1..8).
+  `index.js`) sizes concurrency from free RAM using the Linux-measured per-browser cost (1100 MiB
+  default, sitting above the 1030 MiB mean; 512 MiB reserved for the OS and the calling Node process;
+  clamped to 1..8).
 - **`maxConcurrent: "auto"`** on `createBrowserPool` uses it. The numeric default stays `4` so existing
   callers are unaffected; cloud deployments should opt in.
 - **`availableMemoryMB(deps?)`** is exported and dependency-injectable so the arithmetic is testable

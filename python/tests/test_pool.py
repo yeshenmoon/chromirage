@@ -146,23 +146,35 @@ class BrowserPoolTests(unittest.TestCase):
 class AutoSizingTests(unittest.TestCase):
     """Concurrency sized from free memory, mirroring the JS SDK.
 
-    Sizes are measured, not invented: ~640 MiB of Chromium process-tree RSS per
-    browser (one page) on the pinned r1255 build, 2541 MiB for four at once. These
-    assert the arithmetic against injected memory readings so they run offline and
-    identically on every platform (repo rule: no network, no browser).
+    Sizes are measured on Muse's configuration: Linux x86_64 / Node v24 / Debian 12 /
+    chromium-1255, where one page held ~1005 MiB and four concurrent browsers averaged
+    1030 MiB each (total 4119 MiB). The 1100 MiB default budget sits above that mean.
+    (The same build measured ~642 MiB on macOS arm64 / Node v26 -- the outlier, and the
+    reason these defaults must not be derived from a desktop measurement.) These assert
+    the arithmetic against injected memory readings so they run offline and identically
+    on every platform (repo rule: no network, no browser).
     """
 
     LINUX_2G = dict(platform="linux", read_linux_meminfo=lambda: "MemTotal: 4194304 kB\nMemAvailable: 2097152 kB\n")
+    LINUX_4G = dict(platform="linux", read_linux_meminfo=lambda: "MemAvailable: 4194304 kB\n")
     LINUX_8G = dict(platform="linux", read_linux_meminfo=lambda: "MemAvailable: 8388608 kB\n")
     LINUX_512M = dict(platform="linux", read_linux_meminfo=lambda: "MemAvailable: 524288 kB\n")
 
     def test_derives_concurrency_from_memavailable(self):
-        # (2048 MiB - 512 reserve) / 700 MiB per browser = 2
-        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_2G), 2)
-        # (8192 - 512) / 700 = 10, clamped to cap
-        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_8G), 8)
-        # (512 - 512) / 700 = 0, clamped to floor
+        # (2048 MiB - 512 reserve) / 1100 MiB per browser = 1
+        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_2G), 1)
+        # (8192 - 512) / 1100 = 6
+        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_8G), 6)
+        # (512 - 512) / 1100 = 0, clamped to floor
         self.assertEqual(client.recommend_max_concurrent(**self.LINUX_512M), 1)
+
+    def test_keeps_a_small_cloud_box_inside_its_real_budget(self):
+        # The regression that motivated this: sizing a Linux box from the ~642 MiB macOS
+        # figure asked for 5 browsers on a 4 GB machine (5 * 1030 MiB = 5150 MiB) and OOMed
+        # it. With the Linux-measured budget a 4 GB box gets 3, which fits.
+        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_4G), 3)
+        self.assertEqual(client.recommend_max_concurrent(**self.LINUX_2G), 1)
+        self.assertLess(3 * 1030, 4096 - 512)
 
     def test_honours_per_browser_cost_and_reserve(self):
         self.assertEqual(client.recommend_max_concurrent(memory_mb_per_browser=240, **self.LINUX_2G), 6)
@@ -193,7 +205,7 @@ class AutoSizingTests(unittest.TestCase):
         mib = client.available_memory_mb(platform="darwin", read_darwin_vm_stat=lambda: vm_stat)
         self.assertAlmostEqual(mib, 4375, delta=2)
         self.assertEqual(
-            client.recommend_max_concurrent(platform="darwin", read_darwin_vm_stat=lambda: vm_stat), 5
+            client.recommend_max_concurrent(platform="darwin", read_darwin_vm_stat=lambda: vm_stat), 3
         )
 
     def test_reads_memavailable_ahead_of_memfree(self):

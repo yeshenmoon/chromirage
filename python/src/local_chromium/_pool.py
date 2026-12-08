@@ -217,7 +217,7 @@ def available_memory_mb(
 
 def recommend_max_concurrent(
     *,
-    memory_mb_per_browser: float = 700.0,
+    memory_mb_per_browser: float = 1100.0,
     reserve_mb: float = 512.0,
     cap: int = 8,
     floor: int = 1,
@@ -228,23 +228,27 @@ def recommend_max_concurrent(
 ) -> int:
     """How many browsers fit in RAM right now, clamped to ``floor``..``cap``.
 
-    Sizing is driven by the *target* machine, not by this repo's dev box. Two numbers
-    are involved:
+    Sizing is driven by the *target* machine. Two numbers are involved:
 
     - How much RAM is free: read live at call time (Linux ``MemAvailable``, macOS
-      ``vm_stat``), so this part always reflects whatever machine Muse actually runs on.
-    - How much a browser costs: the ``memory_mb_per_browser`` default of 700 MiB, chosen
-      as a conservative ceiling.
+      ``vm_stat``), so this always reflects whatever host Muse actually runs on.
+    - How much a browser costs: the ``memory_mb_per_browser`` default of 1100 MiB.
 
-    The one cost figure we hold a direct measurement for is **macOS arm64 with
-    Node v26.13.1**: a cold headless launch with one page held ~642 MiB of process-tree
-    RSS, a second page in the same browser added ~210 MiB, and four concurrent browsers
-    came to 2541 MiB. That is *not* Muse's configuration -- Muse is a Linux x86_64 cloud
-    computer on Node v24 -- so treat 700 as an upper bound to leave margin, and re-measure
-    on the target if you need an exact budget.
+    That cost is **measured on Muse's configuration**, which is what matters here:
+    Linux x86_64, Node v24, Debian 12, chromium-1255. One page held **~1005 MiB** of
+    process-tree RSS (1004.3 / 1008.8 across two runs), four concurrent browsers
+    averaged **1030 MiB** each (1026-1032, total 4119 MiB), and a second page in the
+    same browser added ~378 MiB (two pages: ~1383 MiB). Launch took 1.6-1.7s there.
 
-    Cloud VMs are the case that hurts: a fixed ``max_concurrent=4`` at ~640 MiB each can
-    demand 2.5 GB of a 2 GB box and take it down with the OOM killer.
+    The same build measured much lower on macOS arm64 / Node v26.13.1 -- ~642 MiB for
+    one page, 2541 MiB for four. Those numbers are the outlier and must not be used to
+    size a Linux cloud box: doing so would request 5 browsers on a 4 GB machine and
+    take it down with the OOM killer. 1100 leaves margin above the 1030 MiB measured.
+
+    Caveat on provenance: the Linux figures come from x86_64 binaries running under
+    Rosetta 2 translation on an aarch64 VM, the closest available to Muse's native
+    x86_64 host. Native hardware may differ somewhat; re-measure on Muse if you need
+    an exact budget rather than a safe ceiling.
     """
     for name, value in (
         ("memory_mb_per_browser", memory_mb_per_browser),

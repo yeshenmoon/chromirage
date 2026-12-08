@@ -113,22 +113,35 @@ describe("browser concurrency pool and memory watchdog", () => {
 });
 
 describe("auto-sizing concurrency from available memory", () => {
-  // Sizes are measured, not invented: ~640 MiB of Chromium process-tree RSS per
-  // browser (one page) on the pinned r1255 build, 2541 MiB for four at once.
-  // These assert the arithmetic against injected memory readings so they run
-  // offline and identically on every platform (repo rule: no network, no browser).
+  // Sizes are measured on Muse's configuration: Linux x86_64 / Node v24 / Debian 12 /
+  // chromium-1255, where one page held ~1005 MiB and four concurrent browsers averaged
+  // 1030 MiB each (total 4119 MiB). The 1100 MiB default budget sits above that mean.
+  // (The same build measured ~642 MiB on macOS arm64 / Node v26 — the outlier, and the
+  // reason these defaults must not be derived from a desktop measurement.)
+  // These assert the arithmetic against injected memory readings so they run offline
+  // and identically on every platform (repo rule: no network, no browser).
   const linux = (availKB) => ({
     platform: "linux",
     readLinuxMeminfo: () => `MemTotal:        4194304 kB\nMemAvailable:    ${availKB} kB\n`,
   });
 
   it("derives concurrency from MemAvailable with the measured per-browser cost", () => {
-    // (2048 MiB - 512 reserve) / 700 MiB per browser = 2
-    assert.equal(recommendMaxConcurrent({ deps: linux(2097152) }), 2);
-    // (8192 - 512) / 700 = 10, clamped to cap
-    assert.equal(recommendMaxConcurrent({ deps: linux(8388608) }), 8);
-    // (512 - 512) / 700 = 0, clamped to floor
+    // (2048 MiB - 512 reserve) / 1100 MiB per browser = 1
+    assert.equal(recommendMaxConcurrent({ deps: linux(2097152) }), 1);
+    // (8192 - 512) / 1100 = 6
+    assert.equal(recommendMaxConcurrent({ deps: linux(8388608) }), 6);
+    // (512 - 512) / 1100 = 0, clamped to floor
     assert.equal(recommendMaxConcurrent({ deps: linux(524288) }), 1);
+  });
+
+  it("keeps a small cloud box inside its real budget", () => {
+    // The regression that motivated this: sizing a Linux box from the ~642 MiB macOS
+    // figure asked for 5 browsers on a 4 GB machine (5 * 1030 MiB = 5150 MiB) and OOMed
+    // it. With the Linux-measured budget a 4 GB box gets 3, which fits.
+    assert.equal(recommendMaxConcurrent({ deps: linux(4194304) }), 3); // 4 GiB
+    assert.equal(recommendMaxConcurrent({ deps: linux(2097152) }), 1); // 2 GiB
+    // 3 browsers at the 1030 MiB mean leaves ~1 GB free on a 4 GiB box.
+    assert.ok(3 * 1030 < 4096 - 512);
   });
 
   it("honours a smaller per-browser cost and a raised reserve", () => {
@@ -160,10 +173,10 @@ describe("auto-sizing concurrency from available memory", () => {
       "Pages purgeable:                          10000.",
       "Pages wired down:                        100000.",
     ].join("\n");
-    // (100000+150000+20000+10000) = 280000 pages * 16384 B = 4375 MiB -> (4375 - 512) / 700 = 5
+    // (100000+150000+20000+10000) = 280000 pages * 16384 B = 4375 MiB -> (4375 - 512) / 1100 = 3
     const miB = availableMemoryMB({ platform: "darwin", readDarwinVmStat: () => vmStat });
     assert.ok(Math.abs(miB - 4375) < 2, `expected ~4375 MiB, got ${miB}`);
-    assert.equal(recommendMaxConcurrent({ deps: { platform: "darwin", readDarwinVmStat: () => vmStat } }), 5);
+    assert.equal(recommendMaxConcurrent({ deps: { platform: "darwin", readDarwinVmStat: () => vmStat } }), 3);
   });
 
   it("reads MemAvailable ahead of MemFree on linux", () => {

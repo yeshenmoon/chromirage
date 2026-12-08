@@ -962,14 +962,18 @@ export function availableMemoryMB(deps?: MemoryProbeDeps): number | null;
  * How many browsers fit in RAM right now, clamped to `floor`..`cap`.
  *
  * Reads free memory from the machine it runs on (Linux `MemAvailable`, macOS `vm_stat`),
- * so it sizes whatever host it is called from. The `memoryMBPerBrowser` default of 700
- * is a conservative per-browser budget: the one direct measurement available is macOS
- * arm64 / Node v26.13.1, where one page held ~642 MiB and four browsers 2541 MiB. Muse
- * runs on Linux x86_64 / Node v24, which is a different configuration — re-measure there
- * if you need an exact budget rather than a safe ceiling.
+ * so it sizes whatever host it is called from. The `memoryMBPerBrowser` default of 1100
+ * comes from measuring **Muse's configuration** — Linux x86_64, Node v24, Debian 12,
+ * chromium-1255 — where one page held ~1005 MiB of process-tree RSS and four concurrent
+ * browsers averaged 1030 MiB each (total 4119 MiB). A second page added ~378 MiB.
+ *
+ * The same build measured far lower on macOS arm64 / Node v26.13.1 (~642 MiB for one
+ * page); those figures are the outlier and sizing a Linux cloud box from them would
+ * OOM it. The Linux numbers come from x86_64 binaries under Rosetta 2 on an aarch64
+ * VM — close to Muse's native host, but re-measure there for an exact budget.
  */
 export function recommendMaxConcurrent(options?: {
-  /** Per-browser budget; 700 leaves headroom above the ~642 MiB observed on macOS arm64. */
+  /** Per-browser budget; 1100 sits above the 1030 MiB mean measured on Linux x86_64. */
   memoryMBPerBrowser?: number;
   /** RAM held back for the OS and the calling Node process. */
   reserveMB?: number;

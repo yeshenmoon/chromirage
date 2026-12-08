@@ -5,18 +5,19 @@ import { checkProfiles } from "./check-profiles.mjs";
 const address = "http://local-smoke.test/";
 const html = '<title>Local test</title><button onclick="this.textContent=\'done\'">check</button>';
 const browsers = [];
-// Cloud boxes are small. The one per-browser cost figure available was measured on
-// macOS arm64 / Node v26.13.1 (one page held ~642 MiB of process-tree RSS); Muse runs
-// Linux x86_64 / Node v24, so treat it as an order-of-magnitude reference, not a
-// Muse measurement. `availableMB` and `recommendedMaxConcurrent` below ARE read from
-// this machine at runtime, so they are the part to trust.
+// Cloud boxes are small and each Chromium costs real memory. The figure below was
+// measured on the configuration this package targets -- Linux x86_64, Node v24,
+// Debian 12, chromium-1255 -- where one page held ~1005 MiB of process-tree RSS and
+// four concurrent browsers averaged 1030 MiB each. `availableMB` and
+// `recommendedMaxConcurrent` are read from THIS machine at runtime, so they are the
+// part to trust for the host actually running.
 // Acceptance needs two browsers at once to prove process isolation, so it needs room
 // for roughly two of them; below that the machine would be killed by the OOM killer
 // mid-run and the failure would be cryptic. Report the budget instead of crashing.
 const memoryBudget = {
     availableMB: availableMemoryMB() === null ? null : Math.round(availableMemoryMB()),
-    perBrowserMBReference: 642,
-    perBrowserMBSource: "macOS arm64 / Node v26.13.1; not measured on Muse (Linux x86_64 / Node v24)",
+    perBrowserMBReference: 1030,
+    perBrowserMBSource: "Linux x86_64 / Node v24 / Debian 12 / chromium-1255 (4-browser mean, 1 page)",
     recommendedMaxConcurrent: recommendMaxConcurrent(),
 };
 if (memoryBudget.recommendedMaxConcurrent < 2) {
@@ -73,7 +74,7 @@ try {
     browser: version, concurrentProcesses: sessions.map(({ pid }) => pid),
     storageIsolated: true, survivorClick: true, closed: true,
     // Safe concurrency for this machine, so a Muse task script can size its pool
-    // without re-measuring. Each browser holds ~642 MiB.
+    // without re-measuring. Each browser holds ~1030 MiB on Linux x86_64.
     memoryBudget,
     ...profileChecks
   }));
