@@ -117,18 +117,26 @@ async function extractBrowserPid(browser) {
 /**
  * How many browsers fit in RAM right now.
  *
- * Sizing is driven by measurement, not guesswork. A cold headless launch with one
- * page holds ~640 MiB of Chromium process-tree RSS (measured on macOS arm64 and
- * Linux x86_64 for the pinned r1255 build); a second page in the same browser adds
- * ~210 MiB. Four concurrent browsers measured 2541 MiB total.
+ * Sizing is driven by the *target* machine, not by this repo's dev box. Two numbers
+ * are involved:
  *
- * Cloud VMs are the case that hurts: Muse runs task scripts on small Linux boxes
- * where the old fixed `maxConcurrent: 4` default could demand 2.5 GB of a 2 GB
- * machine and take the box down with the OOM killer. This estimates a ceiling
- * that leaves room for the OS and the calling Node process.
+ * - How much RAM is free: read live at call time (Linux `MemAvailable`, macOS
+ *   `vm_stat`), so this part always reflects whatever machine Muse actually runs on.
+ * - How much a browser costs: the `memoryMBPerBrowser` default of 700 MiB, chosen as
+ *   a conservative ceiling.
+ *
+ * The one cost figure we hold a direct measurement for is **macOS arm64 with
+ * Node v26.13.1**: a cold headless launch with one page held ~642 MiB of process-tree
+ * RSS, a second page in the same browser added ~210 MiB, and four concurrent browsers
+ * came to 2541 MiB. That is *not* Muse's configuration — Muse is a Linux x86_64 cloud
+ * computer on Node v24 — so treat 700 as an upper bound to leave margin, and re-measure
+ * on the target if you need an exact budget.
+ *
+ * Cloud VMs are the case that hurts: a fixed `maxConcurrent: 4` at ~640 MiB each can
+ * demand 2.5 GB of a 2 GB box and take it down with the OOM killer.
  *
  * @param {object} [options]
- * @param {number} [options.memoryMBPerBrowser=700] measured ~640 MiB, plus headroom for a second page
+ * @param {number} [options.memoryMBPerBrowser=700] per-browser budget; 700 leaves headroom above the ~642 MiB measured on macOS arm64
  * @param {number} [options.reserveMB=512] RAM held back for the OS and this Node process
  * @param {number} [options.cap=8] upper bound regardless of how much RAM is free
  * @param {number} [options.floor=1] lower bound; a browser may still be asked for

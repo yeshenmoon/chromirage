@@ -4,11 +4,13 @@
 
 ### Added — memory-aware concurrency sizing for cloud VMs
 
-Measured the pinned r1255 build to find what a cloud browser actually costs: **~642 MiB of process-tree
-RSS per browser with one page**, ~853 MiB with two, and **2541 MiB for four concurrent** (startup is
-only ~440ms cold / ~375ms warm, so memory is the real constraint). The pool's fixed `maxConcurrent: 4`
-default could therefore demand 2.5 GB of a 2 GB Muse cloud box and take the machine down with the OOM
-killer.
+Measured the pinned r1255 build to find what a cloud browser costs. **Provenance: these figures come
+from macOS arm64 on Node v26.13.1, not from Muse.** Muse is a Linux x86_64 cloud computer on Node v24,
+so treat them as the order of magnitude and the method, and re-measure on the target for an exact
+budget. What was observed there: **~642 MiB of process-tree RSS per browser with one page**, ~853 MiB
+with two, and **2541 MiB for four concurrent** (startup ~440ms cold / ~375ms warm, so memory is the
+real constraint). A fixed `maxConcurrent: 4` could therefore demand 2.5 GB of a 2 GB cloud box and
+take the machine down with the OOM killer.
 
 - **`recommendMaxConcurrent({ memoryMBPerBrowser, reserveMB, cap, floor })`** (`pool.js`, exported from
   `index.js`) sizes concurrency from free RAM using the measured per-browser cost (700 MiB default, so a
@@ -38,6 +40,23 @@ killer.
   kwargs passed to Playwright and predated the SDK's local telemetry-proxy injection, so they failed
   against `proxy={'server': ..., 'bypass': 'localhost,127.0.0.1,::1'}`. They now expect the proxy
   (`proxy=ANY`, plus a bypass-list/loopback-server check on the call-list assertion).
+
+### Fixed — Muse Linux packaging did not build
+
+- **`scripts/package-linux.py`** (`add_sdk`) copied every `files` entry from the SDK manifest and then
+  `read_bytes()`'d it. One entry is the directory `cli/`, so the build died with
+  `IsADirectoryError: .../standard-chromium-local/cli` and **no Muse ZIP could be produced at all**.
+  Directory entries are now expanded recursively (and symlinks rejected). The package now builds:
+  `dist/Muse-Local-Chromium-1.3-Linux.zip`, 243 files, with `cli/` contributing 16.
+- Corrected provenance in `pool.js`, `_pool.py`, `index.d.ts`, `README-MUSE.md`, `python/README.md` and
+  `CHANGELOG.md`: the per-browser cost figures were measured on **macOS arm64 / Node v26.13.1**, and an
+  earlier revision claimed they had also been measured on Linux x86_64. They had not been. Muse is a
+  **Linux x86_64 cloud computer on Node v24**, so the figures are the order of magnitude and the method,
+  not Muse's measurements; the free-memory reading is taken live from the target host and is the part
+  to trust.
+- `linux/smoke.mjs` now reports a `memoryBudget` block in its acceptance JSON, and fails with an
+  actionable message (rather than an OOM crash mid-run) when the host cannot fit the two concurrent
+  browsers the isolation check needs.
 
 ### Changed — published measured results
 

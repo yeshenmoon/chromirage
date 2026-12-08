@@ -46,21 +46,23 @@ const context = await launchContext({
 
 ## 云端内存定容（小内存云机必读）
 
-浏览器是这个包最贵的资源。实测（pinned r1255，headless，单位 MiB）：
+浏览器是这个包最贵的资源。**本包的目标环境是 Muse 云端电脑（Linux x86_64，Node v24）**；下面的成本数据是在**另一台机器**（macOS arm64，Node v26.13.1）上量到的，只用来说明量级与方法，**不是 Muse 机器的实测值**：
 
-| 场景 | 进程树 RSS |
+| 场景 | 进程树 RSS（macOS arm64 实测） |
 | --- | --- |
-| 1 个浏览器 + 1 页 | ~642 |
+| 1 个浏览器 + 1 页 | ~642 MiB |
 | 1 个浏览器 + 2 页 | ~853（第二页约 +211） |
 | 4 个浏览器并发 | 2541（单个均值 635） |
 | 全部关闭后残留 | 6.5（无泄漏） |
 
-启动耗时冷启约 440ms、热启约 375ms，不是瓶颈；**内存才是**。因此并发上限不要写死：
+启动耗时冷启约 440ms、热启约 375ms，不是瓶颈；**内存才是**。Linux x86_64 上的具体数值会有出入，需要精确预算时请在 Muse 机器上实测一次。
+
+因此并发上限不要写死：
 
 ```js
 import { createBrowserPool, recommendMaxConcurrent } from "standard-chromium-local";
 
-// 先看看这台云机建议开几个
+// 先看看这台云机建议开几个（读的是运行时那台机器的 /proc/meminfo）
 console.log(recommendMaxConcurrent()); // 例如 4GB 云机 -> 2
 
 const pool = createBrowserPool({
@@ -74,9 +76,9 @@ await pool.withBrowser(async (browser) => {
 console.log(pool.stats()); // maxConcurrent / active / queued / memoryKills / orphanReaps
 ```
 
-定容口径：Linux 读 `/proc/meminfo` 的 `MemAvailable`（已扣掉可回收页缓存，即 OOM killer 眼里的余量），macOS 用 `vm_stat` 汇总 free + inactive + speculative + purgeable。**注意不要用 `os.freemem()` 定容**——它在 24GiB 的 Mac 上只报约 1.1GiB，会把桌面机误判成只够开 1 个浏览器。默认按每个浏览器 700MiB（实测 ~642 + 第二页余量）、预留 512MiB 给系统与 Node 进程计算，上限 8、下限 1。读不到内存时退回 2。
+定容口径按 Muse 的 Linux 优先：读 `/proc/meminfo` 的 `MemAvailable`（已扣掉可回收页缓存，即 OOM killer 眼里的余量）；macOS 才用 `vm_stat` 汇总 free + inactive + speculative + purgeable。**注意不要用 `os.freemem()` 定容**——它在 24GiB 的 Mac 上只报约 1.1GiB，会把桌面机误判成只够开 1 个浏览器。
 
-`maxConcurrent` 默认仍是 4（兼容旧行为）；**云机请显式用 `"auto"`**，或按 `recommendMaxConcurrent()` 的返回值自己写。
+默认按每个浏览器 700MiB（在 642 实测值之上留余量）、预留 512MiB 给系统与 Node 进程计算，上限 8、下限 1。读不到内存时退回 2。`maxConcurrent` 默认仍是 4（兼容旧行为）；**云机请显式用 `"auto"`**，或按 `recommendMaxConcurrent()` 的返回值自己写。
 
 ## 安装容错与一键网络诊断
 

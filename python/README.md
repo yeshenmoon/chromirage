@@ -135,7 +135,7 @@ Cookie 和登录态），不会新建空白上下文；`close()` 只断开 CDP�
 - **Linux Xvfb 有头模式（`xvfb`）**：在无桌面 Linux 上传入 `xvfb=True`（或 `{"width": 1280, "height": 720, "depth": 24}` / `"auto"`），自动管理独立 `Xvfb` 虚拟显示器并在关闭时清理。
 - **结构化观测诊断（`diagnose_page` / `diagnose_page_async`）**：返回结构化字典（`ok` / `interstitial` / `interstitial_timeout` / `blocked` / `proxy_error` / `tls_error` / `network_error` / `timeout`、`hint` / `attribution`、HTTP 状态码、关键响应头、耗时、`attempts` / `retried`、可选控制台错误/失败请求/失败截图与代理诊断），纯观测，不做绕过或交互。详见下方“诊断细节”。
 - **并发池与内存看门狗（`BrowserPool` / `AsyncBrowserPool`）**：支持 `max_concurrent` 并发上限（或 `"auto"` 按可用内存定容）、`max_memory_mb` 进程树 RSS 监控（Linux `/proc`）以及崩溃/退出孤儿进程回收。
-- **云端内存定容（`recommend_max_concurrent` / `available_memory_mb`）**：实测每个 headless Chromium 约 **642 MiB**（1 页），4 个并发 2541 MiB；因此小内存云机（如 Muse）应把 `max_concurrent` 设为 `"auto"`。口径：Linux 读 `/proc/meminfo` 的 `MemAvailable`（OOM killer 眼里的余量），macOS 用 `vm_stat` 汇总 free + inactive + speculative + purgeable。**不要用 `os.freemem()` 定容**——它在 24GiB 的 Mac 上只报约 1.1GiB。默认按每个 700MiB、预留 512MiB、夹在 1..8 计算；读不到内存时退回 2。
+- **云端内存定容（`recommend_max_concurrent` / `available_memory_mb`）**：每个 headless Chromium 的成本量级约 **642 MiB**（1 页，于 macOS arm64 / Node v26.13.1 实测；Muse 是 Linux x86_64 / Node v24，数值会有出入，需要精确预算请在目标机实测）。因此小内存云机（如 Muse）应把 `max_concurrent` 设为 `"auto"`。定容口径以 Muse 的 Linux 优先：读 `/proc/meminfo` 的 `MemAvailable`（OOM killer 眼里的余量），macOS 才用 `vm_stat` 汇总 free + inactive + speculative + purgeable。**不要用 `os.freemem()` 定容**——它在 24GiB 的 Mac 上只报约 1.1GiB。默认按每个 700MiB（留余量）、预留 512MiB、夹在 1..8 计算；读不到内存时退回 2。
 
 ## 诊断细节：中途代理失效、TLS 拦截与重试
 

@@ -25,7 +25,18 @@ def add_sdk(files, source):
     manifest = json.loads((source / "package.json").read_text(encoding="utf-8"))
     prefix = f"node_modules/{manifest['name']}"
     for name in ["package.json", "README.md", *manifest["files"]]:
-        files[f"{prefix}/{name}"] = source / name
+        entry = source / name
+        # A manifest entry may be a directory ("cli/"); expand it recursively so the
+        # archive gets the real files rather than failing on read_bytes() below.
+        if entry.is_dir():
+            for child in sorted(entry.rglob("*")):
+                if child.is_file() and not child.is_symlink():
+                    files[f"{prefix}/{child.relative_to(source).as_posix()}"] = child
+            continue
+        if entry.is_symlink():
+            raise ValueError(f"Unexpected SDK symlink: {name}")
+        if entry.is_file():
+            files[f"{prefix}/{name}"] = entry
 
 
 def write_zip(output, files):
