@@ -62,15 +62,31 @@ these.** They are recorded here so the discrepancy is not rediscovered the hard 
 
 ## How to reproduce
 
+The measurement script is `docs/verification/measure-browser-memory.mjs`. It launches
+through the SDK and reports `getProcessTreeRssMB` per browser PID (resolved via
+`SystemInfo.getProcessInfo`, as `linux/smoke.mjs` does).
+
 ```sh
+# 1. a VM that can run x86_64 containers (Rosetta, not full QEMU emulation)
 colima start muse-x64 --arch aarch64 --vm-type vz --vz-rosetta --cpu 4 --memory 6 --disk 20
+
+# 2. stage the SDK and the pinned Chromium into a scratch dir
+mkdir -p dist/muse-metrics && cp -r packages/standard-chromium-local dist/muse-metrics/sdk
+docker run --rm --platform linux/amd64 -v "$PWD/dist/muse-metrics:/work" node:24-bookworm bash -c '
+  cd /work/sdk && export PLAYWRIGHT_BROWSERS_PATH=/work/pw-browsers
+  npm install --no-audit --no-fund
+  node node_modules/playwright/cli.js install chromium'
+
+# 3. install Chromium's system libraries and measure
 docker run --rm --platform linux/amd64 -v "$PWD/dist/muse-metrics:/work" \
-  -e PLAYWRIGHT_BROWSERS_PATH=/work/pw-browsers node:24-bookworm \
-  bash -c 'cd /work/sdk && node /work/measure.mjs'
+  -v "$PWD/docs/verification/measure-browser-memory.mjs:/work/measure.mjs:ro" \
+  -e PLAYWRIGHT_BROWSERS_PATH=/work/pw-browsers node:24-bookworm bash -c '
+  node /work/sdk/node_modules/playwright/cli.js install-deps chromium
+  cd /work/sdk && node /work/measure.mjs'
 ```
 
-`measure.mjs` launches through the SDK and reports `getProcessTreeRssMB` per browser
-PID (resolved via `SystemInfo.getProcessInfo`, as `linux/smoke.mjs` does). Note that a
-bare `node:24-bookworm` image needs Chromium's system libraries first
-(`playwright/cli.js install-deps chromium`); without them Chromium fails with
-`error while loading shared libraries: libnspr4.so`.
+Step 3 is not optional: a bare `node:24-bookworm` image lacks Chromium's shared
+libraries and fails with `error while loading shared libraries: libnspr4.so`.
+
+When finished, `colima delete muse-x64 --force` removes the VM; it does not touch
+the `default` profile.
