@@ -48,10 +48,34 @@ def write_zip(output, files):
             for name, source in sorted(files.items()):
                 entry = ZipInfo(f"{BUNDLE}/{name}", date_time=(1980, 1, 1, 0, 0, 0))
                 entry.create_system = 3
+                if isinstance(source, bytes):
+                    archive.writestr(entry, source, compress_type=ZIP_DEFLATED, compresslevel=9)
+                    continue
                 mode = 0o755 if source.stat().st_mode & 0o111 else 0o644
                 entry.external_attr = (stat.S_IFREG | mode) << 16
                 archive.writestr(entry, source.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
         staged.replace(output)
+
+
+def version_lock(files):
+    """Stamp the versions this ZIP ships, so install can verify them.
+
+    `runtime-common.sh` used to hardcode the expected versions and drifted silently
+    whenever the SDK version moved -- 1.2.0 vs 1.3.0 meant the packaged installer
+    refused the module it had just bundled. Deriving the lock from the same manifests
+    that go into the archive makes drift impossible.
+    """
+    locked = {}
+    for name, path in files.items():
+        if not name.endswith("/package.json") or name.count("/") != 2:
+            continue
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if "name" in manifest and "version" in manifest:
+            locked[manifest["name"]] = manifest["version"]
+    return locked
 
 
 def main():
@@ -89,6 +113,9 @@ def main():
                 raise ValueError(f"Unexpected dependency symlink: {relative}")
             if source.is_file():
                 files[relative.as_posix()] = source
+        # Stamp what this ZIP ships so install.sh can verify it without a hardcoded
+        # version that drifts from the SDK (see version_lock).
+        files["version-lock.json"] = json.dumps(version_lock(files), indent=2, sort_keys=True).encode("utf-8")
         write_zip(args.output, files)
     print(f"Built {args.output} ({len(files)} files)")
 

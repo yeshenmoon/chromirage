@@ -78,13 +78,20 @@ install_node() (
 
 check_payload() {
     [[ -f $CLI && -f $BUNDLE/smoke.mjs && -f $BUNDLE/check-profiles.mjs && -f $BUNDLE/network-doctor.mjs && -f $BUNDLE/fingerprint-check.mjs && -f $BUNDLE/node_modules/standard-chromium-local/proxy.js && -f $BUNDLE/node_modules/standard-chromium-local/runtime.js && -f $BUNDLE/node_modules/standard-chromium-local/diagnostics.js && -f $BUNDLE/node_modules/standard-chromium-local/tls-trust.js && -f $BUNDLE/node_modules/standard-chromium-local/pool.js && -f $BUNDLE/node_modules/standard-chromium-local/geoip.js && -f $BUNDLE/node_modules/standard-chromium-local/proxy-router.js && -f $BUNDLE/node_modules/standard-chromium-local/profiles.js && -f $BUNDLE/node_modules/standard-chromium-local/webrtc.js && -f $BUNDLE/node_modules/standard-chromium-local/stealth.js && -f $BUNDLE/node_modules/standard-chromium-local/fingerprint.js && -f $BUNDLE/node_modules/standard-chromium-local/consistency.js && -f $BUNDLE/node_modules/standard-chromium-local/behavior.js && -f $BUNDLE/node_modules/standard-chromium-local/challenge.js ]] || fail "解压内容不完整，请重新解压整个安装包。"
+    # Versions are read from version-lock.json, stamped at build time from the same
+    # manifests packed into this ZIP. Hardcoding them here drifted (1.2.0 vs 1.3.0)
+    # and made the installer reject the module it had just bundled.
     "$NODE" -e '
-        const [base, expected] = process.argv.slice(1);
+        const [base, expectedPlaywright] = process.argv.slice(1);
         for (const name of ["playwright", "playwright-core"]) {
             const pkg = require(base + "/node_modules/" + name + "/package.json");
-            if (pkg.version !== expected) throw Error(name + ": expected " + expected + ", got " + pkg.version);
+            if (pkg.version !== expectedPlaywright) throw Error(name + ": expected " + expectedPlaywright + ", got " + pkg.version);
         }
-        for (const [name, version] of [["standard-chromium-local","1.2.0"],["cloakbrowser","1.1.0-local.0"]]) {
+        const fs = require("fs");
+        const lockPath = base + "/version-lock.json";
+        if (!fs.existsSync(lockPath)) throw Error("version-lock.json is missing from this ZIP; it is not a complete build");
+        const locked = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+        for (const [name, version] of Object.entries(locked)) {
             const pkg = require(base + "/node_modules/" + name + "/package.json");
             if (pkg.version !== version) throw Error(name + ": expected " + version + ", got " + pkg.version);
         }
