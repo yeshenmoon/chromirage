@@ -228,7 +228,17 @@ const context = await launchContext({ proxy: process.env.HTTPS_PROXY, caCertPath
 - **区域预设（`region`）与扩展标准 Playwright 选项**：支持 21 个标准 ISO 国家预设，并原生透传 `slowMo`、`downloadsPath`、`userAgent`、`geolocation`、`permissions`、`deviceScaleFactor`、`isMobile`、`hasTouch`、`recordHarPath`、`extraHTTPHeaders`。
 - **Linux Xvfb 有头模式（`xvfb`）**：在无桌面环境的 Linux 上传入 `xvfb: true`（或 `{ width: 1280, height: 720, depth: 24 }`、`xvfb: "auto"`），自动拉起隔离的 `Xvfb` 虚拟显示器并以有头模式（`headless: false`）启动 Chromium，关闭浏览器时自动回收虚拟显示器。
 - **结构化页面诊断（`diagnosePage` / `classifyPageObservation`）**：对目标 URL 进行纯观察式导航诊断，返回结构化 JSON（`ok` / `interstitial` / `interstitial_timeout` / `blocked` / `proxy_error` / `tls_error` / `network_error` / `timeout`、`hint` / `attribution`、HTTP 状态码、关键响应头、耗时、`attempts` / `retried`、可选 `captureConsole` / `captureFailedRequests` / `screenshotOnFailurePath` 与代理诊断快照）。详见下方“页面诊断状态与重试”。
-- **资源看门狗与并发池（`createBrowserPool`）**：提供 `maxConcurrent` 并发队列上限、基于 `/proc` 进程树 RSS 的单浏览器内存看门狗（`maxMemoryMB`）以及崩溃/退出时的孤儿进程自动回收。
+- **资源看门狗与并发池（`createBrowserPool`）**：提供 `maxConcurrent` 并发队列上限、基于 `/proc` 进程树 RSS 的单浏览器内存看门狗（`maxMemoryMB`）以及崩溃/退出时的孤儿进程自动回收。`maxConcurrent` 可传 `"auto"`，按可用内存自动定容（详见下条）；默认仍是 `4` 以兼容既有调用，**云机请显式用 `"auto"`**。
+- **云端内存定容（`recommendMaxConcurrent` / `availableMemoryMB`）**：`recommendMaxConcurrent({ memoryMBPerBrowser, reserveMB, cap, floor })` 按**运行时那台机器**的可用内存算出安全并发数；`availableMemoryMB(deps?)` 返回可用于新进程的内存（MiB）。口径以 Linux 优先（`/proc/meminfo` 的 `MemAvailable`，即 OOM killer 眼里的余量），macOS 用 `vm_stat` 汇总 free + inactive + speculative + purgeable。**不要用 `os.freemem()` 定容**——它在 24GiB 的 Mac 上只报约 1.1GiB。每浏览器成本默认 1100MiB，来自**目标配置实测**（Linux x86_64 / Node v24 / Debian 12 / chromium-1255：1 页 ~1005MiB、4 并发均值 1030MiB）；同一构建在 macOS arm64 只有 ~642MiB，**是异常值，用它给云机定容会让 4GB 机器 OOM**。两个函数都接受 `deps` 注入，测试可离线跑通各平台分支。
+
+```js
+import { createBrowserPool, recommendMaxConcurrent } from "standard-chromium-local";
+
+console.log(recommendMaxConcurrent()); // 这台云机建议开几个
+const pool = createBrowserPool({ maxConcurrent: "auto", maxMemoryMB: 1024 });
+await pool.withBrowser(async (browser) => { /* ... */ });
+console.log(pool.stats()); // maxConcurrent / active / queued / memoryKills / orphanReaps
+```
 
 ## 与 CloakBrowser 的能力对标
 
